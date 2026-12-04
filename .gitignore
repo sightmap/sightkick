@@ -5,8 +5,8 @@ dist/
 *.tsbuildinfo
 .DS_Store
 .helix/
-# local-only task herd
-.yaks/
+# local-only task herd (dir, or a pointer file at a shared out-of-tree farm)
+.yaks
 config.yaml
 # generator scratch output during dev (but keep test goldens)
 *.ir.json
