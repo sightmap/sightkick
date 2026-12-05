@@ -1,0 +1,18 @@
+---
+id: sightkick-0b48
+title: 'runtime click: below-fold option doesn''t commit (and tools run slow) when animation frames are starved'
+status: hairy
+type: bug
+priority: 2
+created: '2026-09-09T04:08:31Z'
+tags:
+- runtime
+---
+
+Follow-up to [sightkick-a381](/sightkick/yaks/a3/sightkick-a381.md) (which fixed the INFINITE HANG) and the below-fold-commit work in 6e12/2bf4. clickElement scrolls a below-fold option on-screen then hit-tests (elementFromPoint at the settled center) so the pointer sequence lands on the inner child a real click hits. That settle depends on the renderer producing PAINT FRAMES. When frames are starved (a backgrounded/occluded/throttled tab, or a wedged renderer -- requestAnimationFrame -> 0), a381's timer fallback keeps the loop BOUNDED but it can't get a real post-scroll paint, so elementFromPoint never resolves into the target and it falls back to NODE DISPATCH, which no-ops the jb-select-option inner-child -> the option silently doesn't commit (tool still returns ok:true). Also: everything is SLOW under starvation (live: set_contact_info ~149s, State uncommitted; while set_passenger's near-top selects committed fine). LIVE EVIDENCE (jetblue checkout, rAF starved): set_passenger committed all fields incl top-of-form Title/Gender; set_contact_info left the below-fold State empty. Root question for the fix: WHY are frames starved -- is the driven tab simply not foreground-visible (Page Visibility / occlusion throttling stops the compositor while setTimeout/eval keep running -- consistent with CDP screenshots still working by forcing on-demand frames)? If so the cleaner fixes are (a) make the SESSION keep the page rendered/visible (CDP focus/visibility emulation, e.g. Emulation.setFocusEmulationEnabled / an 'active' web-lifecycle) so hit-testing is reliable, and/or (b) reduce clickElement's dependence on a settled paint -- pick the inner target GEOMETRICALLY (deepest element under the box center via a layout read that doesn't need a fresh frame) instead of elementFromPoint, and/or (c) a select-tool SELF-VERIFY that reads back the trigger text and retries/reports when a pick didn't commit (noted as a nicety in 6e12). Surfaced by the jetblue end-to-end drive.
+
+#### 2026-09-09T04:09:33Z
+
+*Joel Webber*
+
+ROOT CAUSE of the frame starvation CONFIRMED with data (2026-09-09): the sightmap browser session runs the page HIDDEN. Live: document.visibilityState==='hidden', document.hidden===true, document.hasFocus()===false, and requestAnimationFrame fired 0x in 1.5s -- while setTimeout/eval keep working and CDP screenshots still render (on-demand frames). So it's Page-Visibility / background throttling: Chrome halts compositor frame production for a hidden page, which is exactly what starves rAF and the post-scroll paint the hit-test needs. NOT a JB wedge, NOT a busy main thread. Implication for the fix: the CLEANEST layer is the DRIVER/SESSION keeping the page rendered -- CDP Emulation.setFocusEmulationEnabled(true) and/or a page-visibility override so visibilityState reports 'visible' and frames flow (this likely lives in the sightmap  tool, a THIRD repo, since it owns Chrome launch/attach). With frames flowing, clickElement's rAF reliance is appropriate again AND below-fold hit-testing works AND it's fast, largely dissolving this yak. The runtime-side mitigation (geometric inner-target pick that doesn't need a fresh paint; select self-verify) is the fallback if the driver can't guarantee visibility.
