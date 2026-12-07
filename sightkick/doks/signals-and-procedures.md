@@ -7,7 +7,7 @@ description: One notation for recognizing behaviour in event streams, performing
 
 # Signals and procedures
 
-**Status: design in progress; nothing is implemented.** One notation for three jobs: *recognizing*
+**Status: design in progress. The parser and `sightkick signals lint` exist (sightkick-2538); nothing runs signals yet.** One notation for three jobs: *recognizing*
 behaviour in an event stream (analytics), *performing* it (tools, test drivers), and *judging* it
 (checks). It must not become a general-purpose language. The examples use the Burrito app: the
 corpus in `sightkick-persona-demo/burrito/.sightmap` and potemkin's `village/burrito` service worker,
@@ -50,6 +50,12 @@ OptionButton[label=steak][selected]'`, `PaymentDeclinedBanner`. `{at: Checkout}`
 route matches the view. In a pattern a state is a **zero-width assertion**, like regex `^`: it
 consumes no event; it must hold at that point, or within a stated time.
 
+**A negated state** is written `state: QUERY` with `negate: true`: a level that is false now
+("`ListStatus[status=loading]` no longer matches", "no `TodoItem[completed=true]` remains"). It is
+distinct from `vanish:`, which is an event (the query *went* from matching to not matching, at a
+moment). Use `negate: true` to assert absence at a point or within a time, `vanish:` when the edge
+itself is the thing that happened. A list state can't be negated.
+
 Other state forms:
 
 - **A view with route parameters:** `{at: 'Triage[issue=$sel]'}` holds while the route matches the
@@ -60,7 +66,10 @@ Other state forms:
   order, as a list. Lists are judged with a small fixed set of total predicates in `where:`:
   `seq($xs, [..])` (exactly, in order), `set($xs, [..])` (same members), `count($xs)`,
   `sorted_by($xs, KEY)`, `before($xs, a, b)` and `same_relative_order($xs, $ys)`. A list predicate
-  is an aggregate over one state, so it never steers matching (§8).
+  is an aggregate over one state, so it never steers matching (§8). **`set()` on an empty list is
+  vacuously true** (every member of nothing is in the set), so a filter that shows no rows
+  satisfies `set($flags, ['false'])`; a signal that cares about the empty case says it separately
+  (`count($xs) == 0`).
 
 A state that reads storage or history is visible to a test driver but not in a Fullstory capture;
 lint reports it as unrecognizable there (§5.7).
@@ -133,12 +142,25 @@ press"). Each anchor is one clock, so this stays a timed regular expression.
 | `rep: p`, `min:` / `max:` | repetition; captures inside become lists | `p{m,n}` |
 | `signal: NAME`, `with: {k: $v}` | another signal; its yields unified with captures | subroutine |
 | `without: p` | no match of `p` during this pattern's span | bounded negative lookahead |
-| `where: EXPR` | comparisons over captures | backreference test |
+| `where: EXPR` | a total expression over captures (see below) | backreference test |
 | `within: T` | at most T after the previous element, or after `from: NAME` (on a composite: total span) | |
 | `after: T` | at least T after the previous element, or after `from: NAME` | |
 | `hold: T` | a state keeps holding for T | |
 | `as: NAME` | names an element: a `one:` branch label, and a timing anchor for `from:` | |
 | `gate: STATE` | on a caused event: must hold before acting; not part of recognition (§5.2) | |
+
+**`where:` expressions** are straight-line and total: every function is defined for every input and
+nothing loops. The built-ins are a fixed set, and a call to anything else is an error:
+
+- scalar functions: `trim($s)`, `lower($s)`, `len($s)`;
+- comparisons: `==`, `!=`, `<`, `<=`, `>`, `>=` (numbers compare as numbers, anything else as
+  strings);
+- connectives: `and`, `or`, `not`;
+- list predicates, over a list capture (`$xs` from `rep:` or a `{list: …}` state): `seq`, `set`,
+  `count`, `sorted_by`, `before`, `same_relative_order` (§2, States).
+
+A bare word is a field of the element the `where:` sits on when it is one (`level` of a message,
+`status` of a response) and otherwise a string (`level == error`). Extension is by Go (§8).
 
 `one:` and `any:` recognize the same traces. They differ only under inversion: a `one:` over
 caused branches becomes an enum parameter, while an `any:` is the policy's choice and never
