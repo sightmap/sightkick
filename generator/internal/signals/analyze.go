@@ -1,0 +1,561 @@
+package signals
+
+import (
+	"sort"
+	"strings"
+)
+
+// ResolvedYield is one output of a signal with its classification.
+type ResolvedYield struct {
+	Name string
+	Kind CaptureKind
+	Of   CaptureKind // what a list holds
+	// Explicit is false for the default (every top-level capture).
+	Explicit bool
+}
+
+// info is what the analysis learns about one signal.
+type info struct {
+	sig    *Signal
+	caps   []*Capture
+	byName map[string]*Capture
+	yields []ResolvedYield
+	// causes: the pattern contains an event the driver performs.
+	causes bool
+	// arms are the `as:` names of a `one:`'s branches, in order.
+	arms []string
+	refs []string
+}
+
+// analyzer classifies captures for every signal, in dependency order.
+type analyzer struct {
+	sigs  map[string]*Signal
+	scens map[string]*Scenario
+	s     *sink
+	infos map[string]*info
+	state map[string]int // 1 visiting, 2 done
+	stack []string
+	cyc   map[string]bool
+}
+
+func analyzeAll(d *Doc, sigs map[string]*Signal, s *sink) map[string]*info {
+	a := &analyzer{sigs: sigs, s: s, infos: map[string]*info{}, state: map[string]int{}, cyc: map[string]bool{}}
+	for _, sg := range d.Signals {
+		if sigs[sg.Name] == sg {
+			a.analyze(sg.Name)
+		}
+	}
+	return a.infos
+}
+
+// analyze returns the info for a signal, analysing it first if needed. It
+// returns nil for an unknown signal and for one caught in a cycle.
+func (a *analyzer) analyze(name string) *info {
+	sg := a.sigs[name]
+	if sg == nil {
+		return nil
+	}
+	switch a.state[name] {
+	case 2:
+		return a.infos[name]
+	case 1:
+		return nil
+	}
+	a.state[name] = 1
+	a.stack = append(a.stack, name)
+	in := &info{sig: sg, byName: map[string]*Capture{}}
+	w := &walker{a: a, in: in}
+	if sg.Match != nil {
+		w.walk(sg.Match, &wstate{bound: map[string]*Capture{}}, false)
+	}
+	w.finish()
+	a.stack = a.stack[:len(a.stack)-1]
+	a.state[name] = 2
+	a.infos[name] = in
+	sg.Captures = in.caps
+	sg.Refs = in.refs
+	return in
+}
+
+// cycle records a reference cycle once, however many of its members close it.
+func (a *analyzer) cycle(ref *Node, target string) {
+	i := len(a.stack) - 1
+	for i > 0 && a.stack[i] != target {
+		i--
+	}
+	path := append([]string(nil), a.stack[i:]...)
+	key := append([]string(nil), path...)
+	sort.Strings(key)
+	k := strings.Join(key, ",")
+	for _, n := range path {
+		if sg := a.sigs[n]; sg != nil {
+			sg.Cyclic = true
+		}
+	}
+	if a.cyc[k] {
+		return
+	}
+	a.cyc[k] = true
+	a.s.hinted(ref.Pos, "signal.cycle", "the language has no recursion: every reference must expand",
+		"signal reference cycle: %s", strings.Join(append(path, target), " → "))
+}
+
+type wstate struct {
+	bound  map[string]*Capture
+	caused bool
+	rep    int
+}
+
+func (s *wstate) clone() *wstate {
+	c := &wstate{caused: s.caused, rep: s.rep, bound: make(map[string]*Capture, len(s.bound))}
+	for k, v := range s.bound {
+		c.bound[k] = v
+	}
+	return c
+}
+
+type walker struct {
+	a  *analyzer
+	in *info
+}
+
+func (w *walker) record(c *Capture) {
+	w.in.caps = append(w.in.caps, c)
+	w.in.byName[c.Name] = c
+}
+
+// bind makes the first occurrence of a capture a binding of the given kind.
+func (w *walker) bind(name string, kind CaptureKind, n *Node, st *wstate, source string, without bool) {
+	if _, ok := st.bound[name]; ok {
+		return
+	}
+	if c, ok := w.in.byName[name]; ok && !without {
+		// bound in another branch of a one:/any: already
+		st.bound[name] = c
+		return
+	}
+	c := &Capture{Name: name, Kind: kind, Pos: n.Pos, Source: source, InRep: st.rep > 0}
+	if kind == CList {
+		c.Of = CRead
+	}
+	if st.rep > 0 && kind != CList {
+		c.Of, c.Kind = kind, CList
+	}
+	st.bound[name] = c
+	if !without {
+		w.record(c)
+	}
+}
+
+func (w *walker) use(name string, st *wstate, n *Node, where string, without bool) {
+	if _, ok := st.bound[name]; ok || without {
+		return
+	}
+	w.a.s.errorf(n.Pos, "capture.unbound", "%s reads `$%s`, which nothing binds before this point", where, name)
+	// avoid a cascade
+	st.bound[name] = &Capture{Name: name, Kind: CResult}
+}
+
+// valOcc handles a value written in a pattern: a whole `$x` binds or compares,
+// `$x` inside a longer string is a use.
+func (w *walker) valOcc(v *Val, kind CaptureKind, n *Node, st *wstate, source string, without bool) {
+	if v == nil {
+		return
+	}
+	if v.Capture != "" {
+		w.bind(v.Capture, kind, n, st, source, without)
+	}
+	for _, u := range v.Interp {
+		w.use(u, st, n, "`"+source+"`", without)
+	}
+}
+
+func (w *walker) queryOcc(q *Query, kind CaptureKind, n *Node, st *wstate, source string, without bool) {
+	if q == nil {
+		return
+	}
+	for _, p := range q.Parts {
+		for _, pr := range p.Preds {
+			// A capture in a comparison other than equality can't bind a
+			// value: it is a use.
+			if pr.Op != "=" && pr.Val != nil && pr.Val.Capture != "" {
+				w.use(pr.Val.Capture, st, n, "`"+source+"`", without)
+				continue
+			}
+			w.valOcc(pr.Val, kind, n, st, source, without)
+		}
+	}
+}
+
+// stateOcc handles the captures in a state.
+func (w *walker) stateOcc(s *State, n *Node, st *wstate, without bool) {
+	if s == nil {
+		return
+	}
+	kind := CResult
+	if !st.caused {
+		kind = CRead
+	}
+	source := "state " + s.Describe()
+	switch s.Form {
+	case SQuery, SAt:
+		w.queryOcc(s.Query, kind, n, st, source, without)
+	case SStorage:
+		w.valOcc(s.Equals, kind, n, st, source, without)
+	case SList:
+		w.queryOcc(s.Query, kind, n, st, source, without)
+		if s.As != "" {
+			if _, ok := st.bound[s.As]; !ok {
+				w.bind(s.As, CList, n, st, source, without)
+				if c := st.bound[s.As]; c != nil && !without {
+					c.Of = kind
+				}
+			}
+		}
+	}
+}
+
+func (w *walker) walk(n *Node, st *wstate, without bool) {
+	if n == nil {
+		return
+	}
+	switch n.Kind {
+	case KSeq, KNext, KEach:
+		for _, c := range n.Children {
+			w.walk(c, st, without)
+		}
+	case KOne, KAny:
+		base := st.clone()
+		caused := st.caused
+		labelled := false
+		for _, c := range n.Children {
+			if c.As != "" {
+				labelled = true
+			}
+		}
+		if n.Kind == KOne && labelled && len(w.in.arms) == 0 {
+			for _, c := range n.Children {
+				if c.As != "" {
+					w.in.arms = append(w.in.arms, c.As)
+				}
+			}
+		}
+		for _, c := range n.Children {
+			b := base.clone()
+			w.walk(c, b, without)
+			caused = caused || b.caused
+			for k, v := range b.bound {
+				if _, ok := st.bound[k]; !ok {
+					st.bound[k] = v
+				}
+			}
+		}
+		st.caused = caused
+	case KOpt:
+		w.walk(first(n.Children), st, without)
+	case KRep:
+		st.rep++
+		w.walk(first(n.Children), st, without)
+		st.rep--
+	case KSignal:
+		w.signalRef(n, st, without)
+	case KClick, KInput, KSubmit, KKey, KNavigate:
+		causedLeaf := causedNow(n.Kind, st.caused)
+		kind := CResult
+		if causedLeaf {
+			kind = CParam
+		}
+		src := n.Describe()
+		w.queryOcc(n.Query, kind, n, st, src, without)
+		if n.Kind == KKey {
+			w.queryOcc(n.In, kind, n, st, src, without)
+		}
+		if n.Kind == KInput {
+			w.valOcc(n.Value, kind, n, st, src, without)
+		}
+		if causedLeaf && !without {
+			st.caused = true
+		}
+	case KRequest, KResponse, KMessage, KAppear, KVanish:
+		w.queryOcc(n.Query, CResult, n, st, n.Describe(), without)
+	case KState:
+		w.stateOcc(n.State, n, st, without)
+	}
+
+	if n.Kind != KState && n.Kind != KSignal && n.Kind != KClick && n.Kind != KInput && n.Kind != KSubmit && n.Kind != KKey && n.Kind != KNavigate && !n.Kind.isComposite() {
+		// events handled above; reload/back/forward/end cause
+		if causedNow(n.Kind, st.caused) && !without {
+			st.caused = true
+		}
+	}
+
+	if n.Where != nil {
+		w.checkExpr(n, st, without)
+	}
+	for _, wo := range n.Without {
+		w.walk(wo, st.clone(), true)
+	}
+}
+
+func first(ns []*Node) *Node {
+	if len(ns) == 0 {
+		return nil
+	}
+	return ns[0]
+}
+
+func (w *walker) signalRef(n *Node, st *wstate, without bool) {
+	tgt := w.a.refInfo(n)
+	if !without {
+		w.in.refs = appendUnique(w.in.refs, n.Name)
+	}
+	bound := map[string]bool{}
+	for _, b := range n.With {
+		bound[b.Key] = true
+		var tk, of CaptureKind
+		found := false
+		if tgt != nil {
+			tk, of, found = w.a.lookup(tgt, b.Key)
+			if !found {
+				w.a.s.unknownWith(b.Pos, n.Name, b.Key, tgt, w.a)
+			}
+		}
+		if b.Val == nil {
+			continue
+		}
+		if b.Val.Capture != "" && found {
+			w.bind(b.Val.Capture, tk, n, st, "signal: "+n.Name+" with "+b.Key, without)
+			if c := st.bound[b.Val.Capture]; c != nil && !without && c.Kind == CList && of != "" && c.Of == CRead && tk == CList {
+				c.Of = of
+			}
+		} else if b.Val.Capture != "" {
+			w.bind(b.Val.Capture, CResult, n, st, "signal: "+n.Name+" with "+b.Key, without)
+		}
+		for _, u := range b.Val.Interp {
+			w.use(u, st, n, "`with: "+b.Key+"`", without)
+		}
+	}
+	if tgt == nil {
+		return
+	}
+	// The part's parameters that nothing bound are this signal's derived
+	// parameters, named by part.
+	if !without {
+		for _, c := range tgt.caps {
+			isParam := c.Kind == CParam || (c.Kind == CList && c.Of == CParam)
+			if !isParam {
+				continue
+			}
+			if bound[c.Name] || bound[n.Name+"."+c.Name] {
+				continue
+			}
+			name := n.Name + "." + c.Name
+			if _, dup := w.in.byName[name]; dup {
+				continue
+			}
+			d := &Capture{Name: name, Kind: c.Kind, Of: c.Of, Pos: n.Pos, Source: "signal: " + n.Name, Derived: true, InRep: c.InRep || st.rep > 0}
+			if st.rep > 0 && d.Kind != CList {
+				d.Of, d.Kind = d.Kind, CList
+			}
+			w.record(d)
+		}
+		if tgt.causes {
+			st.caused = true
+		}
+	}
+}
+
+func appendUnique(xs []string, x string) []string {
+	for _, y := range xs {
+		if y == x {
+			return xs
+		}
+	}
+	return append(xs, x)
+}
+
+// refInfo analyses the target of a `signal:` node, reporting a cycle if the
+// reference closes one.
+func (a *analyzer) refInfo(n *Node) *info {
+	if a.sigs[n.Name] == nil {
+		return nil
+	}
+	if a.state[n.Name] == 1 {
+		a.cycle(n, n.Name)
+		return nil
+	}
+	return a.analyze(n.Name)
+}
+
+// lookup finds what `with: {key: ...}` binds in a signal: a yield, a
+// parameter (yielded or not), or `Part.name` for a part's.
+func (a *analyzer) lookup(in *info, key string) (kind, of CaptureKind, ok bool) {
+	for _, y := range in.yields {
+		if y.Name == key {
+			return y.Kind, y.Of, true
+		}
+	}
+	if c, ok := in.byName[key]; ok && (c.Kind == CParam || (c.Kind == CList && c.Of == CParam)) {
+		return c.Kind, c.Of, true
+	}
+	if part, rest, cut := strings.Cut(key, "."); cut {
+		for _, r := range in.refs {
+			if r == part {
+				if sub := a.infos[r]; sub != nil {
+					return a.lookup(sub, rest)
+				}
+			}
+		}
+	}
+	return "", "", false
+}
+
+func (s *sink) unknownWith(pos Pos, target, key string, in *info, a *analyzer) {
+	var have []string
+	for _, y := range in.yields {
+		have = append(have, y.Name)
+	}
+	for _, c := range in.caps {
+		if c.Kind == CParam || (c.Kind == CList && c.Of == CParam) {
+			have = append(have, c.Name)
+		}
+	}
+	hint := hintFor(key, have)
+	msg := "signal %q has no yield or parameter %q to bind"
+	if c, ok := in.byName[key]; ok {
+		msg = "`with:` can't bind %q of %q: it is a " + string(c.Kind) + ", neither a parameter nor a yield"
+		s.hinted(pos, "with.unknown", hint, msg, key, target)
+		return
+	}
+	s.hinted(pos, "with.unknown", hint, msg, target, key)
+}
+
+// finish computes yields once the pattern has been walked.
+func (w *walker) finish() {
+	in := w.in
+	sg := in.sig
+	in.causes = w.causesAny(sg.Match, false)
+	if !sg.YieldsSet {
+		for _, c := range in.caps {
+			if c.Derived {
+				continue
+			}
+			c.Yielded = true
+			in.yields = append(in.yields, ResolvedYield{Name: c.Name, Kind: c.Kind, Of: c.Of})
+		}
+		return
+	}
+	for _, y := range sg.Yields {
+		r := ResolvedYield{Name: y.Name, Explicit: true}
+		switch {
+		case y.Branch:
+			r.Kind = CBranch
+			if len(in.arms) == 0 {
+				w.a.s.hinted(y.Pos, "yield.branch", "label the arms of a `one:` with `as:`", "yield %q is `branch`, but the pattern has no `one:` with labelled arms", y.Name)
+			}
+		case y.Single != "":
+			c, ok := in.byName[y.Single]
+			if !ok {
+				w.a.s.errorf(y.Pos, "yield.unbound", "yield %q reads `$%s`, which the pattern never binds", y.Name, y.Single)
+				continue
+			}
+			c.Yielded = true
+			r.Kind, r.Of = c.Kind, c.Of
+		default:
+			r.Kind = CResult
+			for _, cn := range y.Caps {
+				c, ok := in.byName[cn]
+				if !ok {
+					w.a.s.errorf(y.Pos, "yield.unbound", "yield %q reads `$%s`, which the pattern never binds", y.Name, cn)
+					continue
+				}
+				c.Yielded = true
+				if c.Kind == CList {
+					r.Kind, r.Of = CList, CResult
+				}
+			}
+		}
+		in.yields = append(in.yields, r)
+	}
+}
+
+// causesAny reports whether the pattern contains an event the driver performs.
+func (w *walker) causesAny(n *Node, caused bool) bool {
+	_, c := w.causes(n, caused)
+	return c
+}
+
+// causes returns whether n (in a context where something was already caused or
+// not) performs a caused event, and the caused-so-far state afterwards.
+func (w *walker) causes(n *Node, before bool) (bool, bool) {
+	if n == nil {
+		return before, before
+	}
+	switch n.Kind {
+	case KSeq, KNext, KEach:
+		c := before
+		for _, ch := range n.Children {
+			_, c = w.causes(ch, c)
+		}
+		return c, c
+	case KOne, KAny:
+		any := before
+		for _, ch := range n.Children {
+			_, c := w.causes(ch, before)
+			any = any || c
+		}
+		return any, any
+	case KOpt, KRep:
+		_, c := w.causes(first(n.Children), before)
+		return c, c
+	case KSignal:
+		if t := w.a.infos[n.Name]; t != nil && t.causes {
+			return true, true
+		}
+		return before, before
+	}
+	if causedNow(n.Kind, before) {
+		return true, true
+	}
+	return before, before
+}
+
+// checkExpr checks a `where:` against what is bound at that element.
+func (w *walker) checkExpr(n *Node, st *wstate, without bool) {
+	ex := n.Where
+	for _, c := range ex.Caps {
+		w.use(c, st, &Node{Pos: ex.Pos}, "`where: "+ex.Raw+"`", without)
+	}
+	if without {
+		return
+	}
+	var rec func(x *ExprNode)
+	rec = func(x *ExprNode) {
+		if x == nil {
+			return
+		}
+		if x.Kind == XCall {
+			need := 0
+			switch x.Text {
+			case "seq", "set", "count", "sorted_by", "before":
+				need = 1
+			case "same_relative_order":
+				need = 2
+			}
+			for i := 0; i < need && i < len(x.Args); i++ {
+				a := x.Args[i]
+				if a.Kind != XCap {
+					w.a.s.errorf(ex.Pos, "expr.type", "%s() reads a list: argument %d must be a list capture such as `$xs`", x.Text, i+1)
+					continue
+				}
+				if c := st.bound[a.Text]; c != nil && c.Kind != CList && c.Name != "" && c.Source != "" {
+					w.a.s.errorf(ex.Pos, "expr.type", "%s() reads a list, but `$%s` is a single %s", x.Text, a.Text, c.Kind)
+				}
+			}
+		}
+		for _, ar := range x.Args {
+			rec(ar)
+		}
+	}
+	rec(ex.Root)
+}

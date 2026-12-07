@@ -1,0 +1,6 @@
+# want: resolve.request
+version: 1
+signals:
+  - name: Created
+    match:
+      response: 'AddTod[status=201]'

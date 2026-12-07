@@ -1,0 +1,21 @@
+# want: resolve.signal (in a pattern, in a check's drive and expect, in a check's without)
+version: 1
+environments:
+  test-cli:
+    causes: [click]
+    observes: [click, state]
+signals:
+  - name: PressAdd
+    match:
+      click: AddButton
+  - name: Twice
+    match:
+      seq:
+        - signal: PressAdd
+        - signal: PressAdds
+checks:
+  - name: bad-refs
+    env: test-cli
+    drive: {signal: PressAd}
+    expect: {signal: Twic}
+    without: [UncaughtErr]

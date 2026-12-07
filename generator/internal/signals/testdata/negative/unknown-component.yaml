@@ -1,0 +1,6 @@
+# want: resolve.component (hint: did you mean "AddButton")
+version: 1
+signals:
+  - name: PressAdd
+    match:
+      click: AddButon

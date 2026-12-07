@@ -1,0 +1,108 @@
+todo-next: 13 signal(s), 2 scenario(s), 2 environment(s), 7 check(s)
+
+## Diagnostics
+
+✗ signals.yaml:204 check toggle-both-ways › checks[2].drive.seq[0].with.text: [check.with-not-param] `with:` binds "text" of signal "ToggleTodo", which is a read, not a parameter, bound by state TodoItem[text=$text][id=$id][completed=$was]
+    a check can only set parameters: values on caused events
+✗ signals.yaml:206 check toggle-both-ways › checks[2].drive.seq[1].with.text: [check.with-not-param] `with:` binds "text" of signal "ToggleTodo", which is a read, not a parameter, bound by state TodoItem[text=$text][id=$id][completed=$was]
+    a check can only set parameters: values on caused events
+✗ signals.yaml:235 check add-fails-keeps-nothing › checks[6].drive.with.text: [check.with-not-param] `with:` binds "text" of signal "AddFails", which is a result, not a parameter, bound by state NewTodoField[value=$text]
+    a check can only set parameters: values on caused events
+
+## Captures
+
+LoadList() → {filter, left}
+  $filter         result           response: ListTodos[status=200][filter=$filter][active_count=$left]
+  $left           result           response: ListTodos[status=200][filter=$filter][active_count=$left]
+
+AddTodo(text) → {id}
+  $text           param            input: NewTodoField
+  $id             result           response: AddTodo[status=201][text=$text][id=$id]
+
+SubmitTodo()
+  (no captures)
+
+BlankIsIgnored(blank) → {blank (param)}
+  $blank          param            input: NewTodoField
+
+ToggleTodo() → {id (read), completed}
+  $text           read             state TodoItem[text=$text][id=$id][completed=$was]
+  $id             read             state TodoItem[text=$text][id=$id][completed=$was]
+  $was            read             state TodoItem[text=$text][id=$id][completed=$was]
+  $now            result           response: UpdateTodo[status=200][id=$id][completed=$now]
+
+DeleteTodo() → {text (read), id (read)}
+  $text           read             state TodoItem[text=$text][id=$id]
+  $id             read             state TodoItem[text=$text][id=$id]
+
+ChooseFilter(filter) → {filter (param), flags (list)}
+  $filter         param            click: FilterButton[filter=$filter]
+  $flags          list of results  state {list: TodoItem, field: completed}
+
+CountFollows() → {left}
+  $left           result           response: *[active_count=$left]
+
+ClearCompleted() → {left}
+  $left           result           response: ClearCompleted[status=200][active_count=$left]
+
+EmptyFilter() → {ids (list)}
+  $ids            list of reads    state {list: TodoItem, field: id}
+
+AddFails() → {text}
+  $text           result           state NewTodoField[value=$text]
+
+UncaughtError()
+  (no captures)
+
+Tidy(AddTodo.text: list)
+  $AddTodo.text   list of params   signal: AddTodo (a part's)
+
+## Environments
+
+| Signal         | analytics | test-cli          |
+|----------------|-----------|-------------------|
+| LoadList       | recognize | recognize, invert |
+| AddTodo        | recognize | recognize, invert |
+| SubmitTodo     | recognize | recognize, invert |
+| BlankIsIgnored | recognize | recognize, invert |
+| ToggleTodo     | recognize | recognize, invert |
+| DeleteTodo     | recognize | recognize, invert |
+| ChooseFilter   | recognize | recognize, invert |
+| CountFollows   | recognize | recognize         |
+| ClearCompleted | recognize | recognize, invert |
+| EmptyFilter    | recognize | recognize         |
+| AddFails       | recognize | recognize, invert |
+| UncaughtError  | recognize | recognize         |
+| Tidy           | recognize | recognize, invert |
+
+## Why not, and with what caveats
+
+- LoadList in analytics: not invertible: causes nothing
+- AddTodo in analytics: not invertible: causes nothing
+- SubmitTodo in analytics: not invertible: causes nothing
+- BlankIsIgnored in analytics: not invertible: causes nothing
+- ToggleTodo in analytics: not invertible: causes nothing
+- DeleteTodo in analytics: not invertible: causes nothing
+- ChooseFilter in analytics: not invertible: causes nothing
+- CountFollows in analytics: not invertible: causes nothing
+- CountFollows in test-cli: not invertible: nothing to cause: the pattern has no event the driver performs
+- ClearCompleted in analytics: not invertible: causes nothing
+- EmptyFilter in analytics: not invertible: causes nothing
+- EmptyFilter in test-cli: not invertible: nothing to cause: the pattern has no event the driver performs
+- AddFails in analytics: not invertible: causes nothing
+- AddFails in test-cli: invertible, but `response: AddTodo[status=500]` causable only via scenario `fail`
+- UncaughtError in analytics: not invertible: causes nothing
+- UncaughtError in test-cli: not invertible: nothing to cause: the pattern has no event the driver performs
+- Tidy in analytics: not invertible: causes nothing
+
+## Checks
+
+| Check                   | env      | drive                                    | expect       | runs |
+|-------------------------|----------|------------------------------------------|--------------|------|
+| add-shows-the-new-todo  | test-cli | AddTodo                                  | —            | yes  |
+| blank-is-ignored        | test-cli | BlankIsIgnored                           | —            | yes  |
+| toggle-both-ways        | test-cli | ToggleTodo, ToggleTodo                   | CountFollows | yes  |
+| filters                 | test-cli | ChooseFilter, ChooseFilter, ChooseFilter | —            | yes  |
+| clear-then-empty        | test-cli | ChooseFilter, ClearCompleted             | EmptyFilter  | yes  |
+| loading-shows-status    | test-cli | LoadList                                 | —            | yes  |
+| add-fails-keeps-nothing | test-cli | AddFails                                 | —            | yes  |

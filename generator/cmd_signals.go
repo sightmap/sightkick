@@ -1,0 +1,71 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+
+	"sightkick/generator/internal/signals"
+)
+
+// runSignals dispatches `sightkick signals <subcommand>`.
+func runSignals(args []string) error {
+	if len(args) < 1 || args[0] == "-h" || args[0] == "--help" {
+		fmt.Fprintln(os.Stderr, "usage: sightkick signals lint <app-dir> [--json]")
+		if len(args) < 1 {
+			return errors.New("missing subcommand")
+		}
+		return nil
+	}
+	switch args[0] {
+	case "lint":
+		return runSignalsLint(os.Stdout, os.Stderr, args[1:])
+	}
+	return fmt.Errorf("unknown signals subcommand %q (have: lint)", args[0])
+}
+
+// runSignalsLint parses and resolves every signal, scenario, environment and
+// check under <app-dir>/.sightkick and prints the diagnostics and the
+// per-signal table. It needs no `tools:`. It exits non-zero on errors; with
+// --json the report is the one object on stdout, as for outline and explain.
+func runSignalsLint(out, errOut io.Writer, args []string) error {
+	fset := flag.NewFlagSet("signals lint", flag.ContinueOnError)
+	asJSON := fset.Bool("json", false, "Print the report as one JSON object instead of text.")
+	fset.Usage = func() {
+		fmt.Fprintln(errOut, "usage: sightkick signals lint <app-dir> [--json]")
+		fmt.Fprintln(errOut, "\nread the signals, scenarios, environments and checks in .sightkick/*.yaml,")
+		fmt.Fprintln(errOut, "resolve every name against the corpus, and report each signal's captures")
+		fmt.Fprintln(errOut, "and what each environment can do with it. Exits non-zero on errors.\n\nFlags:")
+		fset.PrintDefaults()
+	}
+	target, err := parseTargetArgs(fset, args)
+	if err == flag.ErrHelp {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	rep, err := signals.Lint(target)
+	if err != nil {
+		if *asJSON {
+			writeJSON(out, jsonFailure{Error: err.Error()})
+			return errPrinted
+		}
+		return err
+	}
+	if *asJSON {
+		if err := writeJSON(out, rep); err != nil {
+			return err
+		}
+	} else {
+		rep.Render(out)
+	}
+	if n := rep.Counts["errors"]; n > 0 {
+		if *asJSON {
+			return errPrinted
+		}
+		return fmt.Errorf("%d error(s) in the signals", n)
+	}
+	return nil
+}

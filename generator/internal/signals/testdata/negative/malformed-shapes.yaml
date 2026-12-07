@@ -1,0 +1,31 @@
+# want: shape/node errors, never a panic: no head, two heads, a list where a mapping goes, a misplaced modifier, bad duration, bad rep bounds
+version: 1
+signals:
+  - name: NoHead
+    match:
+      within: 1s
+  - name: TwoHeads
+    match:
+      click: AddButton
+      key: Enter
+  - name: ListNotMapping
+    match:
+      - click: AddButton
+  - name: Misplaced
+    match:
+      click: AddButton
+      hold: 1s
+      value: x
+  - name: BadDuration
+    match:
+      seq:
+        - click: AddButton
+        - state: AddButton
+          within: soon
+  - name: BadBounds
+    match:
+      rep: {click: AddButton}
+      min: 3
+      max: 1
+  - match:
+      click: AddButton

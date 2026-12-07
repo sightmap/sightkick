@@ -445,10 +445,10 @@ func (cc *compiler) allComponents(view *sm.ViewDef) []sm.ComponentDef {
 	return all
 }
 
-// candidateList renders up to 12 names, naming the count of any it drops so a
+// CandidateList renders up to 12 names, naming the count of any it drops so a
 // reader never mistakes a truncated list for the complete one (saucedemo has 16
 // tools; a silent cut hides four of them from every "no such tool" error).
-func candidateList(names []string) string {
+func CandidateList(names []string) string {
 	if len(names) == 0 {
 		return "(none)"
 	}
@@ -471,7 +471,7 @@ func (cc *compiler) resolveProperty(propName string, owner sm.ComponentDef, all 
 		have = append(have, p.Name)
 	}
 	cc.errf("compile.prop-unresolved", toolName,
-		"property %q is not declared on component %q (have: %s)", propName, owner.Name, candidateList(have))
+		"property %q is not declared on component %q (have: %s)", propName, owner.Name, CandidateList(have))
 	return Extractor{}, false
 }
 
@@ -522,7 +522,7 @@ func (cc *compiler) compileQuery(queryStr string, comps map[string]sm.ComponentD
 		}
 		if !found {
 			cc.errf("compile.query-ref", toolName,
-				"tool %q query references unknown component %q. Available: %s", toolName, part.Name, candidateList(names))
+				"tool %q query references unknown component %q. Available: %s", toolName, part.Name, CandidateList(names))
 			ok = false
 			continue
 		}
@@ -613,7 +613,7 @@ func (cc *compiler) compileSignalWait(name string, timeout int, toolName string)
 	}
 	if cc.c.SignalByName(sig) == nil {
 		cc.errf("compile.signal-unknown", toolName,
-			"tool %q references unknown signal %q. Available: %s", toolName, sig, candidateList(cc.signalNames()))
+			"tool %q references unknown signal %q. Available: %s", toolName, sig, CandidateList(cc.signalNames()))
 		return Step{}, false
 	}
 	target := cc.c.ResolveSignal(sig)
@@ -967,11 +967,11 @@ func (cc *compiler) attachGuidance(ir *IR, journeys []JourneyDef) {
 			a, b := j.Steps[i], j.Steps[i+1]
 			ta, tb := byName[a.Tool], byName[b.Tool]
 			if ta == nil {
-				cc.errf("compile.journey-ref", j.Name, "journey %q references unknown tool %q (have: %s)", j.Name, a.Tool, candidateList(toolNames(ir)))
+				cc.errf("compile.journey-ref", j.Name, "journey %q references unknown tool %q (have: %s)", j.Name, a.Tool, CandidateList(toolNames(ir)))
 				continue
 			}
 			if tb == nil {
-				cc.errf("compile.journey-ref", j.Name, "journey %q references unknown tool %q (have: %s)", j.Name, b.Tool, candidateList(toolNames(ir)))
+				cc.errf("compile.journey-ref", j.Name, "journey %q references unknown tool %q (have: %s)", j.Name, b.Tool, CandidateList(toolNames(ir)))
 				continue
 			}
 			if a.Tool == b.Tool {

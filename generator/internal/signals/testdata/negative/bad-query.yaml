@@ -1,0 +1,12 @@
+# want: query.parse (an unclosed predicate, a bare *, an index with no component), query.empty
+version: 1
+signals:
+  - name: Unclosed
+    match:
+      click: 'AddButton[disabled'
+  - name: Star
+    match:
+      click: '*'
+  - name: Empty
+    match:
+      click: ''

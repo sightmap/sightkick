@@ -1,0 +1,50 @@
+version: 1
+# The todo API served by the façade Service Worker (src/api/routes.ts). Signals in
+# ../signals/ capture these properties: a property read from the request body is what the
+# client sent, from the response body what the server decided.
+requests:
+  - name: ListTodos
+    route: /api/todos
+    method: GET
+    source: village/todo-next/src/api/routes.ts
+    description: The todos for a filter, oldest first, plus the active count.
+    properties:
+      - name: filter
+        extract: { from: url.query, path: filter }
+      - name: active_count
+        extract: { from: rsp.body, path: activeCount }
+
+  - name: AddTodo
+    route: /api/todos
+    method: POST
+    source: village/todo-next/src/api/routes.ts
+    description: Create a todo. 201 with the todo; 422 when the text is blank.
+    properties:
+      - name: text
+        extract: { from: req.body, path: text }
+      - name: id
+        extract: { from: rsp.body, path: id }
+
+  - name: UpdateTodo
+    route: /api/todos/:id
+    method: PATCH
+    source: village/todo-next/src/api/routes.ts
+    description: Change a todo's text or completion. 404 when it doesn't exist. The route's :id binds as property `id`.
+    properties:
+      - name: completed
+        extract: { from: req.body, path: completed }
+
+  - name: DeleteTodo
+    route: /api/todos/:id
+    method: DELETE
+    source: village/todo-next/src/api/routes.ts
+    description: Delete a todo. 204. The route's :id binds as property `id`.
+
+  - name: ClearCompleted
+    route: /api/todos/clear-completed
+    method: POST
+    source: village/todo-next/src/api/routes.ts
+    description: Delete every completed todo; returns the remaining list.
+    properties:
+      - name: active_count
+        extract: { from: rsp.body, path: activeCount }

@@ -1,0 +1,78 @@
+# The environment matrix on todo-next's corpus: what each environment can
+# recognize and invert, and why not. Asserted by TestMatrix.
+version: 1
+
+scenarios:
+  - name: fail
+    params: [path]
+    arm: {url: '?fail={{path}}', when: load}
+    effects:
+      - response: '*[path*={{path}}][status=500]'
+  - name: reject
+    arm: {url: '?scenario=reject', when: load}
+    effects:
+      - response: 'AddTodo[status=422]'
+
+environments:
+  analytics:
+    causes: []
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+  test-cli:
+    causes: [click, input, key, submit, navigate, reload, end]
+    scenarios: [fail]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state, storage, history]
+  webmcp:
+    causes: [click, input, submit]
+    observes: [appear, vanish, state]
+  bare-driver:
+    causes: [click, input, key, submit]
+    scenarios: []
+    observes: [click, input, key, submit, state]
+
+signals:
+  - name: Draft
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - state: {storage: draft, path: text, equals: $text}
+  - name: Created
+    match:
+      seq:
+        - click: AddButton
+        - response: 'AddTodo[status=201][id=$id]'
+          within: 3s
+  - name: ServerError
+    match:
+      seq:
+        - click: AddButton
+        - response: 'AddTodo[status>=500]'
+  - name: Rejected
+    match:
+      seq:
+        - click: AddButton
+        - response: 'AddTodo[status=422]'
+  - name: Press
+    match:
+      click: AddButton
+  - name: Either
+    match:
+      one:
+        - as: ok
+          seq:
+            - click: AddButton
+            - response: 'AddTodo[status=201]'
+        - as: rejected
+          seq:
+            - click: AddButton
+            - response: 'AddTodo[status=422]'
+  - name: Replaced
+    match:
+      seq:
+        - click: AddButton
+        - state: {history: replaced}
+  - name: ViaPress
+    match:
+      seq:
+        - signal: Press
+        - signal: Draft

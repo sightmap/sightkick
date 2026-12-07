@@ -1,0 +1,14 @@
+# want: resolve.environment
+version: 1
+environments:
+  test-cli:
+    causes: [click]
+    observes: [click]
+signals:
+  - name: PressAdd
+    match:
+      click: AddButton
+checks:
+  - name: wrong-env
+    env: test-clu
+    drive: {signal: PressAdd}

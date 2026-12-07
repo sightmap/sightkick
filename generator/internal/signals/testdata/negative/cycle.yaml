@@ -1,0 +1,17 @@
+# want: signal.cycle (once, naming the whole loop), and a self-reference
+version: 1
+signals:
+  - name: A
+    match:
+      seq:
+        - click: AddButton
+        - signal: B
+  - name: B
+    match:
+      seq:
+        - click: AddButton
+        - signal: A
+  - name: Loop
+    match:
+      seq:
+        - signal: Loop

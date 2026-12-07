@@ -18,6 +18,7 @@ func usage() {
 Usage:
   sightkick outline <app-dir> [--json]
   sightkick explain <app-dir> [--journey NAME] [--view NAME] [--json] [<tool>...]
+  sightkick signals lint <app-dir> [--json]
   sightkick build <app-dir | .sightkick-dir> [-o out.json] [--verify]
   sightkick browser <app-dir> [--url URL] [--webmcp] [--extensions PATHS] [--profile DIR] [--cdp-port N] [--no-start]
   sightkick call <app-dir> <tool> [--param k=v ...] [--via webmcp|cli] [--timeout-ms N]
@@ -32,6 +33,10 @@ Usage:
   explain  full plan-time detail (description, params, ensure_view, returns
            shape) for the union of the named tools, journeys, and views. Run
            'outline' first to find names; 'explain' fills in the rest.
+  signals  lint the signal notation in .sightkick/*.yaml: parse it, resolve every
+           name against the corpus, and report each signal's captures and what
+           each environment can recognize or invert. Needs no tools; exits
+           non-zero on errors (stdout, or --json).
   build    compile a corpus + manifest into IR (stdout, or -o out.json).
            --verify checks each tool's returns extractors against the view's
            captured snapshots and warns on fields that resolve empty on every row.
@@ -68,6 +73,15 @@ func main() {
 	if args[0] == "skills" {
 		if err := runSkills(args[1:]); err != nil {
 			fmt.Fprintln(os.Stderr, "✗ "+err.Error())
+			os.Exit(1)
+		}
+		return
+	}
+	if args[0] == "signals" {
+		if err := runSignals(args[1:]); err != nil {
+			if err != errPrinted {
+				fmt.Fprintln(os.Stderr, "✗ "+err.Error())
+			}
 			os.Exit(1)
 		}
 		return

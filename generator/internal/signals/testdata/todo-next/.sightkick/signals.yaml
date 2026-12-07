@@ -1,0 +1,235 @@
+# todo-next's behaviour, in the signal notation of the sightkick dok
+# sightkick/doks/signals-and-procedures.md (sightkick farm). Paper only: nothing reads this
+# file yet (yak potemkin-16cd). Every name is the corpus's: components and properties in
+# ../.sightmap/views/todo.yaml, requests in ../.sightmap/requests.yaml.
+#
+# Seed (src/api/seed.ts): four todos, oldest first, ids seed-1..seed-4; seed-2 "Water the
+# ferns" is completed, so 3 items are left.
+version: 1
+
+scenarios:
+  - name: fail
+    params: [path]
+    arm: {url: '?fail={{path}}', when: load}
+    effects:
+      - response: '*[path*={{path}}][status=500]'
+  - name: latency
+    params: [ms]
+    arm: {url: '?latency={{ms}}', when: load}
+    effects: []
+
+environments:
+  analytics:
+    causes: []
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+  test-cli:
+    causes: [click, input, key, submit, navigate, reload, end]
+    scenarios: [fail, latency]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  # --- loading -------------------------------------------------------------------------
+
+  # The list loads, showing "Loading…" until the server answers. Only visible with latency.
+  - name: LoadList
+    match:
+      seq:
+        - navigate: TodoList
+          as: load
+        - state: 'ListStatus[status=loading]'
+        - response: 'ListTodos[status=200][filter=$filter][active_count=$left]'
+        - state: 'ItemCount[count=$left]'
+          within: 1s
+        - state: 'ListStatus[status=loading]'
+          negate: true                       # QUESTION Q1: negated state, or vanish:?
+
+  # --- adding --------------------------------------------------------------------------
+
+  # Type a todo and submit it; the server creates it and the list shows it.
+  - name: AddTodo
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+          gate: 'AddButton[disabled=false]'
+        - signal: SubmitTodo
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+        - state: 'TodoItem[id=$id][text=$text][completed=false]'
+          within: 2s
+        - state: 'NewTodoField[value=""]'          # cleared for the next one
+    yields: {id: $id}
+
+  - name: SubmitTodo
+    match:
+      any:
+        - click: AddButton
+        - key: Enter
+          in: NewTodoField
+
+  # Blank text never reaches the server: the button stays disabled and Enter does nothing.
+  - name: BlankIsIgnored
+    match:
+      seq:
+        - input: NewTodoField
+          value: $blank
+          where: trim($blank) == ''          # QUESTION Q2: is trim() a built-in?
+        - state: 'AddButton[disabled=true]'
+        - key: Enter
+          in: NewTodoField
+      without: {request: AddTodo}
+      within: 1s
+
+  # --- completing and deleting ---------------------------------------------------------
+
+  # Toggle a todo by its checkbox. $was is a read: what the row showed before the click.
+  - name: ToggleTodo
+    match:
+      seq:
+        - state: 'TodoItem[text=$text][id=$id][completed=$was]'
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+        - response: 'UpdateTodo[status=200][id=$id][completed=$now]'
+          within: 3s
+          where: $now != $was
+        - state: 'TodoItem[id=$id][completed=$now]'
+          within: 2s
+    yields: {id: $id, completed: $now}
+
+  - name: DeleteTodo
+    match:
+      seq:
+        - state: 'TodoItem[text=$text][id=$id]'
+        - click: 'TodoItem[id=$id] TodoDeleteButton'
+        - response: 'DeleteTodo[status=204][id=$id]'
+          within: 3s
+        - vanish: 'TodoItem[id=$id]'
+          within: 2s
+
+  # --- filtering -----------------------------------------------------------------------
+
+  # A filter shows exactly the matching todos, in creation order, and is the pressed one.
+  - name: ChooseFilter
+    match:
+      seq:
+        - click: 'FilterButton[filter=$filter]'
+        - response: 'ListTodos[status=200][filter=$filter]'
+          within: 3s
+        - state: 'FilterButton[filter=$filter][pressed=true]'
+          within: 1s
+        - state: {list: TodoItem, field: completed, as: $flags}
+          where: >
+            $filter == 'all'
+            or ($filter == 'active' and set($flags, ['false']))
+            or ($filter == 'completed' and set($flags, ['true']))
+          # QUESTION Q3: set() of an empty list; an empty filter shows ListStatus instead.
+
+  # The count of items left follows every change, and agrees with the server.
+  - name: CountFollows
+    match:
+      seq:
+        - response: '*[active_count=$left]'    # any request that reports it
+        - state: 'ItemCount[count=$left]'
+          within: 1s
+        - state: 'ItemCount[text="$left item left"]'
+          where: $left == 1                    # QUESTION Q4: plural copy needs a branch
+
+  # --- clearing ------------------------------------------------------------------------
+
+  - name: ClearCompleted
+    match:
+      seq:
+        - click: ClearCompletedButton
+        - response: 'ClearCompleted[status=200][active_count=$left]'
+          within: 3s
+        - state: 'TodoItem[completed=true]'
+          negate: true
+          within: 2s
+        - state: 'ItemCount[count=$left]'
+
+  # Nothing to show: the status line replaces the list.
+  - name: EmptyFilter
+    match:
+      seq:
+        - state: {list: TodoItem, field: id, as: $ids}
+          where: count($ids) == 0
+        - state: 'ListStatus[status=empty][text="Nothing here yet."]'
+
+  # --- failure -------------------------------------------------------------------------
+
+  # A failed add: today the app throws an unhandled rejection and keeps the text. The
+  # design question (what should the user see?) is open; see the record.
+  - name: AddFails
+    match:
+      seq:
+        - signal: SubmitTodo
+        - response: 'AddTodo[status=500]'
+          within: 3s
+        - state: 'NewTodoField[value=$text]'     # QUESTION Q5: kept? the app clears it first
+      without: {appear: 'TodoItem[text=$text]'}
+
+  # --- invariants ----------------------------------------------------------------------
+
+  # Any console error. Checks forbid it over their drive (without:); recognized in a
+  # session, it is a defect signal.
+  - name: UncaughtError
+    match: {message: '*', where: level == error}
+
+  # --- composites ----------------------------------------------------------------------
+
+  # A session's whole job: add a few, finish some, tidy up.
+  - name: Tidy
+    match:
+      seq:
+        - rep: {signal: AddTodo}
+          min: 1
+        - rep: {signal: ToggleTodo, with: {completed: 'true'}}
+          min: 1
+        - signal: ClearCompleted
+
+checks:
+  - name: add-shows-the-new-todo
+    env: test-cli
+    drive: {signal: AddTodo, with: {text: Call the plumber}}
+    without: [UncaughtError]
+
+  - name: blank-is-ignored
+    env: test-cli
+    drive: {signal: BlankIsIgnored, with: {blank: '   '}}
+
+  - name: toggle-both-ways
+    env: test-cli
+    drive:
+      seq:
+        - signal: ToggleTodo
+          with: {text: Buy oat milk}
+        - signal: ToggleTodo
+          with: {text: Buy oat milk}
+    expect: {signal: CountFollows}
+
+  - name: filters
+    env: test-cli
+    drive:
+      seq:
+        - signal: ChooseFilter
+          with: {filter: active}
+        - signal: ChooseFilter
+          with: {filter: completed}
+        - signal: ChooseFilter
+          with: {filter: all}
+
+  - name: clear-then-empty
+    env: test-cli
+    drive:
+      seq:
+        - signal: ChooseFilter
+          with: {filter: completed}
+        - signal: ClearCompleted
+    expect: {signal: EmptyFilter}
+
+  - name: loading-shows-status
+    env: test-cli
+    drive: {signal: LoadList, scenario: {latency: 800}}
+
+  - name: add-fails-keeps-nothing
+    env: test-cli
+    drive: {signal: AddFails, scenario: {fail: /api/todos}, with: {text: Will fail}}

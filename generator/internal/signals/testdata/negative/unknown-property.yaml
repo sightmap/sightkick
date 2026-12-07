@@ -1,0 +1,6 @@
+# want: resolve.property (on a component, via a compquery predicate)
+version: 1
+signals:
+  - name: AddDisabled
+    match:
+      state: 'AddButton[disbled=true]'

@@ -1,0 +1,29 @@
+# want: check.with-not-param (a result, a read), check.with-unknown
+version: 1
+environments:
+  test-cli:
+    causes: [click, input, key]
+    observes: [click, input, key, response, state]
+signals:
+  - name: Add
+    match:
+      seq:
+        - state: 'TodoItem[text=$shown]'
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - response: 'AddTodo[status=201][id=$id]'
+        - state: 'TodoItem[id=$id][text=$text]'
+checks:
+  - name: sets-a-result
+    env: test-cli
+    drive: {signal: Add, with: {id: abc}}
+  - name: sets-a-read
+    env: test-cli
+    drive: {signal: Add, with: {shown: abc}}
+  - name: sets-a-parameter
+    env: test-cli
+    drive: {signal: Add, with: {text: fine}}
+  - name: sets-nothing-real
+    env: test-cli
+    drive: {signal: Add, with: {txt: typo}}

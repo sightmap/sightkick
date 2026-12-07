@@ -1,0 +1,32 @@
+# want: resolve.scenario (a check's own, an environment's list, a step in a drive), scenario.args
+version: 1
+scenarios:
+  - name: fail
+    params: [path]
+    arm: {url: '?fail={{path}}', when: load}
+    effects:
+      - response: '*[path*={{path}}][status=500]'
+environments:
+  test-cli:
+    causes: [click]
+    scenarios: [fail, flaky]
+    observes: [click, response]
+signals:
+  - name: PressAdd
+    match:
+      click: AddButton
+checks:
+  - name: arms-nothing-declared
+    env: test-cli
+    scenario: {slow: 800}
+    drive: {signal: PressAdd}
+  - name: arms-in-a-step
+    env: test-cli
+    drive:
+      seq:
+        - scenario: {faill: /api/todos}
+        - signal: PressAdd
+  - name: arms-without-its-parameter
+    env: test-cli
+    scenario: {fail: {}}
+    drive: {signal: PressAdd}

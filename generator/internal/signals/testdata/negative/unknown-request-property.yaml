@@ -1,0 +1,6 @@
+# want: resolve.request-property
+version: 1
+signals:
+  - name: Created
+    match:
+      response: 'AddTodo[status=201][txt=$t]'

@@ -1,0 +1,11 @@
+# want: key.unknown (a typo'd modifier, a top-level key, a key on a signal)
+version: 1
+sigmals: []
+signals:
+  - name: Slow
+    descripton: typo
+    match:
+      seq:
+        - click: AddButton
+        - state: AddButton
+          wihin: 1s

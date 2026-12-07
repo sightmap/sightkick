@@ -271,7 +271,7 @@ func (o Outline) Select(sel Selector) (Outline, error) {
 	want := map[string]bool{}
 	for _, name := range sel.Tools {
 		if _, ok := toolByName[name]; !ok {
-			return Outline{}, fmt.Errorf("no such tool %q. Available: %s", name, candidateList(slices.Sorted(maps.Keys(toolByName))))
+			return Outline{}, fmt.Errorf("no such tool %q. Available: %s", name, CandidateList(slices.Sorted(maps.Keys(toolByName))))
 		}
 		want[name] = true
 	}
@@ -279,7 +279,7 @@ func (o Outline) Select(sel Selector) (Outline, error) {
 	for _, name := range sel.Journeys {
 		j, ok := journeyByName[name]
 		if !ok {
-			return Outline{}, fmt.Errorf("no such journey %q. Available: %s", name, candidateList(slices.Sorted(maps.Keys(journeyByName))))
+			return Outline{}, fmt.Errorf("no such journey %q. Available: %s", name, CandidateList(slices.Sorted(maps.Keys(journeyByName))))
 		}
 		usedJourneys[name] = true
 		for _, tn := range j.Steps {
@@ -288,7 +288,7 @@ func (o Outline) Select(sel Selector) (Outline, error) {
 	}
 	for _, name := range sel.Views {
 		if _, ok := viewByName[name]; !ok {
-			return Outline{}, fmt.Errorf("no such view %q. Available: %s", name, candidateList(slices.Sorted(maps.Keys(viewByName))))
+			return Outline{}, fmt.Errorf("no such view %q. Available: %s", name, CandidateList(slices.Sorted(maps.Keys(viewByName))))
 		}
 		for _, t := range o.Tools {
 			if t.View == name {

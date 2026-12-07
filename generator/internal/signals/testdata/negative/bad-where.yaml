@@ -1,0 +1,21 @@
+# want: expr.function, expr.parse, expr.arity, expr.type, capture.unbound
+version: 1
+signals:
+  - name: Bad
+    match:
+      seq:
+        - input: NewTodoField
+          value: $a
+          where: upper($a) == 'X'
+        - input: NewTodoField
+          value: $b
+          where: $b = 'x'
+        - input: NewTodoField
+          value: $c
+          where: len($c, $a) == 1
+        - input: NewTodoField
+          value: $d
+          where: count($d) == 1
+        - input: NewTodoField
+          value: $e
+          where: $e == $nothing

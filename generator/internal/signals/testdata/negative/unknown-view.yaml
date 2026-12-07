@@ -1,0 +1,6 @@
+# want: resolve.view
+version: 1
+signals:
+  - name: Home
+    match:
+      navigate: TodoLst

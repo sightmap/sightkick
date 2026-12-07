@@ -29,9 +29,9 @@ func ResolveSightkickDir(target string) (string, error) {
 	return "", fmt.Errorf("no .sightkick/ tool layer found in %s", target)
 }
 
-// corpusDirFor resolves a manifest's corpus path (relative to the .sightkick
+// CorpusDirFor resolves a manifest's corpus path (relative to the .sightkick
 // dir) to a concrete directory.
-func corpusDirFor(sightkickDir, corpus string) string {
+func CorpusDirFor(sightkickDir, corpus string) string {
 	if filepath.IsAbs(corpus) {
 		return corpus
 	}
@@ -58,7 +58,7 @@ func StartURL(target string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	corpus, err := sm.Load(corpusDirFor(skDir, m.Corpus))
+	corpus, err := sm.Load(CorpusDirFor(skDir, m.Corpus))
 	if err != nil {
 		return "", err
 	}
@@ -114,7 +114,7 @@ func load(target string) (*loaded, []Diagnostic, error) {
 		return nil, diags, err
 	}
 
-	corpusDir := corpusDirFor(skDir, m.Corpus)
+	corpusDir := CorpusDirFor(skDir, m.Corpus)
 	if _, err := os.Stat(corpusDir); err != nil {
 		diags = append(diags, errf("build.corpus-missing", skDir, "corpus directory not found: %s", corpusDir))
 		emptyIR := IR{Version: 1, Name: m.Name, Views: []ViewRef{}, Tools: []Tool{}}

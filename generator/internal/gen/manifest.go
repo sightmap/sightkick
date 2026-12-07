@@ -197,9 +197,9 @@ type Manifest struct {
 // sibling .sightmap/ directory, relative to the .sightkick/ dir.
 const DefaultCorpus = "../.sightmap"
 
-// manifestFiles returns the sorted *.yaml/*.yml files under a .sightkick/ dir,
+// ManifestFiles returns the sorted *.yaml/*.yml files under a .sightkick/ dir,
 // walked recursively so a tool layer can be organized into subdirectories.
-func manifestFiles(dir string) ([]string, error) {
+func ManifestFiles(dir string) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, werr error) error {
 		if werr != nil {
@@ -225,7 +225,7 @@ func manifestFiles(dir string) ([]string, error) {
 // name and `corpus` to the sibling .sightmap/. Deep validation (component refs,
 // params, view names) happens in Compile where the corpus is available.
 func LoadManifest(sightkickDir string) (*Manifest, []Diagnostic, error) {
-	files, err := manifestFiles(sightkickDir)
+	files, err := ManifestFiles(sightkickDir)
 	if err != nil {
 		return nil, nil, err
 	}
