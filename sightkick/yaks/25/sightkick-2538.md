@@ -1,7 +1,7 @@
 ---
 id: sightkick-2538
 title: Signal parser and lint
-status: hairy
+status: shorn
 type: task
 priority: 3
 created: '2026-12-07T19:14:22Z'
@@ -17,3 +17,9 @@ Parse signals, scenarios and environments (dok signals-and-procedures.md) agains
 *signals-design*
 
 Done and pushed (35ba0d5, 52782b2): generator/internal/signals parses, resolves and lints signals/scenarios/environments/checks against the corpus; 'sightkick signals lint <app> [--json]'; ~60 diagnostic codes, 14 negative fixtures, todo-next golden (lints clean). Decisions: negate:, scalar built-ins, set() vacuous on empty (dok); a drive may pin reads, not results (dok §6). Sightmap gaps worked around: compquery has no comparison operators or wildcard component; route params unexported; no reserved 'path' request field; no property index.
+
+#### 2026-12-07T21:44:10Z
+
+*signals-design · kind: move · from: hairy · to: shorn · thread: ksQQANpW1ROXRWmVe1i-j6eRDJLOAJm69pIBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: hairy -> shorn
