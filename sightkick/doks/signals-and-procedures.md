@@ -536,3 +536,75 @@ target a derived rate (reversals per item) rather than local weights.
 4. **Enumeration bounds** for coverage over `each:` and `rep:`.
 5. **Surface syntax.** YAML for now. A compact text form for patterns can wait until the semantics
    settle.
+
+## 12. Paper exercise findings (sightkick-b4c8)
+
+Cases: the Burrito signals above, checked against the live potemkin `village/burrito` and the
+persona demo's corpus, plus eight existing end-to-end checks from a larger app, chosen for timing,
+fault injection, capture comparison, lists, storage, history and multi-step flows (those cases are
+written up in that app's own repo). Each was rewritten as a signal and inverted by hand with §7.
+
+**Overall:** most checks translate mechanically. A check's waits are `within:`, its "stays true
+for" is `hold:`, its "is gone" is `vanish:` or a negated state, and its variables are captures. The
+gaps below are specific, and none of them needs a general-purpose construct.
+
+### Notation changes
+
+1. **Timing anchors.** "Read 0.8–1.5 s after the key press" is measured from an earlier element,
+   not the previous one. Proposal: any element can be named (`as: press`) and a later `within:`,
+   `after:` or `hold:` can say `from: press`. Still a timed regular expression (one clock per
+   anchor).
+2. **List-valued states.** The largest gap: about a third of the larger app's checks assert an
+   order, a sequence or a set over a query's matches (sorted by priority, group headers in this
+   order, relative order preserved). Proposal: `state: {list: QUERY, field: F, as: $xs}`, plus a
+   small fixed set of total predicates (`seq`, `set`, `count`, `sorted_by`, `before`,
+   `same_relative_order`). They are aggregates over one state, so matching stays regular (§8).
+3. **Captures on states are reads.** `IssueRow[...] PriorityIcon[priority=$was]` binds a value from
+   the page before acting. It's neither a parameter nor a result. §7 needs a row: a capture on a
+   state the procedure reaches before any caused event is a **read**, made when driving and
+   available to later elements.
+4. **Scenarios are scoped steps.** One check arms a fault, observes the failure, then clears it and
+   reloads to see recovery. Arming must be a step (`scenario: {fail: /api/x}`, `scenario: {clear:
+   fail}`) with a scope; hoisting to the start is the common case, not the rule. Latency is a
+   parameterized scenario (`latency(ms)`), not a URL literal in a check.
+5. **Repetition rebinds.** Inside `rep:`, a capture binds afresh on each iteration (a list of
+   values); equality holds within one iteration. State this in §2.
+6. **More event and state kinds:** `reload`, `back`, `forward`; a view with route parameters as a
+   state (`{at: 'Triage[issue=$sel]'}`); browser storage as a state (`{storage: KEY, path: P}`);
+   whether navigation replaced or pushed history. All are observable to a CLI driver once the
+   matching sightmap browser gaps close, and lint marks them unobservable in analytics.
+7. **Fields: event or state.** Burrito's checkout pre-fills the address. A session that accepts the
+   defaults has no `input` events, so `EnterAddress` as a sequence of inputs misses it. What the
+   user submitted is the field's **state at submit**. Proposal: `set: {query: FIELD, value: $v}`,
+   which recognizes as the field's value at the anchor and inverts to "fill if different".
+8. **Property-level observability.** An analytics capture may mask values under privacy rules
+   (card numbers). Environments need to say which *properties* are observable, not only which event
+   kinds, so lint can report "`EnterPayment.card` can't be recognized from a capture".
+
+### What the exercise showed beyond syntax
+
+- **Captures remove hard-coded expectations.** A created issue's id comes from the response
+  (`$id`), so a check stops assuming "the seed has 165 issues, so the new one is 166".
+- **The notation forces order questions.** "After the server replies, the toast and the row both
+  appear" has no stated order, so it's `each:`. The existing hand-written check required the row
+  within 1 s *after* the toast: an order the spec never stated, and the exact race that made it
+  flaky until the app was fixed. Written as a signal, that mistake isn't expressible by accident.
+- **Optimism is sequence.** "The edit shows before the server answers" is a state placed before the
+  response in a `seq:`. The hand-written check gets the same effect only by slowing the network.
+- **Writing the signal is writing the spec.** Burrito's declined-payment branch expects an error
+  banner and no navigation. The live potemkin app shows no error UI at all: `placeOrder` throws an
+  unhandled rejection on the 402. The signal surfaced a gap between what the app should do and what
+  it does, before any code ran. (The sightkick repo's `examples/burrito` targets a different,
+  older Burrito with `data-error` banners; the two apps differ.)
+- **Names drift.** The persona demo's corpus calls views `ItemDetailView`, its selected option is a
+  class (`is-selected`), and it has no property for a sold-out item (`MenuCard` is a disabled
+  button). Signals reference whatever the corpus declares, so every assumed name in §5 is a corpus
+  gap to fill, not a notation problem.
+
+### Recommendation for the next step
+
+Fold changes 1–6 into the dok first. Then **swap steps 2 and 3**: build the inverter before the
+recognizer. The inverter can run against potemkin apps today through `sightmap browser` and be
+compared directly with existing hand-written checks (same app, same assertions), so it gives the
+fastest evidence about whether derived procedures behave. The recognizer needs Fullstory captures to
+test against; it can follow once the inverter shows the notation holds up.
