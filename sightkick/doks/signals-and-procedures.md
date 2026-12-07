@@ -482,6 +482,12 @@ A signal can't be performed until every caused capture is bound: by the caller (
 partial application, and an agent-facing tool is a procedure whose unbound parameters are exposed.
 `policy: first` takes `each:` in written order, the first `any:` branch and the minimum `rep:`.
 
+**`with:` may also pin a read.** A read binds from the page before acting; binding it in advance
+turns it into a filter on the state it's read from, which is how a caller picks the instance to
+act on: `ToggleTodo with: {text: Buy oat milk}` acts on that row and reads its `id` and `completed`
+from it. Results can't be pinned, since they're what the app decides; an expectation about a
+result belongs in `expect:`.
+
 ### Checks
 
 ```yaml
