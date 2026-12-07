@@ -18,7 +18,7 @@ func rowCorpus() *sm.Corpus {
 			Name:      "Row",
 			Selectors: []string{".row"},
 			Properties: []sm.ComponentPropertyDef{
-				{Name: "code", Extract: "text"},
+				{Name: "code", Extract: sm.Extract{From: sm.FromDOMText}},
 			},
 		}},
 	}}}

@@ -20,24 +20,38 @@ func templateParams(s string) []string {
 	return out
 }
 
-// resolveExtractor maps a sightmap property `extract:` string (SEP-0010 grammar)
-// to an IR Extractor, resolved against the flattened component set.
-// Grammar: text | attr=NAME | exists:PATH | PATH.prop.
+// resolveExtractor maps a sightmap property `extract:` to an IR Extractor,
+// resolved against the flattened component set.
 //
-// `text` yields the node's rendered text (accessible name, falling back to
+// The corpus reader (sightmap's loader) lowers every written form to one
+// sm.Extract: the SEP-0017 object (`{from: dom.text}`, `{from: component,
+// path: Price.text}`, ...) and the deprecated strings (`text`, `raw_text`,
+// `attr=NAME`, `exists:PATH`, `PATH.prop`) arrive identically, the latter with
+// Legacy set. Sightkick never parses either syntax itself; it switches on From
+// and validates the directive with sm.ValidateComponentExtract.
+//
+// `dom.text` yields the node's rendered text (accessible name, falling back to
 // visible innerText/textContent) — the sightmap lib does the same offline, so
 // there is a single text mode. The older inner_text/text_only aliases are
 // rejected here to match `sightmap validate` (which never accepted them).
 //
-// The PATH forms are sightmap cross-references over the component tree (NOT raw
-// CSS): `exists:Child` and `Parent.Child.prop` name declared child COMPONENTS.
-// We resolve them to a CSS `within` selector expressed RELATIVE to the owner
-// element (the runtime does owner.querySelector(within)), by looking each child
-// up in the flattened set and stripping the owner's selector prefix. The leaf
-// property's own kind (text/attr/...) is carried through. A path that can't be
-// resolved falls back to treating the string as a raw descendant selector
-// (legacy behavior) with a warning.
-func (cc *compiler) resolveExtractor(extract string, owner sm.ComponentDef, all []sm.ComponentDef, where string) Extractor {
+// The component forms are sightmap cross-references over the component tree
+// (NOT raw CSS): `component.exists` and `component` name declared child
+// COMPONENTS. We resolve them to a CSS `within` selector expressed RELATIVE to
+// the owner element (the runtime does owner.querySelector(within)), by looking
+// each child up in the flattened set and stripping the owner's selector prefix.
+// The leaf property's own kind (text/attr/...) is carried through.
+//
+// A legacy string the library cannot classify (`.todo-item-text`) is sightkick's
+// own older raw-CSS-descendant form: it compiles to a `within` selector, as it
+// always has. So does a legacy component path whose first segment names no
+// child. The object form has no such escape: a path that does not resolve is an
+// error.
+//
+// The IR has no way to express `pattern`, `join`, `Name[]` paths or `dom.state`,
+// so a directive that uses one is a compile error rather than a read
+// that silently ignores part of what the corpus asked for.
+func (cc *compiler) resolveExtractor(extract sm.Extract, owner sm.ComponentDef, all []sm.ComponentDef, where string) Extractor {
 	return cc.resolveExtractorDepth(extract, owner, all, where, 0)
 }
 
@@ -45,65 +59,145 @@ func (cc *compiler) resolveExtractor(extract string, owner sm.ComponentDef, all 
 // Real paths are shallow (a handful of segments); anything deeper is a cycle.
 const maxExtractDepth = 16
 
-func (cc *compiler) resolveExtractorDepth(extract string, owner sm.ComponentDef, all []sm.ComponentDef, where string, depth int) Extractor {
-	s := strings.TrimSpace(extract)
-	switch s {
-	case "", "text":
+// extractText renders e for diagnostics: the string the author wrote for a
+// legacy form, else the object form.
+func extractText(e sm.Extract) string {
+	if e.IsLegacy() {
+		return strings.TrimSpace(e.Legacy)
+	}
+	return e.String()
+}
+
+func (cc *compiler) resolveExtractorDepth(e sm.Extract, owner sm.ComponentDef, all []sm.ComponentDef, where string, depth int) Extractor {
+	text := extractText(e)
+	switch {
+	case e.From == "" && !e.IsLegacy():
+		return Extractor{Kind: "text"} // no extract declared: the node's text
+	case e.From == "":
+		// A string the library does not recognize.
+		switch text {
+		case "inner_text", "text_only":
+			// Rejected to match `sightmap validate`. `text` now yields rendered node
+			// text (incl. role-less nodes) on both sides, so it fully subsumes these.
+			cc.errf("compile.extract-mode", where,
+				"extract mode %q is not supported; use `text` (it captures rendered node text, including role-less nodes)", text)
+			return Extractor{Kind: "text"}
+		}
+		return Extractor{Kind: "text", Within: text} // legacy raw-CSS-descendant fallback
+	}
+	if e.IsLegacy() && (e.From == sm.FromComponent || e.From == sm.FromComponentExists) {
+		// A legacy string that lowers to a component path is only a cross-reference
+		// when its first segment names a child; otherwise it is the older raw CSS
+		// descendant selector, used verbatim. Decided before validation, which
+		// would reject selector syntax as a malformed path.
+		if !cc.namesChild(e, owner, all) {
+			if e.From == sm.FromComponentExists {
+				return Extractor{Kind: "exists", Within: e.Path}
+			}
+			return Extractor{Kind: "text", Within: text}
+		}
+	}
+	if err := sm.ValidateComponentExtract(e); err != nil {
+		cc.errf("compile.extract-invalid", where, "extract %s: %v", text, err)
 		return Extractor{Kind: "text"}
-	case "raw_text":
+	}
+	if e.Pattern != "" || e.Join != "" {
+		cc.errf("compile.extract-unsupported", where,
+			"extract %s: pattern/join are not supported by the IR yet", text)
+		return Extractor{Kind: "text"}
+	}
+	switch e.From {
+	case sm.FromDOMText:
+		return Extractor{Kind: "text"}
+	case sm.FromDOMRawText:
 		// The node's own literal text (direct text nodes), NOT the accessibility
 		// name and NOT innerText — SEP-0013. The runtime reads it the same way the
 		// sightmap lib populates node.RawText offline.
 		return Extractor{Kind: "raw_text"}
-	case "inner_text", "text_only":
-		// Rejected to match `sightmap validate`. `text` now yields rendered node
-		// text (incl. role-less nodes) on both sides, so it fully subsumes these.
-		cc.errf("compile.extract-mode", where,
-			"extract mode %q is not supported; use `text` (it captures rendered node text, including role-less nodes)", s)
+	case sm.FromDOMAttr:
+		return Extractor{Kind: "attr", Attr: e.Path}
+	case sm.FromComponent, sm.FromComponentExists:
+		// handled below
+	default:
+		cc.errf("compile.extract-unsupported", where,
+			"extract %s: `from: %s` is not supported by the IR yet", text, e.From)
 		return Extractor{Kind: "text"}
-	}
-	if name, ok := strings.CutPrefix(s, "attr="); ok {
-		return Extractor{Kind: "attr", Attr: name}
 	}
 	if depth > maxExtractDepth {
 		cc.errf("compile.extract-cycle", where,
-			"extract %q exceeds max resolution depth %d (a cyclic Comp.prop reference?)", s, maxExtractDepth)
+			"extract %s exceeds max resolution depth %d (a cyclic Comp.prop reference?)", text, maxExtractDepth)
 		return Extractor{Kind: "text"}
 	}
-	if path, ok := strings.CutPrefix(s, "exists:"); ok {
-		segs := strings.Split(path, ".")
-		if _, isChild := childOf(segs[0], owner, all); isChild {
-			if prefixes, _, ok := cc.resolveCompPath(segs, owner, all, where); ok {
-				return Extractor{Kind: "exists", Within: strings.Join(prefixes, ", ")}
-			}
-		}
-		return Extractor{Kind: "exists", Within: path} // raw selector (legacy)
-	}
-	// PATH.prop cross-reference: last segment is the property, the rest is a
-	// component path descending from `owner`. Only treated as a cross-reference
-	// when the first segment names a real child component; otherwise it's a raw
-	// CSS descendant selector (the legacy grammar) and used verbatim, silently.
-	if segs := strings.Split(s, "."); len(segs) >= 2 {
-		compPath := segs[:len(segs)-1]
-		if _, isChild := childOf(compPath[0], owner, all); isChild {
-			propName := segs[len(segs)-1]
-			if prefixes, leaf, ok := cc.resolveCompPath(compPath, owner, all, where); ok {
-				for _, p := range leaf.Properties {
-					if p.Name == propName {
-						ex := cc.resolveExtractorDepth(p.Extract, leaf, all, where, depth+1)
-						ex.Within = cc.composeWithin(prefixes, ex.Within, where, s)
-						return ex
-					}
-				}
-				cc.warnf("compile.extract-prop", where,
-					"extract %q: property %q is not declared on component %q", s, propName, leaf.Name)
-			} else {
-				cc.warnf("compile.extract-ref", where,
-					"extract %q: component path did not resolve past %q", s, compPath[0])
-			}
+	segs := sm.ParseComponentPath(e.Path)
+	for _, seg := range segs {
+		if seg.Multi {
+			cc.errf("compile.extract-unsupported", where,
+				"extract %s: Name[] paths are not supported by the IR yet", text)
+			return Extractor{Kind: "text"}
 		}
 	}
-	return Extractor{Kind: "text", Within: s} // legacy raw-CSS-descendant fallback
+	names := make([]string, len(segs))
+	for i, seg := range segs {
+		names[i] = seg.Name
+	}
+	exists := e.From == sm.FromComponentExists
+	compPath := names
+	if !exists {
+		compPath = names[:len(names)-1] // the last segment is the property
+	}
+	if _, isChild := childOf(compPath[0], owner, all); !isChild {
+		cc.errf("compile.extract-ref", where,
+			"extract %s: %q is not a child component of %q", text, compPath[0], owner.Name)
+		return Extractor{Kind: "text"}
+	}
+	prefixes, leaf, ok := cc.resolveCompPath(compPath, owner, all, where)
+	if !ok {
+		cc.warnf("compile.extract-ref", where,
+			"extract %s: component path did not resolve past %q", text, compPath[0])
+		return rawDescendant(e, exists, text)
+	}
+	if exists {
+		return Extractor{Kind: "exists", Within: strings.Join(prefixes, ", ")}
+	}
+	propName := names[len(names)-1]
+	for _, p := range leaf.Properties {
+		if p.Name == propName {
+			ex := cc.resolveExtractorDepth(p.Extract, leaf, all, where, depth+1)
+			ex.Within = cc.composeWithin(prefixes, ex.Within, where, text)
+			return ex
+		}
+	}
+	cc.warnf("compile.extract-prop", where,
+		"extract %s: property %q is not declared on component %q", text, propName, leaf.Name)
+	return rawDescendant(e, exists, text)
+}
+
+// namesChild reports whether a component-path extract's first component segment
+// is a child of owner.
+func (cc *compiler) namesChild(e sm.Extract, owner sm.ComponentDef, all []sm.ComponentDef) bool {
+	segs := sm.ParseComponentPath(e.Path)
+	if e.From == sm.FromComponent {
+		segs = segs[:len(segs)-1] // the last segment is the property
+	}
+	if len(segs) == 0 {
+		return false
+	}
+	_, ok := childOf(segs[0].Name, owner, all)
+	return ok
+}
+
+// rawDescendant is the legacy fallback for a component path that named a child
+// but did not resolve: the string used verbatim as a CSS descendant selector. A
+// directive written in the object form has no raw-CSS reading, so it reads as
+// plain text (the warning at the call site says why).
+func rawDescendant(e sm.Extract, exists bool, text string) Extractor {
+	switch {
+	case !e.IsLegacy():
+		return Extractor{Kind: "text"}
+	case exists:
+		return Extractor{Kind: "exists", Within: e.Path}
+	}
+	return Extractor{Kind: "text", Within: text}
 }
 
 // composeWithin distributes the resolved component-path prefixes over the leaf

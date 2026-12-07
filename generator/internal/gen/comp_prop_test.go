@@ -27,8 +27,15 @@ func listOverRow(row string, fields ...string) *Manifest {
 	}
 }
 
+// prop declares a property from a deprecated string form, lowered by the
+// sightmap library exactly as its loader would.
 func prop(name, extract string) sm.ComponentPropertyDef {
-	return sm.ComponentPropertyDef{Name: name, Extract: extract}
+	return sm.ComponentPropertyDef{Name: name, Extract: sm.LowerComponentExtract(extract)}
+}
+
+// objProp declares a property with the SEP-0017 object form.
+func objProp(name string, e sm.Extract) sm.ComponentPropertyDef {
+	return sm.ComponentPropertyDef{Name: name, Extract: e}
 }
 
 func hasDiag(diags []Diagnostic, code string) bool {
