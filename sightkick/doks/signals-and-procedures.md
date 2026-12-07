@@ -179,11 +179,12 @@ the persona demo's hand-written `customize_item`. Its `guard:` becomes a policy 
 ```
 
 A recorded click implies its target was there and usable: the user couldn't have clicked
-otherwise. A driver has no such guarantee. Inversion therefore inserts an **actionability wait**
-before every caused event: the target exists, is visible, enabled, stable and not covered (the
-checks Playwright performs). `gate:` adds app readiness the target alone doesn't show (data
-loaded, a debounce passed). Gates are checked when driving and ignored when recognizing, because a
-recorder may not be able to see them, and a real trace implies them anyway.
+otherwise. A driver has no such guarantee, so **every caused action waits for its target to be
+actionable**: it exists, is visible, enabled, stable and not covered (the checks Playwright
+performs). This is a property of the driver's actions, not something inversion writes into each
+procedure, so it never appears in the notation. `gate:` is only for app readiness the target alone
+doesn't show (data loaded, a debounce passed). Gates are checked when driving and ignored when
+recognizing: a real trace already implies them.
 
 `AddItem() → {item, cart_total}`: both captures come from a response the driver only observes, so
 they are results. The signal is named `AddItem` because `AddToCart` is the request; event kinds
@@ -297,7 +298,7 @@ scenarios:
       - response: '*[path*={{path}}][status=500]'
 
 environments:
-  analytics:
+  analytics:                      # recognition over a Fullstory capture: events plus DOM state
     causes: []
     observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
   test-cli:                       # sightmap browser against a potemkin app
@@ -447,7 +448,7 @@ checks can share them. Recognized in analytics, the same signals are defect sign
 | condition on an observed event | filter | expectation: wait, else fail |
 | condition on a caused event | filter | parameter constraint |
 | state | assertion | check it, or wait for it under `within` |
-| caused event | event | actionability wait, then act |
+| caused event | event | act (the driver's own actionability wait comes first) |
 | `gate:` | ignored | wait for it before acting |
 | `one:` over caused branches | which branch | enum parameter |
 | `one:` over observed branches | which branch | result variant; parameter if a scenario causes it |
@@ -487,6 +488,7 @@ rejects, which is what a check reports.
 
 ## 9. Partial runs: continuations and drop-off
 
+The existing sightkick implementation is an experiment, and nothing in it constrains this design.
 sightkick's runtime has a resumable executor (`packages/runtime/src/executor.ts`, spike
 sites-10b3). `exec_actions` stops at the first action that doesn't resolve and returns
 `completedThrough`, the interrupt (action, reason, current path) and the `remaining` tail, so an
@@ -522,13 +524,10 @@ target a derived rate (reversals per item) rather than local weights.
 
 ## 11. Open questions
 
-1. **States in recordings.** A pattern says "after the click, `X` holds within 1 s". A live driver
-   polls the DOM. A recorder captures DOM changes, so it could reconstruct the state at any moment,
-   but an analytics pipeline may expose only events. If so, recognition must rewrite states into
-   edges: "holds within 1 s" becomes "already held at the click, or `appear: X` within 1 s", and
-   "holds for 2 s" becomes "no `vanish: X` within 2 s". The question is whether states are first
-   class in the recognized stream or derived from `appear`/`vanish`; the answer decides how cheap
-   recognition is. Gates (§5.2) are the driver-side counterpart: states the recognizer never needs.
+1. **Settled: states are first class in recognition.** Recognition always runs over a Fullstory
+   capture, never a bare event stream, so DOM state is available at any moment and a state can be
+   evaluated directly. `appear`/`vanish` remain as events for patterns that want edges, not as a
+   workaround.
 2. **Data-dependent structure** ("for each customization group shown"): bounded iteration over data
    read from the page. It stays total but goes past regular patterns. Noted, not designed until a
    concrete need.
