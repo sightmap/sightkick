@@ -21,3 +21,9 @@ moved: hairy -> shaving
 *signals-design*
 
 Paper exercise written up: dok §12 (generic findings, 8 notation changes, recommendation to build the inverter before the recognizer). The larger app's cases are kept in that app's own repo. Waiting on Joel's review before shearing.
+
+#### 2026-12-07T19:15:34Z
+
+*signals-design*
+
+Notation changes 1-6 folded into the dok (§2 states, events, captures; §3; §5.7; §7); 7 and 8 kept as open questions §11.6-7. Recommendation (inverter before recognizer) adopted by Joel. Shorn.
