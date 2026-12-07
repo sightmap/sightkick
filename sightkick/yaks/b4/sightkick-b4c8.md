@@ -15,3 +15,9 @@ Test the notation in the dok before any code. Express, in the dok's notation: (a
 *signals-design · kind: move · from: hairy · to: shaving · thread: ksQQANpW1ROXRWmVe1i-j6eRDJLOAJm69pIBxBCA0aLJyrhJPreUvVwLftHG*
 
 moved: hairy -> shaving
+
+#### 2026-12-07T01:27:55Z
+
+*signals-design*
+
+Paper exercise written up: dok §12 (generic findings, 8 notation changes, recommendation to build the inverter before the recognizer). The larger app's cases (private) are in the potemkin farm, potemkin/doks/design/signal-notation-census-cases.md. Waiting on Joel's review before shearing.
