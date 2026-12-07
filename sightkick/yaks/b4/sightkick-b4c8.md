@@ -1,7 +1,7 @@
 ---
 id: sightkick-b4c8
 title: 'Paper exercise: express real Burrito and census cases in the signal notation, derive procedures by hand'
-status: hairy
+status: shaving
 type: task
 priority: 3
 created: '2026-12-06T15:34:32Z'
@@ -9,3 +9,9 @@ parent: sightkick-ae5a
 ---
 
 Test the notation in the dok before any code. Express, in the dok's notation: (a) the Burrito cases in the dok, checked against the real corpus (persona demo's burrito/.sightmap, potemkin village/burrito) and filling in the names it assumes; (b) about ten Plumb census checks chosen to cover timing (INB-23 read after 1 s, not before), fault injection (?fail=, write-fail), capture comparison (created id appears), lists (--seq/--order), absence (--gone, --for), and a multi-page flow; (c) one analytics signal over a recorded session. For each, derive the procedure by hand with the inversion table and compare it with the existing check or tool. Record every place the notation can't say something, says it awkwardly, or where inversion gives the wrong procedure. Output: a findings section in the dok and a short list of notation changes. Done when Joel has reviewed the findings and decided whether step 2 (a recognizer prototype) is worth doing.
+
+#### 2026-12-07T01:20:33Z
+
+*signals-design · kind: move · from: hairy · to: shaving · thread: ksQQANpW1ROXRWmVe1i-j6eRDJLOAJm69pIBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: hairy -> shaving
