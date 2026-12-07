@@ -554,8 +554,8 @@ gaps below are specific, and none of them needs a general-purpose construct.
    not the previous one. Proposal: any element can be named (`as: press`) and a later `within:`,
    `after:` or `hold:` can say `from: press`. Still a timed regular expression (one clock per
    anchor).
-2. **List-valued states.** The largest gap: about a third of the larger app's checks assert an
-   order, a sequence or a set over a query's matches (sorted by priority, group headers in this
+2. **List-valued states.** The largest gap: many of the larger app's checks assert an order, a
+   sequence or a set over a query's matches (sorted by priority, group headers in this
    order, relative order preserved). Proposal: `state: {list: QUERY, field: F, as: $xs}`, plus a
    small fixed set of total predicates (`seq`, `set`, `count`, `sorted_by`, `before`,
    `same_relative_order`). They are aggregates over one state, so matching stays regular (§8).
@@ -583,8 +583,8 @@ gaps below are specific, and none of them needs a general-purpose construct.
 
 ### What the exercise showed beyond syntax
 
-- **Captures remove hard-coded expectations.** A created issue's id comes from the response
-  (`$id`), so a check stops assuming "the seed has 165 issues, so the new one is 166".
+- **Captures remove hard-coded expectations.** A created record's id comes from the response
+  (`$id`), so a check stops hard-coding the id it expects the server to assign.
 - **The notation forces order questions.** "After the server replies, the toast and the row both
   appear" has no stated order, so it's `each:`. The existing hand-written check required the row
   within 1 s *after* the toast: an order the spec never stated, and the exact race that made it

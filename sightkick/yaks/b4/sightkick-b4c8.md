@@ -20,4 +20,4 @@ moved: hairy -> shaving
 
 *signals-design*
 
-Paper exercise written up: dok §12 (generic findings, 8 notation changes, recommendation to build the inverter before the recognizer). The larger app's cases (private) are in the potemkin farm, potemkin/doks/design/signal-notation-census-cases.md. Waiting on Joel's review before shearing.
+Paper exercise written up: dok §12 (generic findings, 8 notation changes, recommendation to build the inverter before the recognizer). The larger app's cases are kept in that app's own repo. Waiting on Joel's review before shearing.
