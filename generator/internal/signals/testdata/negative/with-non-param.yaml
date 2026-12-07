@@ -1,4 +1,4 @@
-# want: check.with-not-param (a result, a read), check.with-unknown
+# want: check.with-not-param (a result), check.with-unknown; pinning a read is allowed
 version: 1
 environments:
   test-cli:
@@ -18,7 +18,7 @@ checks:
   - name: sets-a-result
     env: test-cli
     drive: {signal: Add, with: {id: abc}}
-  - name: sets-a-read
+  - name: pins-a-read
     env: test-cli
     drive: {signal: Add, with: {shown: abc}}
   - name: sets-a-parameter

@@ -161,6 +161,8 @@ signals:
   - name: AddFails
     match:
       seq:
+        - input: NewTodoField
+          value: $text
         - signal: SubmitTodo
         - response: 'AddTodo[status=500]'
           within: 3s

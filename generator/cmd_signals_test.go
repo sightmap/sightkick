@@ -11,12 +11,35 @@ import (
 
 const todoNextDir = "internal/signals/testdata/todo-next"
 
-// TestSignalsLintExitsNonZeroOnErrors: todo-next's committed checks have
-// errors (see the golden in internal/signals), so lint fails, and --json still
-// prints exactly one object on stdout.
-func TestSignalsLintExitsNonZeroOnErrors(t *testing.T) {
+// brokenApp is todo-next's corpus with one signal naming a component the
+// corpus lacks.
+func brokenApp(t *testing.T) string {
+	t.Helper()
+	app := t.TempDir()
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNextDir, ".sightmap"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.CopyFS(filepath.Join(app, ".sightkick"), os.DirFS(filepath.Join(todoNextDir, ".sightkick"))); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(app, ".sightkick", "broken.yaml"), []byte("signals:\n  - name: PressNothing\n    match: {click: AddButon}\n"), 0o644)
+	return app
+}
+
+// TestSignalsLintCleanOnTodoNext: todo-next's signals and checks lint clean.
+func TestSignalsLintCleanOnTodoNext(t *testing.T) {
 	var out, errOut bytes.Buffer
-	err := runSignalsLint(&out, &errOut, []string{todoNextDir, "--json"})
+	if err := runSignalsLint(&out, &errOut, []string{todoNextDir}); err != nil {
+		t.Fatalf("lint failed: %v\n%s", err, out.String())
+	}
+}
+
+// TestSignalsLintExitsNonZeroOnErrors: a signal naming an unknown component
+// fails lint, and --json still prints exactly one object on stdout.
+func TestSignalsLintExitsNonZeroOnErrors(t *testing.T) {
+	app := brokenApp(t)
+	var out, errOut bytes.Buffer
+	err := runSignalsLint(&out, &errOut, []string{app, "--json"})
 	if err != errPrinted {
 		t.Fatalf("want errPrinted (exit non-zero), got %v", err)
 	}
@@ -27,12 +50,12 @@ func TestSignalsLintExitsNonZeroOnErrors(t *testing.T) {
 	if jerr := json.Unmarshal(out.Bytes(), &rep); jerr != nil {
 		t.Fatalf("stdout is not one JSON object: %v\n%s", jerr, out.String())
 	}
-	if len(rep.Signals) != 13 || len(rep.Diagnostics) == 0 {
+	if len(rep.Signals) != 14 || len(rep.Diagnostics) == 0 {
 		t.Fatalf("report: %d signals, %d diagnostics", len(rep.Signals), len(rep.Diagnostics))
 	}
 
 	out.Reset()
-	err = runSignalsLint(&out, &errOut, []string{todoNextDir})
+	err = runSignalsLint(&out, &errOut, []string{app})
 	if err == nil || !strings.Contains(err.Error(), "error(s) in the signals") {
 		t.Fatalf("text mode: want an error count, got %v", err)
 	}

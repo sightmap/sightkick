@@ -2,12 +2,7 @@ todo-next: 13 signal(s), 2 scenario(s), 2 environment(s), 7 check(s)
 
 ## Diagnostics
 
-✗ signals.yaml:204 check toggle-both-ways › checks[2].drive.seq[0].with.text: [check.with-not-param] `with:` binds "text" of signal "ToggleTodo", which is a read, not a parameter, bound by state TodoItem[text=$text][id=$id][completed=$was]
-    a check can only set parameters: values on caused events
-✗ signals.yaml:206 check toggle-both-ways › checks[2].drive.seq[1].with.text: [check.with-not-param] `with:` binds "text" of signal "ToggleTodo", which is a read, not a parameter, bound by state TodoItem[text=$text][id=$id][completed=$was]
-    a check can only set parameters: values on caused events
-✗ signals.yaml:235 check add-fails-keeps-nothing › checks[6].drive.with.text: [check.with-not-param] `with:` binds "text" of signal "AddFails", which is a result, not a parameter, bound by state NewTodoField[value=$text]
-    a check can only set parameters: values on caused events
+none
 
 ## Captures
 
@@ -48,8 +43,8 @@ ClearCompleted() → {left}
 EmptyFilter() → {ids (list)}
   $ids            list of reads    state {list: TodoItem, field: id}
 
-AddFails() → {text}
-  $text           result           state NewTodoField[value=$text]
+AddFails(text) → {text (param)}
+  $text           param            input: NewTodoField
 
 UncaughtError()
   (no captures)

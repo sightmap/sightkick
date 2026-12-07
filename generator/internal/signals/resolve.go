@@ -391,7 +391,11 @@ func (r *resolver) driveWith(drive *Node) {
 	})
 }
 
-// paramOnly reports a `with:` key that doesn't name a parameter of the signal.
+// paramOnly reports a `with:` key that a drive can't set. A drive sets
+// parameters (values on caused events) and may pin reads: a bound read narrows
+// the state it is read from, selecting which instance the procedure acts on
+// ("the row whose text is X"). Results can't be set; they are what the app
+// decides, and an expectation about one belongs in `expect:`.
 func (r *resolver) paramOnly(pos Pos, sig, key string, in *info) {
 	kind, of, ok := r.lookupAny(in, key)
 	switch {
@@ -401,7 +405,7 @@ func (r *resolver) paramOnly(pos Pos, sig, key string, in *info) {
 			have = append(have, c)
 		}
 		r.s.unknown(pos, "check.with-unknown", "parameter", key, have, "of signal %q", sig)
-	case kind == CParam, kind == CBranch, kind == CList && of == CParam:
+	case kind == CParam, kind == CBranch, kind == CRead, kind == CList && (of == CParam || of == CRead):
 	default:
 		desc := string(kind)
 		if kind == CList {
@@ -412,8 +416,8 @@ func (r *resolver) paramOnly(pos Pos, sig, key string, in *info) {
 		if c != nil && c.Source != "" {
 			src = ", bound by " + c.Source
 		}
-		r.s.hinted(pos, "check.with-not-param", "a check can only set parameters: values on caused events",
-			"`with:` binds %q of signal %q, which is a %s, not a parameter%s", key, sig, desc, src)
+		r.s.hinted(pos, "check.with-not-param", "a drive sets parameters (values on caused events) or pins reads; put expectations about results in `expect:`",
+			"`with:` binds %q of signal %q, which is a %s, not a parameter or read%s", key, sig, desc, src)
 	}
 }
 

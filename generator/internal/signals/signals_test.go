@@ -102,7 +102,6 @@ var negatives = map[string][]struct{ code, has string }{
 	},
 	"with-non-param.yaml": {
 		{"check.with-not-param", `"id" of signal "Add", which is a result`},
-		{"check.with-not-param", `"shown" of signal "Add", which is a read`},
 		{"check.with-unknown", `did you mean "text"`},
 	},
 	"undeclared-scenario.yaml": {
