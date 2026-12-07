@@ -50,6 +50,21 @@ OptionButton[label=steak][selected]'`, `PaymentDeclinedBanner`. `{at: Checkout}`
 route matches the view. In a pattern a state is a **zero-width assertion**, like regex `^`: it
 consumes no event; it must hold at that point, or within a stated time.
 
+Other state forms:
+
+- **A view with route parameters:** `{at: 'Triage[issue=$sel]'}` holds while the route matches the
+  view, binding or comparing its parameters.
+- **Browser storage:** `{storage: plumb.draft, path: values.title, equals: Half}`, or `absent: true`.
+- **History:** `{history: replaced}` / `{history: pushed}`, about the most recent navigation.
+- **A list:** `{list: QUERY, field: F, as: $xs}` reads a property from every match, in document
+  order, as a list. Lists are judged with a small fixed set of total predicates in `where:`:
+  `seq($xs, [..])` (exactly, in order), `set($xs, [..])` (same members), `count($xs)`,
+  `sorted_by($xs, KEY)`, `before($xs, a, b)` and `same_relative_order($xs, $ys)`. A list predicate
+  is an aggregate over one state, so it never steers matching (§8).
+
+A state that reads storage or history is visible to a test driver but not in a Fullstory capture;
+lint reports it as unrecognizable there (§5.7).
+
 ### Events
 
 | Kind | Written | Notes |
@@ -62,7 +77,9 @@ consumes no event; it must hold at that point, or within a stated time.
 | `request` / `response` | `response: REQUEST[props]` | props are the request's declared properties |
 | `message` | `message: MESSAGE` | console output and exceptions |
 | `appear` / `vanish` | `appear: QUERY` | a query starts or stops matching (§2.1) |
+| `reload` / `back` / `forward` | `reload:` | browser navigation that isn't a link |
 | `end` | `end: session` | |
+| `scenario` | `scenario: {NAME: ARGS}`, `scenario: {clear: NAME}` | arm or clear a scenario (§5.7) |
 
 The kinds are fixed and implemented in Go. A corpus adds entities, not kinds.
 
@@ -87,6 +104,22 @@ signal's outputs, and may rename, project or aggregate; by default a signal yiel
 in its top-level pattern. Yields are what a parent sees through `signal: X with: {...}`, and what a
 procedure returns as results. Parameters are not declared either: they're derived (§6).
 
+Where a capture binds decides what it becomes in a procedure (§7):
+
+- on a **caused** event (the text typed): a **parameter**;
+- on an **observed** event (a response's id): a **result**;
+- on a **state** the procedure reaches before acting (`PriorityIcon[priority=$was]`): a **read**,
+  taken from the page when driving and available to later elements. A read is neither supplied by
+  the caller nor returned, unless `yields:` says so.
+
+**Repetition rebinds.** Inside `rep:`, a capture binds afresh on each iteration; equality holds
+within one iteration, and outside the `rep:` the capture is the list of its values.
+
+**Naming elements.** Any element can carry `as: NAME`. Besides labelling `one:` branches for
+`branch`, a name is a **timing anchor**: a later `within:`, `after:` or `hold:` can say `from:
+NAME` to measure from that element instead of the previous one ("read 0.8 to 1.5 s after the key
+press"). Each anchor is one clock, so this stays a timed regular expression.
+
 ## 3. Operators
 
 | Operator | Meaning | Regex analogue |
@@ -101,9 +134,10 @@ procedure returns as results. Parameters are not declared either: they're derive
 | `signal: NAME`, `with: {k: $v}` | another signal; its yields unified with captures | subroutine |
 | `without: p` | no match of `p` during this pattern's span | bounded negative lookahead |
 | `where: EXPR` | comparisons over captures | backreference test |
-| `within: T` | at most T after the previous element (on a composite: total span) | |
-| `after: T` | at least T after the previous element | |
+| `within: T` | at most T after the previous element, or after `from: NAME` (on a composite: total span) | |
+| `after: T` | at least T after the previous element, or after `from: NAME` | |
 | `hold: T` | a state keeps holding for T | |
+| `as: NAME` | names an element: a `one:` branch label, and a timing anchor for `from:` | |
 | `gate: STATE` | on a caused event: must hold before acting; not part of recognition (§5.2) | |
 
 `one:` and `any:` recognize the same traces. They differ only under inversion: a `one:` over
@@ -296,6 +330,10 @@ scenarios:
     arm: {url: '?fail={{path}}', when: load}
     effects:
       - response: '*[path*={{path}}][status=500]'
+  - name: latency
+    params: [ms]
+    arm: {url: '?latency={{ms}}', when: load}
+    effects: []                     # timing only; makes "before the reply" states observable
 
 environments:
   analytics:                      # recognition over a Fullstory capture: events plus DOM state
@@ -312,8 +350,13 @@ environments:
 
 - An effect makes the matching element **causable** in environments that can arm the scenario.
   Inversion finds the scenario whose effects cover an observed element it needs to cause.
-- `when: load` says the scenario is armed by a page load, so a procedure that needs it arms it
-  **before** driving starts. A scenario's arming is a precondition that's hoisted to the start.
+- **Arming is a step.** `scenario: {fail: /api/issues}` arms a scenario at that point, and
+  `scenario: {clear: fail}` clears it; a scenario armed `when: load` takes effect at the next page
+  load. Its scope runs until cleared or the procedure ends. Hoisting to the start is the common case,
+  which inversion does when a signal needs a scenario but doesn't place it: arm it before driving.
+  A signal that tests recovery places both steps itself.
+- **Latency is a parameterized scenario** (`latency(ms)`, armed by `?latency=`), not a URL literal in
+  a check.
 - `webmcp` can't see responses, so a procedure there loses its response checks. Lint reports that
   rather than dropping them silently.
 
@@ -445,6 +488,8 @@ checks can share them. Recognized in analytics, the same signals are defect sign
 |---|---|---|
 | capture on a caused event | yield | parameter |
 | capture on an observed event | yield | result |
+| capture on a state reached before acting | yield | **read**: taken from the page, used by later elements |
+| capture inside `rep:` | list of values | list parameter, list result, or list of reads |
 | condition on an observed event | filter | expectation: wait, else fail |
 | condition on a caused event | filter | parameter constraint |
 | state | assertion | check it, or wait for it under `within` |
@@ -464,9 +509,12 @@ checks can share them. Recognized in analytics, the same signals are defect sign
 | `after: T` on an observed element | at least T | **assertion:** fail if it happens sooner |
 | `after: T` on a caused element | at least T | **delay:** the driver waits T before acting |
 | `hold: T` | holds for T | check it keeps holding for T |
+| `from: NAME` on a timing | measured from NAME | the clock starts at NAME |
+| list state with a `where:` predicate | aggregate filter | read the list, then assert the predicate |
+| `scenario:` step | — | arm or clear at that point |
 | leading states | anchor | precondition; availability |
 | trailing states | end | postcondition; journey edges |
-| scenario effect | — | arm the scenario before driving |
+| scenario effect needed but not placed | — | arm the scenario before driving (hoisted) |
 
 **Correctness condition:** every run of a derived procedure, against an app that behaves as
 specified, produces a trace its signal recognizes. A failed expectation is a trace the signal
@@ -536,6 +584,12 @@ target a derived rate (reversals per item) rather than local weights.
 4. **Enumeration bounds** for coverage over `each:` and `rep:`.
 5. **Surface syntax.** YAML for now. A compact text form for patterns can wait until the semantics
    settle.
+6. **Fields as events or states** (§12, change 7): a pre-filled field the user accepts produces no
+   `input`. A `set:` form that recognizes as the field's value at an anchor and inverts to "fill if
+   different" is proposed, not settled.
+7. **Property-level observability** (§12, change 8): an environment may see an event but not a
+   property (a masked card number). Environments should list unobservable properties so lint can
+   report them.
 
 ## 12. Paper exercise findings (sightkick-b4c8)
 
@@ -549,6 +603,8 @@ for" is `hold:`, its "is gone" is `vanish:` or a negated state, and its variable
 gaps below are specific, and none of them needs a general-purpose construct.
 
 ### Notation changes
+
+Changes 1 to 6 are folded into §2, §3, §5.7 and §7. Changes 7 and 8 stay open (§11.6, §11.7).
 
 1. **Timing anchors.** "Read 0.8–1.5 s after the key press" is measured from an earlier element,
    not the previous one. Proposal: any element can be named (`as: press`) and a later `within:`,
@@ -601,9 +657,9 @@ gaps below are specific, and none of them needs a general-purpose construct.
   button). Signals reference whatever the corpus declares, so every assumed name in §5 is a corpus
   gap to fill, not a notation problem.
 
-### Recommendation for the next step
+### Recommendation for the next step (adopted)
 
-Fold changes 1–6 into the dok first. Then **swap steps 2 and 3**: build the inverter before the
+**Swap steps 2 and 3**: build the inverter before the
 recognizer. The inverter can run against potemkin apps today through `sightmap browser` and be
 compared directly with existing hand-written checks (same app, same assertions), so it gives the
 fastest evidence about whether derived procedures behave. The recognizer needs Fullstory captures to
