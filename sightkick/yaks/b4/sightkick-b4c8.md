@@ -1,7 +1,7 @@
 ---
 id: sightkick-b4c8
 title: 'Paper exercise: express real Burrito cases and a set of existing end-to-end checks in the signal notation, derive procedures by hand'
-status: shaving
+status: shorn
 type: task
 priority: 3
 created: '2026-12-06T15:34:32Z'
@@ -27,3 +27,9 @@ Paper exercise written up: dok §12 (generic findings, 8 notation changes, recom
 *signals-design*
 
 Notation changes 1-6 folded into the dok (§2 states, events, captures; §3; §5.7; §7); 7 and 8 kept as open questions §11.6-7. Recommendation (inverter before recognizer) adopted by Joel. Shorn.
+
+#### 2026-12-07T19:15:36Z
+
+*signals-design · kind: move · from: shaving · to: shorn · thread: ksQQANpW1ROXRWmVe1i-j6eRDJLOAJm69pIBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: shaving -> shorn
