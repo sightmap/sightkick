@@ -740,11 +740,24 @@ it. A request's logged time is when it was sent; a response's is that plus its d
 
 **Actionability and gates.** Before acting, the driver waits for the target to be present, visible and (if
 its corpus component has a `disabled` property) enabled; a click on a disabled button otherwise reports
-success. A `gate:` is waited for within the same budget. Leading states are preconditions and are waited for
-(5 s by default); any state after a caused event is read once unless it carries a timing; the first state
-after a navigation is waited for, since a loading page has none yet. A gate also expresses "this action does
+success. A `gate:` is waited for within the same budget. A gate also expresses "this action does
 something": `ChooseFilter` gates on the button not being pressed, because pressing the current filter sends
 no request.
+
+**Every state is waited for, with a bounded default (sightkick-5e9c).** A state is a level the app has to
+*render*, and what a response, a click or a load caused is rendered after the driver's next read has a chance
+to beat it, the more so on a loaded machine. The first build read a state that followed a caused event once
+unless it carried a timing (§13 said "leading states, and the first state after a navigation, are waited for;
+other states are read once"), and that flaked: the driver saw the response, read `ItemCount` at once and got
+the old count. The rule now is one rule, not three cases: **a state with no `within:` is waited for, bounded by
+the driver's default wait (5 s, `DefaultWait`, `--wait-ms`)**, and passes the moment it holds, so a healthy app
+pays nothing for the bound. The bound is long enough that load doesn't fail a healthy app and short enough that
+a state that never holds (a real bug) fails inside one check's time; a signal that cares says `within:`.
+Timings keep their meaning: an explicit `within:` replaces the default bound; `after:` is still a
+not-before (the default only bounds how long to wait for it to start holding); `hold:` is still `--for`;
+a negated state (`negate: true`) waits for the negation to hold, bounded the same way. What this does **not**
+do is hide a bug: a wrong value fails when the bound runs out, with what the page showed. An untimed state is
+therefore never "this must hold right now"; say that with `within:` and a short bound (`within: 50ms`).
 
 **Captures.** A capture on a state binds from the first match; a later occurrence must be equal, and a
 mismatch fails with both values. A pinned read is just a bound capture: it becomes a predicate on the state
@@ -810,7 +823,9 @@ has events plus whatever was *sampled*. The rule:
   assumed to hold between two samples, and a flicker between them is not assumed absent).
 - A state with `within: T` holds if **some sample in the window** satisfies it. A window with no
   sample at all is not a failed state but an **unobserved** one.
-- An untimed state after an event is judged on the first sample at or after the previous element.
+- An untimed state after an event gets the same window with the driver's default bound (5 s, §13): it holds
+  if some sample in the 5 s after the previous element satisfies it. (It used to be judged on the first sample
+  at or after the previous element, so a sample that beat the render failed a healthy app.)
 - A **leading** state (before any event) is the match's precondition: the last sample at or before
   the match's first event.
 - A pattern with **no events** (a state-only signal such as `EmptyFilter`) is evaluated once, on
@@ -822,7 +837,11 @@ has events plus whatever was *sampled*. The rule:
 The checker samples what the check's `expect:` and `without:` mention, on a connection of its own
 while the drive runs (each state is read as its last component's rows, with its predicates removed;
 the matcher applies the predicates and binds the captures), and again after the drive until the page
-stops changing.
+has settled: two rounds in a row agree, **and the app has stopped talking** (no request the corpus names
+is still unanswered, and none was answered in the last 250 ms), bounded by 5 s. Agreement alone isn't
+enough: a drive that ends the moment a response is seen leaves the page unchanged while the app's next
+request (a write is followed by a reload of the list) is in flight, and a record sealed then lacks the
+response the check's `expect:` is about.
 
 **What the matcher refuses**, as `can't judge`, up front (`CanJudge`), because a loose match would
 pass for the wrong reason: `rep:`; `appear:` and `vanish:` (edges, which samples can't show); `at`,
