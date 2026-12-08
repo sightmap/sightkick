@@ -7,7 +7,7 @@ description: One notation for recognizing behaviour in event streams, performing
 
 # Signals and procedures
 
-**Status: design in progress. The parser and `sightkick signals lint` exist (sightkick-2538); nothing runs signals yet.** One notation for three jobs: *recognizing*
+**Status: design in progress. The parser and `sightkick signals lint` exist (sightkick-2538), and `sightkick signals run` performs a signal against a live `sightmap browser` session (sightkick-f700, §13). Recognition is not built.** One notation for three jobs: *recognizing*
 behaviour in an event stream (analytics), *performing* it (tools, test drivers), and *judging* it
 (checks). It must not become a general-purpose language. The examples use the Burrito app: the
 corpus in `sightkick-persona-demo/burrito/.sightmap` and potemkin's `village/burrito` service worker,
@@ -692,3 +692,75 @@ recognizer. The inverter can run against potemkin apps today through `sightmap b
 compared directly with existing hand-written checks (same app, same assertions), so it gives the
 fastest evidence about whether derived procedures behave. The recognizer needs Fullstory captures to
 test against; it can follow once the inverter shows the notation holds up.
+
+## 13. The CLI driver: rules settled by building it (sightkick-f700)
+
+`sightkick signals run <app-dir> <signal> [--param k=v] [--scenario NAME[:args]] [--env test-cli] [--url BASE]`
+walks the resolved AST (`internal/signals`: `plan.go` inverts, `run*.go` performs, `timing.go`
+translates times, `match.go` matches log records) with policy `first`, against a session started with
+`sightmap browser start`. It is the CLI backend of the inversion, not the IR: it reads responses, which the
+runtime can't. It proved out on todo-next (`NOTES.md` there lists each run). What it settled:
+
+**Plan, then run.** Inversion is pure: it yields a tree of steps (act, observe, state, arm, group, race,
+enter/leave a part, collect a `rep:`), each tied to a *frame* that holds the signal's captures. Parameters,
+pinned reads and the branch taken are bound at plan time; reads and results bind at run time. Planning refuses
+what it can't do with a message that names the element: a missing parameter (`pass --param text=VALUE`), a
+result passed as a parameter, a `where:` on a caused event that the parameters violate, a fault with no
+scenario.
+
+**Policy `first`, as built.** `each:` in written order (its observed children are each looked for from where
+the group began, so their order in the app doesn't matter). `any:`: the first branch, recorded as a note.
+`rep:`: the length of its list parameter, else `min`; fewer than `min` or more than `max` is refused.
+`opt:`: runs only if its parameters are bound; some-but-not-all is an error. `submit:` and `end:` can't be
+performed by this driver (a click or key does it).
+
+**`one:` over observed branches is a race.** The driver polls the arms' first elements in written order and
+takes the first that holds, so when two show at once the earlier arm wins; it waits the longest `within:` among
+the arms (at least its default). The arm is bound as the signal's `branch` yield. If the caller supplies the
+yield as a parameter (`--param outcome=declined`), only that arm is performed, and a scenario that causes it
+is armed. Over caused branches there is no race: the enum parameter is required. A fault inside a race arm
+needs no scenario, because it may or may not happen.
+
+**Arming.** A scenario placed as a step arms at that step and takes effect at the next navigation. A scenario
+the signal needs but doesn't place is hoisted: `--scenario` ones always; one with no parameters is armed for
+the caller; one with parameters (`fail`) is the caller's to name, with the planner saying which. A procedure
+that starts with `navigate:` carries the armed query itself; any other reloads the current page first.
+
+**Time.** `within:` on an observed element is the timeout of `expect`, or the poll deadline for a log record.
+It runs from the previous element's own moment (the response's arrival, the state's first hold), so the
+driver's per-command latency (about 70 ms a `sightmap` process) is not charged to the app. `from: NAME`
+measures from the named element's moment, and what has elapsed since comes off the wait. `after:` on an
+observed element is an assertion on the record's timestamp (a response that came sooner fails); on a caused
+element it is a delay before acting. `hold:` is `--for`. A total `within:` on a composite that contains
+caused events isn't enforced (each command costs more than the budgets a signal states); the driver notes
+it. A request's logged time is when it was sent; a response's is that plus its duration.
+
+**Actionability and gates.** Before acting, the driver waits for the target to be present, visible and (if
+its corpus component has a `disabled` property) enabled; a click on a disabled button otherwise reports
+success. A `gate:` is waited for within the same budget. Leading states are preconditions and are waited for
+(5 s by default); any state after a caused event is read once unless it carries a timing; the first state
+after a navigation is waited for, since a loading page has none yet. A gate also expresses "this action does
+something": `ChooseFilter` gates on the button not being pressed, because pressing the current filter sends
+no request.
+
+**Captures.** A capture on a state binds from the first match; a later occurrence must be equal, and a
+mismatch fails with both values. A pinned read is just a bound capture: it becomes a predicate on the state
+it is read from. A value in a query that is empty can't be a predicate (sightmap omits an empty property), so
+it becomes "the property is absent". A route parameter and a `url.query` property of a response (`:id` of
+`UpdateTodo`, `filter` of `ListTodos`) aren't reported by the session daemon; the driver derives them from
+the logged URL by the corpus's rule. Results are the signal's yields, as bound.
+
+**Observed events and the logs.** A response must come after the step that should cause it: a cursor (log
+index) moves to "now" at every caused event and past each matched record, so an earlier record can't satisfy a
+later element. `appear:` and `vanish:` are levels here (present, gone): the driver sees the page between
+commands, not the edge. `without:` over a span reads the log from the span's start; over `appear:` it samples
+at the end. A run first checks the daemon is still recording (it logs a probe line and waits for it), so a
+dead log reads as a dead session and not as an app that sent nothing.
+
+**Failure reports** name the signal and element that failed, what was wanted and what was seen: for a
+timeout, `expect`'s own message (what the page showed), then the requests and console errors since the step
+before. A signal's `description:` is printed with it: `AddFails` says it is expected to fail today.
+
+**Open after this build:** edges for `appear`/`vanish`; `storage` and `history` states; a total `within:`
+over caused events; `idempotent`, the only policy besides `first` the dok mentions; the daemon doesn't report
+URL-derived properties (a sightmap gap, handled in Go).
