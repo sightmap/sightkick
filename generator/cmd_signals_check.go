@@ -142,7 +142,7 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	checker := &signals.Checker{R: runner, Sampler: func() signals.Backend { return mk() }}
 
 	rep := &checkReport{Base: url, Checks: []*signals.CheckResult{}}
-	rep.App = filepath.Base(filepath.Dir(l.SkDir))
+	rep.App = appName(l)
 	failed := false
 	for _, c := range checks {
 		res := checker.Run(c)

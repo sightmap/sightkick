@@ -45,6 +45,9 @@ type CheckResult struct {
 	Drive *Trace `json:"drive,omitempty"`
 	// Matches counts the matches of the check's `expect:` in the record.
 	Matches int `json:"matches,omitempty"`
+	// Record is what the drive did and the page showed, as it was judged. It can
+	// be recognized again later (`sightkick signals recognize --record`).
+	Record *Record `json:"record,omitempty"`
 }
 
 // Failed says whether the result should make a run exit non-zero: a failure,
@@ -282,6 +285,7 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 		rec.AddConsole(keep)
 	}
 	rec.Seal()
+	res.Record = rec
 
 	if !tr.OK {
 		f := tr.Failure
