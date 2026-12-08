@@ -7,7 +7,7 @@ description: One notation for recognizing behaviour in event streams, performing
 
 # Signals and procedures
 
-**Status: design in progress. The parser and `sightkick signals lint` exist (sightkick-2538), and `sightkick signals run` performs a signal against a live `sightmap browser` session (sightkick-f700, §13). Recognition is not built.** One notation for three jobs: *recognizing*
+**Status: design in progress. The parser and `sightkick signals lint` exist (sightkick-2538), `sightkick signals run` performs a signal against a live `sightmap browser` session (sightkick-f700, §13), and `sightkick signals check` runs checks, judging `expect:` by recognition over the drive's own trace (sightkick-2793, §14). Recognition over a Fullstory capture is not built; §14's matcher is what it will reuse.** One notation for three jobs: *recognizing*
 behaviour in an event stream (analytics), *performing* it (tools, test drivers), and *judging* it
 (checks). It must not become a general-purpose language. The examples use the Burrito app: the
 corpus in `sightkick-persona-demo/burrito/.sightmap` and potemkin's `village/burrito` service worker,
@@ -506,6 +506,9 @@ signals:
     match: {message: '*', where: level == error}
 ```
 
+A check that fails today because of a known app bug says so with `xfail: WHY` (§14). `drive:` may
+be a signal or a `seq:` of signals, each with `with:`; `expect:` may be a signal or any pattern.
+
 `without:` on a check is the operator from §3 applied to the drive's span: no match of the listed
 signals while it runs. The list form exists only so a report can name which one fired and so
 checks can share them. Recognized in analytics, the same signals are defect signals.
@@ -764,3 +767,95 @@ before. A signal's `description:` is printed with it: `AddFails` says it is expe
 **Open after this build:** edges for `appear`/`vanish`; `storage` and `history` states; a total `within:`
 over caused events; `idempotent`, the only policy besides `first` the dok mentions; the daemon doesn't report
 URL-derived properties (a sightmap gap, handled in Go).
+
+## 14. Checks: rules settled by building them (sightkick-2793)
+
+`sightkick signals check <app-dir> [names...] [--url BASE] [--sightmap BIN] [--json] [--keep-going]`
+runs each named check (default all). A check is **setup, drive, judge**:
+
+1. **Setup.** Storage is cleared and the app reloaded with no scenario armed (`--reset`), so a check
+   starts from the seed and doesn't depend on the one before. Whatever the check can't judge is
+   refused here, before anything is driven.
+2. **Drive.** `drive:` (a signal or a `seq:` of signals, with the check's `with:` and `scenario:`) is
+   inverted with policy `first` and run exactly as `signals run` runs a signal. The driven signals'
+   own expectations (their responses, states, `where:`) are judged by the driver as it goes; a
+   failure there is the check's failure, reported as `drive: SIGNAL: ELEMENT`.
+3. **Record.** What the drive did and saw becomes a **Record**: the actions it took, every network
+   and console entry since the drive began, and **samples** of the page (below). The record knows
+   nothing of where it came from.
+4. **Judge.** `expect:` is *recognized* in the record, not driven again. Each `without:` signal is
+   recognized over the whole record, and any match fails the check.
+
+One line per check: `pass`, `fail` (the app didn't behave as the check says), `error` (the check
+couldn't be judged), `xfail` or `xpass`; then each failing element with `want:` and `saw:`. Exit is
+non-zero if any check fails, errors or xpasses. By default the run stops at the first one;
+`--keep-going` runs the rest.
+
+**Expect is recognition, not a second drive.** `Judge(check, record)` is a pure function of the
+record. The unit tests feed it scripted records, and a recognizer over a Fullstory capture would
+build its own record and call the same matcher (`recognize.go`). The matcher takes the signal's
+events from the record: a `click`, `input` or `key` matches an action the driver took (its query
+and literal values; captures bind to them and must agree); a `response`, `request` or `message`
+matches a log entry by corpus name and properties, as the driver's own waits do. It uses the §4
+rules: each event may start a match; from a start the signal takes its earliest completion; `seq:`
+allows gaps and `next:` allows none; `within:` and `after:` are measured from the previous element
+(or its `from:` anchor) on the records' timestamps; `where:` is evaluated on the bound captures and
+the event's fields; `signal:` with `with:` pins what the caller binds.
+
+**"Recognize over a trace" for a state the trace didn't observe.** A state is a level, and a trace
+has events plus whatever was *sampled*. The rule:
+
+- A state is judged only on **samples**: reads of the page that the record holds, each with the
+  instant it was taken. Between samples nothing is known, so nothing is inferred (a value is not
+  assumed to hold between two samples, and a flicker between them is not assumed absent).
+- A state with `within: T` holds if **some sample in the window** satisfies it. A window with no
+  sample at all is not a failed state but an **unobserved** one.
+- An untimed state after an event is judged on the first sample at or after the previous element.
+- A **leading** state (before any event) is the match's precondition: the last sample at or before
+  the match's first event.
+- A pattern with **no events** (a state-only signal such as `EmptyFilter`) is evaluated once, on
+  the **settled page**: the last sample, taken after the drive when two rounds in a row agreed.
+- An unobserved state yields `error: can't judge X`, with the state named, never `pass`. A state
+  that *was* sampled and doesn't satisfy the pattern is a `fail`, and `saw:` shows the rows the
+  page showed.
+
+The checker samples what the check's `expect:` and `without:` mention, on a connection of its own
+while the drive runs (each state is read as its last component's rows, with its predicates removed;
+the matcher applies the predicates and binds the captures), and again after the drive until the page
+stops changing.
+
+**What the matcher refuses**, as `can't judge`, up front (`CanJudge`), because a loose match would
+pass for the wrong reason: `rep:`; `appear:` and `vanish:` (edges, which samples can't show); `at`,
+`storage` and `history` states (not sampled yet); a state whose query puts a capture or an index on
+a component above the last (it can't be read before it is bound); `hold:` (needs continuous
+observation); a total `within:` or `after:` over a composite; `submit:`/`end:`; a state inside a
+`without:`; `each:` over more than five elements; a `with:` key that isn't a capture the signal binds.
+A `without:` signal that can't be recognized is `can't judge`, not "none happened".
+
+**Counting.** One match satisfies an `expect:`. A rule that must hold for every occurrence ("the
+count follows each toggle") says how many occurrences: `expect: {seq: [{signal: CountFollows},
+{signal: CountFollows}]}`. Two matches of the same signal on overlapping spans are two matches (§4),
+so each response needs its own state. (A single `CountFollows` let a footer that counted completed
+items pass whenever the wrong number equalled the right one once; see potemkin's planted bug 1.)
+
+**`without:` on a console log.** The daemon logs an uncaught exception or an unhandled promise
+rejection at level `exception`, not `error`, so a signal for "any uncaught error" says
+`level == error or level == exception`.
+
+**Expected failures: `xfail: WHY`.** A check carrying `xfail:` (a non-empty reason) is expected to
+fail because of a known app bug. If it fails as a `fail`, it reports `xfail` with the reason and
+doesn't fail the run. If it **passes**, it reports `xpass` and *does* fail the run, because the
+marker is stale. An `error` (couldn't be judged, couldn't be set up) is never an expected failure:
+`xfail` covers what the app does, not what the checker can't see. The marker lives on the check,
+not the signal, because the same signal can be a good check elsewhere.
+
+**Environment, scenario and policy at each layer.** The dok left room for each layer to add a
+choice. As built: a *signal* adds none; a *drive* adds `with:` (parameters and pinned reads) and
+`scenario:` (armed before it starts); a *check* adds `env:` and `xfail:`. Policy stays `first`
+everywhere. `scenario:` on a check and on the drive head both arm before driving.
+
+**Open after this build:** a recognizer over Fullstory captures (build its Record; the matcher is
+here); `rep:`, edges and `hold:` in the matcher; a `with:` on `expect:` that states results (the
+matcher binds them but a check can't yet compare them with a literal); `idempotent`; and the CLI
+driver's reset is `navigate` plus a settle, which under a heavily loaded machine has once left a
+click landing before the app was ready (seen once, not reproduced).
