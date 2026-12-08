@@ -1,0 +1,11 @@
+---
+id: sightkick-3bb7
+title: 'Fixtures: named datasets, armed like scenarios, referenced by checks'
+status: hairy
+type: task
+priority: 3
+created: '2026-12-08T22:34:10Z'
+parent: sightkick-ae5a
+---
+
+Today checks pin seed text and ids that only todo-next's README states. A fixtures file declares named datasets (seed, empty, many-done) as entities matching request properties; the app implements reset to a named fixture (generalizes ?reset / ?reset=empty); a check names the fixture it assumes and is armed with it like a scenario; signals and checks read fixture values ($fixture.seed[1].text) instead of literals. Prove on todo-next: no literal seed values left in checks, all checks pass, planted bugs still caught.
