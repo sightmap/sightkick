@@ -20,8 +20,8 @@ type Runner struct {
 	B    Backend
 	Base string // the app's origin, e.g. http://localhost:6841
 	// Wait bounds what the driver waits for without being told how long: a
-	// target to be actionable, a precondition, an observed event with no
-	// `within:`. Default 5s.
+	// target to be actionable, an observed event or a state with no
+	// `within:`. Default DefaultWait (5s).
 	Wait time.Duration
 	// Poll is how often the logs are read while waiting. Default 100ms.
 	Poll time.Duration
@@ -41,10 +41,6 @@ type Runner struct {
 	depth   int
 	binds   map[string]any // bound during the current step
 	noted   map[string]bool
-	// afterLoad is true from a navigation until the next state or observed
-	// element holds: a page that is loading has no state yet, so the first
-	// state after a load is waited for, not read once.
-	afterLoad bool
 	// sig is the signal whose pattern the current step belongs to.
 	sig string
 }
@@ -67,7 +63,7 @@ func failf(format string, a ...any) *failure { return &failure{msg: fmt.Sprintf(
 
 func (r *Runner) defaults() {
 	if r.Wait == 0 {
-		r.Wait = 5 * time.Second
+		r.Wait = DefaultWait
 	}
 	if r.Poll == 0 {
 		r.Poll = 100 * time.Millisecond
@@ -86,7 +82,7 @@ func (r *Runner) Run(p *Plan) *Trace {
 	r.defaults()
 	r.t0 = r.Now()
 	r.sig = p.Signal
-	r.armed, r.depth, r.noted, r.afterLoad = nil, 0, map[string]bool{}, false
+	r.armed, r.depth, r.noted = nil, 0, map[string]bool{}
 	r.anchors = map[string]time.Time{}
 	r.prev = r.t0
 	t := &Trace{Signal: p.Signal, Env: p.Env, Policy: PolicyFirst, Base: r.Base, OK: true, Steps: []*TraceStep{}, Notes: append([]string(nil), p.Notes...)}
@@ -324,9 +320,6 @@ func (r *Runner) exec(s *Step) error {
 		err = r.observe(s, ts)
 	case OpState:
 		err = r.state(s, ts)
-	}
-	if err == nil && (s.Op == OpState || s.Op == OpObserve) {
-		r.afterLoad = false
 	}
 	if err == nil && s.Node.As != "" {
 		r.anchors[s.Node.As] = r.prev

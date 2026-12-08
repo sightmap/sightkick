@@ -34,6 +34,13 @@ signals:
         - state: 'ItemCount[count=$left]'
           within: 1s
 
+  # The same, with no `within:`: the state is waited for, bounded by the default.
+  - name: CountFollowsUntimed
+    match:
+      seq:
+        - response: '*[active_count=$left]'
+        - state: 'ItemCount[count=$left]'
+
   # A state-only signal: judged once, on the settled page.
   - name: ThreeLeft
     match:

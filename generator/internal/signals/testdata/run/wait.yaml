@@ -1,0 +1,44 @@
+# Signals for wait_test.go: states that follow an event, with and without timing.
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  # An untimed state after a response: the app renders the answer.
+  - name: Rendered
+    match:
+      seq:
+        - click: AddButton
+        - response: 'AddTodo[status=201][id=$id]'
+          within: 3s
+        - state: 'TodoItem[id=$id]'
+
+  # The same, bounded by the signal.
+  - name: RenderedWithin
+    match:
+      seq:
+        - click: AddButton
+        - response: 'AddTodo[status=201][id=$id]'
+          within: 3s
+        - state: 'TodoItem[id=$id]'
+          within: 100ms
+
+  # A negated state after a response: waits for the negation to hold.
+  - name: Gone
+    match:
+      seq:
+        - click: ClearCompletedButton
+        - response: 'ClearCompleted[status=200]'
+          within: 3s
+        - state: 'TodoItem[completed=true]'
+          negate: true
+
+  # A state that follows a caused event with nothing observed between.
+  - name: AfterClick
+    match:
+      seq:
+        - click: AddButton
+        - state: 'AddButton[disabled=true]'

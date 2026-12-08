@@ -1,0 +1,5 @@
+---
+"@sightmap/sightkick": patch
+---
+
+Fix `sightkick signals check` (and `signals run`) flaking under load. A state with no `within:` that followed a response, a click or a key was read once, so on a busy machine the read could beat the app's render (the footer still showed the old count). Every state is now waited for, bounded by the driver's default wait (5 s, `--wait-ms`), and passes the moment it holds; an explicit `within:` still bounds it, `after:` and `hold:` keep their meaning, and a negated state waits for the negation. A state that never holds still fails when the bound runs out. The recognizer gives an untimed state the same 5 s window over the samples instead of judging it on the first sample, and a check's record is now sealed only once the app has stopped talking (no unanswered request the corpus names, 250 ms of quiet) as well as stopped changing, so a drive that ends on a response no longer records the page before the reload that follows it. The rule is in the signals dok (§13, §14).

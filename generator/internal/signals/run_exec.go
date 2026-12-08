@@ -242,10 +242,6 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 	if r.OnAct != nil {
 		r.OnAct(&Event{At: r.prev, Kind: n.Kind, Desc: did, Target: target, In: focus, Key: keyName(n), Value: value})
 	}
-	switch n.Kind {
-	case KNavigate, KReload, KBack, KForward:
-		r.afterLoad = true
-	}
 	return nil
 }
 
@@ -266,11 +262,12 @@ func (r *Runner) gate(s *Step, g *State, timeout time.Duration) error {
 
 func (r *Runner) state(s *Step, ts *TraceStep) error {
 	n, f, st := s.Node, s.Frame, s.Node.State
-	def := time.Duration(0)
-	if s.Pre || r.afterLoad {
-		def = r.Wait // a precondition, or the first state of a page still loading, is waited for
-	}
-	w, err := Translate(n, r.Now(), r.prev, r.anchors, def)
+	// Every state is waited for, bounded by r.Wait when it has no `within:`: what
+	// follows a response, an action or a load is rendered by the app, and a read
+	// that beats the render would fail a healthy app (dok §13). An explicit
+	// `within:` still bounds it, `hold:` and `after:` keep their meaning, and a
+	// negated state waits for the negation to hold.
+	w, err := Translate(n, r.Now(), r.prev, r.anchors, r.Wait)
 	if err != nil {
 		return err
 	}

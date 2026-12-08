@@ -24,13 +24,24 @@ type Wait struct {
 	Deadline time.Time
 }
 
+// DefaultWait bounds what is waited for when a signal gives no `within:`: a
+// target to be actionable, a precondition, an observed event, and every state
+// (dok §13). A state is a level the app has to render, and the render of a
+// response or an action can land after the next read, the more so on a loaded
+// machine; so a state is waited for (it passes the moment it holds) and never
+// read once. Five seconds is long enough that load doesn't fail a healthy app
+// and short enough that a state that never holds (a real bug) fails within one
+// check's time. A signal that cares says `within:`. The recognizer gives an
+// untimed state the same window over its samples.
+const DefaultWait = 5 * time.Second
+
 // minWait is the shortest timeout `expect` takes: one read.
 const minWait = time.Millisecond
 
 // Translate turns the timings of n into a Wait. prev is the previous element's
 // time and anchors the named ones; now is the clock. def is the bound for an
-// untimed wait (a precondition, or an observed event with no `within:`); an
-// untimed state that is not a wait (def == 0) is read once.
+// untimed wait (the driver passes DefaultWait for every state and observed
+// event with no `within:`); with def == 0 an untimed state is read once.
 func Translate(n *Node, now, prev time.Time, anchors map[string]time.Time, def time.Duration) (Wait, error) {
 	base := func(t *Timing) (time.Time, error) {
 		if t.From == "" {

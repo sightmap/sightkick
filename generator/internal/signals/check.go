@@ -190,7 +190,7 @@ type Checker struct {
 	Sampler func() Backend
 	Env     string
 	// Settle bounds how long the page is given to stop changing after the
-	// drive. Default 2s.
+	// drive. Default DefaultWait.
 	Settle time.Duration
 }
 
@@ -264,7 +264,7 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 	res.Drive = tr
 	smp.stop()
 	if tr.OK {
-		c.settle(watches, rec)
+		c.settle(watches, rec, net0)
 	}
 	if es, err := r.B.Network(); err == nil {
 		var keep []NetEntry
@@ -348,16 +348,27 @@ func (s *sampler) stop() {
 	s.wg.Wait()
 }
 
-// settle samples the watched queries until two rounds in a row agree (the
-// page has stopped changing), or the time is up. The last round is the
-// settled page.
-func (c *Checker) settle(watches []Watch, rec *Record) {
+// quietFor is how long the network must have been silent, at the end of a
+// drive, before the page is taken to have settled: an app answers a response
+// with a request of its own (a write is followed by a reload of the list), and
+// that request starts a few ms after the response arrives.
+const quietFor = 250 * time.Millisecond
+
+// settle samples the watched queries until the page has stopped changing and
+// the app has stopped talking (dok §14): two rounds in a row agree, no request
+// is still waiting for its answer, and the last network activity is at least
+// quietFor old. Otherwise a drive that ends the moment a response is observed
+// is recorded before the app has rendered it, or before the request that
+// follows it has been answered. The time is bounded: a request that never
+// answers (a network failure) ends the wait at the limit. The last round is
+// the settled page.
+func (c *Checker) settle(watches []Watch, rec *Record, net0 int) {
 	if len(watches) == 0 {
 		return
 	}
 	limit := c.Settle
 	if limit == 0 {
-		limit = 2 * time.Second
+		limit = DefaultWait
 	}
 	r := c.R
 	deadline := r.Now().Add(limit)
@@ -378,12 +389,38 @@ func (c *Checker) settle(watches []Watch, rec *Record) {
 				same = false
 			}
 		}
-		if same || r.Now().After(deadline) {
+		if same && c.quiet(net0) || r.Now().After(deadline) {
 			return
 		}
 		prev = cur
 		r.Sleep(r.Poll)
 	}
+}
+
+// quiet says whether the app has stopped talking to the network since the
+// drive began: no request the corpus names is waiting for an answer, and none
+// was answered in the last quietFor. Requests the corpus doesn't name (assets,
+// sockets) can't be part of a match, so they aren't waited for. A log that
+// can't be read counts as quiet (the drive's own reads of it would have failed
+// already).
+func (c *Checker) quiet(net0 int) bool {
+	es, err := c.R.B.Network()
+	if err != nil {
+		return true
+	}
+	now := c.R.Now()
+	for _, e := range es {
+		if e.Index < net0 || len(e.Matches) == 0 {
+			continue
+		}
+		if e.Status == 0 {
+			return false
+		}
+		if now.Sub(e.At()) < quietFor {
+			return false
+		}
+	}
+	return true
 }
 
 func rowsEqual(a, b []map[string]string) bool {

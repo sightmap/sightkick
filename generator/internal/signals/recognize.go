@@ -869,20 +869,23 @@ func (m *matcher) state(n *Node, c *mctx, p pos, k kont) bool {
 				samples = []*Obs{o}
 			}
 		}
-	case n.Within != nil:
-		when = "within " + n.Within.Raw
-		from := m.base(n.Within, c, p)
-		to := from.Add(n.Within.Dur)
+	default:
+		// A state after an event is waited for, as the driver waits for it: it
+		// holds if some sample in the window does. The window is the state's
+		// `within:`, else DefaultWait, so a render that lands after the
+		// sample that beat it still counts, and a state that never holds still fails.
+		dur, from := DefaultWait, p.t
+		switch {
+		case n.Within != nil:
+			dur, from = n.Within.Dur, m.base(n.Within, c, p)
+			when = "within " + n.Within.Raw
+		default:
+			when = "within " + DefaultWait.String() + " of the previous element"
+		}
+		to := from.Add(dur)
 		for _, o := range m.rec.Obs {
 			if o.Key == w.Key && !o.At.Before(p.t) && !o.At.Before(from) && !o.At.After(to) {
 				samples = append(samples, o)
-			}
-		}
-	default:
-		for _, o := range m.rec.Obs {
-			if o.Key == w.Key && !o.At.Before(p.t) {
-				samples = append(samples, o)
-				break
 			}
 		}
 	}
