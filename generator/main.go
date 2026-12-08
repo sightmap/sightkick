@@ -19,6 +19,7 @@ Usage:
   sightkick outline <app-dir> [--json]
   sightkick explain <app-dir> [--journey NAME] [--view NAME] [--json] [<tool>...]
   sightkick signals lint <app-dir> [--json]
+  sightkick signals run <app-dir> <signal> [--param k=v ...] [--env test-cli] [--url BASE] [--scenario NAME[:args]] [--sightmap BIN] [--json]
   sightkick build <app-dir | .sightkick-dir> [-o out.json] [--verify]
   sightkick browser <app-dir> [--url URL] [--webmcp] [--extensions PATHS] [--profile DIR] [--cdp-port N] [--no-start]
   sightkick call <app-dir> <tool> [--param k=v ...] [--via webmcp|cli] [--timeout-ms N]
@@ -36,7 +37,12 @@ Usage:
   signals  lint the signal notation in .sightkick/*.yaml: parse it, resolve every
            name against the corpus, and report each signal's captures and what
            each environment can recognize or invert. Needs no tools; exits
-           non-zero on errors (stdout, or --json).
+           non-zero on errors (stdout, or --json). 'signals run' derives the procedure
+           that performs a signal and runs it step by step against the running
+           'sightmap browser' session for the corpus (as 'call --via cli' does), with
+           the sightmap binary from --sightmap or $SIGHTMAP_BIN; it prints a trace and
+           exits non-zero on failure, naming the element that failed and what the page
+           and the network showed.
   build    compile a corpus + manifest into IR (stdout, or -o out.json).
            --verify checks each tool's returns extractors against the view's
            captured snapshots and warns on fields that resolve empty on every row.

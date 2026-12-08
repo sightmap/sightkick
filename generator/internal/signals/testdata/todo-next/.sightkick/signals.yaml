@@ -51,7 +51,6 @@ signals:
       seq:
         - input: NewTodoField
           value: $text
-          gate: 'AddButton[disabled=false]'
         - signal: SubmitTodo
         - response: 'AddTodo[status=201][text=$text][id=$id]'
           within: 3s
@@ -108,10 +107,13 @@ signals:
   # --- filtering -----------------------------------------------------------------------
 
   # A filter shows exactly the matching todos, in creation order, and is the pressed one.
+  # Choosing the filter that is already current does nothing (no request), so the button
+  # must not be pressed yet: that is app readiness the target alone doesn't show, a gate.
   - name: ChooseFilter
     match:
       seq:
         - click: 'FilterButton[filter=$filter]'
+          gate: 'FilterButton[filter=$filter][pressed=false]'
         - response: 'ListTodos[status=200][filter=$filter]'
           within: 3s
         - state: 'FilterButton[filter=$filter][pressed=true]'
@@ -159,6 +161,9 @@ signals:
   # A failed add: today the app throws an unhandled rejection and keeps the text. The
   # design question (what should the user see?) is open; see the record.
   - name: AddFails
+    description: >
+      Expected to fail today (NOTES.md Q5): the app clears the field before the add resolves,
+      then throws an unhandled rejection, so the text is not kept and nothing tells the user.
     match:
       seq:
         - input: NewTodoField

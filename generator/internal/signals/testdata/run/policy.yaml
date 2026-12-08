@@ -1,0 +1,144 @@
+# Signals that exercise the inverter's policy on todo-next's corpus. Asserted by plan_test.go
+# and run_test.go; nothing here is meant to be a good description of the app.
+version: 1
+
+scenarios:
+  - name: fail
+    params: [path]
+    arm: {url: '?fail={{path}}', when: load}
+    effects:
+      - response: '*[path*={{path}}][status=500]'
+  - name: latency
+    params: [ms]
+    arm: {url: '?latency={{ms}}', when: load}
+    effects: []
+  - name: reject
+    arm: {url: '?scenario=reject', when: load}
+    effects:
+      - response: 'AddTodo[status=422]'
+
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    scenarios: [fail, latency, reject]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+  analytics:
+    causes: []
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  - name: Submit
+    match:
+      any:
+        - click: AddButton
+        - key: Enter
+          in: NewTodoField
+
+  # A result the app decides (placed or rejected): a parameter where a scenario causes it.
+  - name: Add
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - signal: Submit
+        - one:
+            - as: placed
+              seq:
+                - response: 'AddTodo[status=201][id=$id]'
+                  within: 3s
+                - state: 'TodoItem[id=$id][text=$text]'
+                  within: 2s
+            - as: rejected
+              seq:
+                - response: 'AddTodo[status=422]'
+                  within: 3s
+    yields: {outcome: branch, id: $id}
+
+  - name: AddOne
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - response: 'AddTodo[status=201][text=$text]'
+          within: 3s
+
+  # rep over a list parameter
+  - name: AddMany
+    match:
+      rep: {signal: AddOne}
+      min: 2
+
+  # opt: runs only if its parameter is bound
+  - name: MaybeNoted
+    match:
+      seq:
+        - opt:
+            input: NewTodoField
+            value: $note
+        - click: AddButton
+
+  # each: written order
+  - name: Both
+    match:
+      each:
+        - click: AddButton
+        - click: ClearCompletedButton
+
+  # one: over caused branches is an enum parameter
+  - name: Pick
+    match:
+      one:
+        - as: add
+          click: AddButton
+        - as: clear
+          click: ClearCompletedButton
+    yields: {which: branch}
+
+  # a fault the signal needs a scenario for
+  - name: Rejected
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - response: 'AddTodo[status=422]'
+          within: 3s
+
+  - name: ServerFault
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - response: 'AddTodo[status=500]'
+          within: 3s
+
+  # timing: a named anchor, a delay on a caused event, an assertion on an observed one
+  - name: Timed
+    match:
+      seq:
+        - click: AddButton
+          as: press
+        - response: 'AddTodo[status=201]'
+          within: 3s
+          after: 100ms
+        - state: 'ItemCount[count="4"]'
+          within: 1500ms
+          from: press
+          hold: 200ms
+
+  # a pinned read: the row is chosen by its text, its id is read from it
+  - name: Toggle
+    match:
+      seq:
+        - state: 'TodoItem[text=$text][id=$id]'
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+
+  - name: Typed
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+          where: len($text) > 2
+        - click: AddButton

@@ -24,7 +24,8 @@ views:
                   - name: placeholder
                     extract: { from: dom.attr, path: placeholder }
                   - name: value
-                    extract: { from: dom.attr, path: value }
+                    # The input's value is a DOM property, not an attribute: the app mirrors it into data-value.
+                    extract: { from: dom.attr, path: data-value }
               - name: AddButton
                 selector: ".todo-input-add"
                 description: Submit button labeled "Add". Disabled while the field is empty.

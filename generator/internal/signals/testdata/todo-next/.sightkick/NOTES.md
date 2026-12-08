@@ -2,7 +2,7 @@
 
 The signals in `signals.yaml` were written against the live app: every component property they read
 was confirmed with `sightmap browser get` on a running copy (seed rows, filters, the count, the
-empty status). Nothing runs the signals yet.
+empty status). `sightkick signals run` runs them (below).
 
 ## Corpus gaps found and fixed
 
@@ -67,3 +67,24 @@ component property).
 4. Clear completed deletes the active ones.
 5. The empty status never shows (blank list instead).
 6. Add with Enter doesn't submit.
+
+## It runs now (sightkick-f700)
+
+`sightkick signals run village/todo-next <Signal> [--param k=v] [--scenario ...] --url http://localhost:6841`
+performs these signals against a live session. Ten runs all behave as the signals say; `AddFails` fails
+on purpose (Q5). Running them changed three things:
+
+- **`NewTodoField.value` read nothing.** It was declared `dom.attr value`, which reads the markup
+  attribute, and an input's value is a DOM property, so the corpus never saw what was typed (and
+  `AddTodo`'s "the field was cleared" had nothing to check). `TodoInput` now mirrors the value into
+  `data-value`, and the property reads that. An empty field has no `value` property at all (sightmap
+  omits empty values); the driver turns `[value=""]` into "the property is absent".
+- **`AddTodo` had a gate that could never hold.** `gate: 'AddButton[disabled=false]'` sat on the
+  `input`, but the button enables only after the text is typed, so the gate waited out its time. The
+  driver already waits for the click's target to be enabled, so the gate was dropped.
+- **`ChooseFilter` needs a gate the other way.** Clicking the filter that is already pressed sends no
+  request (`all` right after load), so the signal waits for a response that never comes.
+  `gate: 'FilterButton[filter=$filter][pressed=false]'` says what the signal needs: the click must be
+  able to change something. The `filters` check goes active, completed, all, so each press changes it.
+
+`AddFails` now carries a `description:` saying it fails today; the run report prints it.

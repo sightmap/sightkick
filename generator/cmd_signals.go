@@ -14,6 +14,7 @@ import (
 func runSignals(args []string) error {
 	if len(args) < 1 || args[0] == "-h" || args[0] == "--help" {
 		fmt.Fprintln(os.Stderr, "usage: sightkick signals lint <app-dir> [--json]")
+		fmt.Fprintln(os.Stderr, "       sightkick signals run <app-dir> <signal> [--param k=v ...] [--env test-cli] [--url BASE] [--scenario NAME[:args]] [--sightmap BIN] [--json]")
 		if len(args) < 1 {
 			return errors.New("missing subcommand")
 		}
@@ -22,8 +23,10 @@ func runSignals(args []string) error {
 	switch args[0] {
 	case "lint":
 		return runSignalsLint(os.Stdout, os.Stderr, args[1:])
+	case "run":
+		return runSignalsRun(os.Stdout, os.Stderr, args[1:])
 	}
-	return fmt.Errorf("unknown signals subcommand %q (have: lint)", args[0])
+	return fmt.Errorf("unknown signals subcommand %q (have: lint, run)", args[0])
 }
 
 // runSignalsLint parses and resolves every signal, scenario, environment and

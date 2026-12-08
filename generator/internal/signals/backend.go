@@ -1,0 +1,418 @@
+package signals
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Backend is a live session the runner drives. The CLI implementation shells
+// out to `sightmap browser`; tests substitute a scripted one. Everything the
+// runner knows about the page it learns through these methods.
+type Backend interface {
+	// Click, Fill and Keys perform caused events. Queries are component
+	// queries with every capture already substituted.
+	Click(query string) error
+	Fill(query, value string) error
+	Keys(key, focus string) error
+	// Load navigates to url and returns once the new document has replaced
+	// the old one, without waiting for the page to settle: a state the app
+	// shows while it loads must still be observable.
+	Load(url string) error
+	// Navigate is Load that also waits for the page to load and settle: for
+	// resetting, where nothing is being observed.
+	Navigate(url string) error
+	History(dir string) error // "back" or "forward"
+	ClearStorage() error
+
+	// Expect waits for the conditions on a query and reports what it saw when
+	// they don't hold.
+	Expect(query string, o ExpectOpts) (ExpectResult, error)
+	// Get reads properties off every match, in document order. A property
+	// the page doesn't carry is absent from the row.
+	Get(query string, props []string) ([]map[string]string, error)
+	Page() (PageInfo, error)
+
+	// Network and Console read the session daemon's logs, oldest first.
+	Network() ([]NetEntry, error)
+	Console() ([]ConsoleEntry, error)
+
+	// Probe makes the page write a line to the console, for logsLive.
+	Probe() error
+
+	// Drain returns the commands run since the last call, for the trace.
+	Drain() []string
+}
+
+// ExpectOpts are the flags of `browser expect` that a state translates to.
+type ExpectOpts struct {
+	Props     []string // NAME=VALUE (also NAME!=VALUE; NAME= means absent)
+	Gone      bool
+	Timeout   time.Duration
+	For       time.Duration
+	NotBefore time.Duration
+	URL       string // page path glob
+}
+
+// ExpectResult is the outcome of an expect. Msg is what the CLI said when it
+// didn't hold (the want and what it saw).
+type ExpectResult struct {
+	OK  bool
+	Msg string
+}
+
+// PageInfo is `browser get page`.
+type PageInfo struct {
+	URL   string `json:"url"`
+	Title string `json:"title"`
+}
+
+// NetEntry is one request in the daemon's network log, with the corpus names
+// that classify it and the properties the daemon extracted from its bodies.
+type NetEntry struct {
+	Index        int         `json:"index"`
+	Method       string      `json:"method"`
+	URL          string      `json:"url"`
+	Status       int         `json:"status"`
+	Ts           int64       `json:"ts"`
+	DurationMs   int64       `json:"durationMs"`
+	ResourceType string      `json:"resourceType"`
+	Matches      []string    `json:"matches"`
+	Props        []PropValue `json:"props"`
+}
+
+// ConsoleEntry is one console record.
+type ConsoleEntry struct {
+	Index   int         `json:"index"`
+	Level   string      `json:"level"`
+	Text    string      `json:"text"`
+	Ts      int64       `json:"ts"`
+	Matches []string    `json:"matches"`
+	Props   []PropValue `json:"props"`
+}
+
+// PropValue is a daemon-extracted property.
+type PropValue struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// At is when the response arrived: the daemon stamps a request when it is
+// sent, and says how long the answer took.
+func (e NetEntry) At() time.Time {
+	return time.UnixMilli(e.Ts + e.DurationMs)
+}
+
+// Path is the URL's path.
+func (e NetEntry) Path() string {
+	if u, err := url.Parse(e.URL); err == nil {
+		return u.Path
+	}
+	return e.URL
+}
+
+// ---------------------------------------------------------------------------
+// the sightmap CLI
+
+// CLIBackend drives a session through the `sightmap` binary. Every call names
+// the corpus dir, which selects the session; the daemon's own HTTP server is
+// read directly for the logs.
+type CLIBackend struct {
+	Bin       string // the sightmap binary
+	CorpusDir string // absolute
+	Dir       string // working directory for sightmap
+
+	mu  sync.Mutex
+	log []string
+}
+
+func (b *CLIBackend) record(args []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.log = append(b.log, "sightmap "+strings.Join(quoteArgs(args), " "))
+}
+
+func quoteArgs(args []string) []string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		if a == "" || strings.ContainsAny(a, " \t\n'\"$\\[]*") {
+			a = strconv.Quote(a)
+		}
+		out[i] = a
+	}
+	return out
+}
+
+// Drain implements Backend.
+func (b *CLIBackend) Drain() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := b.log
+	b.log = nil
+	return out
+}
+
+// run runs one subcommand. code is its exit status; err is only for a failure
+// to run it at all.
+func (b *CLIBackend) run(limit time.Duration, args ...string) (stdout, stderr string, code int, err error) {
+	b.record(args)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, b.Bin, append(append([]string(nil), args...), "--sightmap-dir", b.CorpusDir)...)
+	cmd.Dir = b.Dir
+	cmd.Stdin = nil
+	var so, se bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &so, &se
+	err = cmd.Run()
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+	case errors.As(err, &ee):
+		code, err = ee.ExitCode(), nil
+	case ctx.Err() != nil:
+		err = fmt.Errorf("sightmap %s: no answer after %s", args[0:min(len(args), 2)], limit)
+	}
+	return so.String(), strings.TrimSpace(se.String()), code, err
+}
+
+const cmdLimit = 60 * time.Second
+
+// act runs a command that must succeed.
+func (b *CLIBackend) act(args ...string) error {
+	_, se, code, err := b.run(cmdLimit, args...)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return errors.New(se)
+	}
+	return nil
+}
+
+func (b *CLIBackend) Click(q string) error { return b.act("browser", "click", q) }
+func (b *CLIBackend) Fill(q, v string) error {
+	// --clear replaces the field's contents, so a rerun sets the same value.
+	return b.act("browser", "fill", q, v, "--clear")
+}
+func (b *CLIBackend) Keys(key, focus string) error {
+	args := []string{"browser", "keys", key}
+	if focus != "" {
+		args = append(args, "--focus", focus)
+	}
+	return b.act(args...)
+}
+func (b *CLIBackend) ClearStorage() error { return b.act("browser", "clear-storage") }
+
+// loadMarker is set on the page before a navigation starts. It is gone once
+// the new document has replaced the old, which is how Load knows the page it
+// is looking at is the new one.
+const loadMarker = "__sightkickLoad"
+
+// Load starts the navigation with `eval`, which returns as soon as it is under
+// way. `browser navigate` waits for the page to load and settle, which would
+// swallow exactly the states a signal asks about while the page loads.
+func (b *CLIBackend) Load(u string) error {
+	js, _ := json.Marshal(u)
+	if err := b.act("browser", "eval", "--timeout-ms", "5000", "window."+loadMarker+"=1; location.assign("+string(js)+"); 'ok'"); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		// A read in the middle of a navigation may fail: that is "not yet".
+		so, _, code, err := b.run(10*time.Second, "browser", "eval", "--timeout-ms", "3000", "typeof window."+loadMarker+" === 'undefined' && document.readyState !== 'loading'")
+		if err == nil && code == 0 && strings.TrimSpace(lastLine(so)) == "true" {
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return fmt.Errorf("the page did not finish replacing itself after navigating to %s", u)
+}
+
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return lines[len(lines)-1]
+}
+
+// probeText is what Probe logs.
+const probeText = "sightkick-probe"
+
+// Probe implements Backend.
+func (b *CLIBackend) Probe() error {
+	return b.act("browser", "eval", "console.debug('"+probeText+"'); 'ok'")
+}
+
+// Navigate implements Backend.
+func (b *CLIBackend) Navigate(u string) error { return b.act("browser", "navigate", u) }
+
+func (b *CLIBackend) History(dir string) error {
+	if dir != "back" && dir != "forward" {
+		return fmt.Errorf("history %q", dir)
+	}
+	return b.act("browser", "eval", "history."+dir+"(); 'ok'")
+}
+
+// Expect implements Backend.
+func (b *CLIBackend) Expect(q string, o ExpectOpts) (ExpectResult, error) {
+	args := []string{"browser", "expect"}
+	if q != "" {
+		args = append(args, q)
+	}
+	for _, p := range o.Props {
+		args = append(args, "--prop", p)
+	}
+	if o.Gone {
+		args = append(args, "--gone")
+	}
+	if o.URL != "" {
+		args = append(args, "--url", o.URL)
+	}
+	switch {
+	case o.For > 0:
+		args = append(args, "--for", strconv.Itoa(Ms(o.For)))
+	default:
+		args = append(args, "--timeout-ms", strconv.Itoa(Ms(o.Timeout)))
+	}
+	if o.NotBefore > 0 {
+		args = append(args, "--not-before", strconv.Itoa(Ms(o.NotBefore)))
+	}
+	_, se, code, err := b.run(o.Timeout+o.For+cmdLimit, args...)
+	if err != nil {
+		return ExpectResult{}, err
+	}
+	if code != 0 {
+		msg := strings.TrimPrefix(se, "sightmap browser: ")
+		if Ms(o.Timeout) <= 1 && o.For == 0 {
+			// An untimed state is read once; say so rather than "timed out after 1ms".
+			msg = strings.Replace(msg, "expect: timed out after 1ms", "expect: did not hold when read", 1)
+		}
+		return ExpectResult{Msg: msg}, nil
+	}
+	return ExpectResult{OK: true}, nil
+}
+
+// Get implements Backend. `get` fails on a query that matches nothing; that
+// is an empty list here.
+func (b *CLIBackend) Get(q string, props []string) ([]map[string]string, error) {
+	cnt, _, code, err := b.run(cmdLimit, "browser", "get", q, "--count")
+	if err != nil {
+		return nil, err
+	}
+	if code != 0 {
+		return nil, fmt.Errorf("get %s: the page could not be read", q)
+	}
+	if n, _ := strconv.Atoi(strings.TrimSpace(cnt)); n == 0 {
+		return nil, nil
+	}
+	so, se, code, err := b.run(cmdLimit, "browser", "get", q, "--props", strings.Join(props, ","), "--limit", "0")
+	if err != nil {
+		return nil, err
+	}
+	if code != 0 {
+		return nil, errors.New(strings.TrimPrefix(se, "sightmap browser: "))
+	}
+	var rows []map[string]string
+	for _, line := range strings.Split(strings.TrimSpace(so), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var raw map[string]any
+		if err := json.Unmarshal([]byte(line), &raw); err != nil {
+			return nil, fmt.Errorf("get %s: unexpected output %q", q, line)
+		}
+		row := map[string]string{}
+		for k, v := range raw {
+			if v != nil {
+				row[k] = fmt.Sprint(v)
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
+}
+
+// Page implements Backend.
+func (b *CLIBackend) Page() (PageInfo, error) {
+	so, se, code, err := b.run(cmdLimit, "browser", "get", "page")
+	if err != nil {
+		return PageInfo{}, err
+	}
+	if code != 0 {
+		return PageInfo{}, errors.New(se)
+	}
+	var p PageInfo
+	return p, json.Unmarshal([]byte(strings.TrimSpace(so)), &p)
+}
+
+// sessionPort reads the daemon's HTTP port from the session file. The rule is
+// sightmap's (browser.ReadSessionInfo, SessionFilePath): a JSON object with
+// `serverPort`, in the corpus dir. It is restated here because that package
+// drags in the whole CDP client.
+func sessionPort(corpusDir string) (int, error) {
+	data, err := os.ReadFile(filepath.Join(corpusDir, ".session"))
+	if err != nil {
+		return 0, errors.New("no running session: start one with `sightmap browser start --detach --sightmap-dir " + corpusDir + "`")
+	}
+	var info struct {
+		ServerPort int `json:"serverPort"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(data), &info); err != nil || info.ServerPort <= 0 {
+		return 0, errors.New("the session file has no serverPort (a legacy session?): restart it")
+	}
+	return info.ServerPort, nil
+}
+
+func (b *CLIBackend) devtools(path string, out any) error {
+	port, err := sessionPort(b.CorpusDir)
+	if err != nil {
+		return err
+	}
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Get(fmt.Sprintf("http://localhost:%d%s", port, path))
+	if err != nil {
+		return fmt.Errorf("reach the session daemon: %w", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("daemon %s: %s", resp.Status, strings.TrimSpace(string(body)))
+	}
+	return json.Unmarshal(body, out)
+}
+
+// Network implements Backend.
+func (b *CLIBackend) Network() ([]NetEntry, error) {
+	var r struct {
+		Entries []NetEntry `json:"entries"`
+	}
+	err := b.devtools("/devtools/network", &r)
+	return r.Entries, err
+}
+
+// Console implements Backend.
+func (b *CLIBackend) Console() ([]ConsoleEntry, error) {
+	var r struct {
+		Entries []ConsoleEntry `json:"entries"`
+	}
+	err := b.devtools("/devtools/console", &r)
+	return r.Entries, err
+}
+
+func parseStringList(s string) ([]string, error) {
+	var xs []string
+	if err := json.Unmarshal([]byte(s), &xs); err != nil {
+		return nil, fmt.Errorf("a list parameter is a JSON array of strings: %v", err)
+	}
+	return xs, nil
+}
