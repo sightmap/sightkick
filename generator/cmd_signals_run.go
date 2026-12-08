@@ -5,8 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -85,14 +83,9 @@ func runSignalsRun(out, errOut io.Writer, args []string) error {
 	if url == "" {
 		return fail(errors.New("no base URL: pass --url, or give a view `url:` in the corpus"))
 	}
-	sm := *bin
-	if sm == "" {
-		sm = os.Getenv("SIGHTMAP_BIN")
-	}
-	if sm == "" {
-		if sm, err = exec.LookPath("sightmap"); err != nil {
-			return fail(errors.New("the sightmap CLI is required: put it on PATH, or pass --sightmap BIN or set SIGHTMAP_BIN"))
-		}
+	sm, err := sightmapBin(*bin)
+	if err != nil {
+		return fail(err)
 	}
 	corpus, err := filepath.Abs(l.CorpusDir)
 	if err != nil {
