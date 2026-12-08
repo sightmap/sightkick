@@ -24,7 +24,10 @@ type Runner struct {
 	// `within:`. Default 5s.
 	Wait time.Duration
 	// Poll is how often the logs are read while waiting. Default 100ms.
-	Poll  time.Duration
+	Poll time.Duration
+	// OnAct, when set, is told about every caused event as it is performed:
+	// how a check builds the record of what the drive did.
+	OnAct func(*Event)
 	Now   func() time.Time
 	Sleep func(time.Duration)
 
@@ -670,11 +673,14 @@ func (r *Runner) without(g *Step, w *Node, net, con int) error {
 }
 
 func nameMatches(q *Query, matches []string) bool {
-	if q == nil || len(q.Parts) == 0 {
+	if q == nil {
 		return false
 	}
 	if q.Wild {
-		return true
+		return true // `*` alone has no parts: it still names every request or message
+	}
+	if len(q.Parts) == 0 {
+		return false
 	}
 	return contains(matches, q.Parts[0].Name)
 }

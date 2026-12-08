@@ -50,7 +50,7 @@ func TestSignalsLintExitsNonZeroOnErrors(t *testing.T) {
 	if jerr := json.Unmarshal(out.Bytes(), &rep); jerr != nil {
 		t.Fatalf("stdout is not one JSON object: %v\n%s", jerr, out.String())
 	}
-	if len(rep.Signals) != 14 || len(rep.Diagnostics) == 0 {
+	if len(rep.Signals) != 15 || len(rep.Diagnostics) == 0 {
 		t.Fatalf("report: %d signals, %d diagnostics", len(rep.Signals), len(rep.Diagnostics))
 	}
 

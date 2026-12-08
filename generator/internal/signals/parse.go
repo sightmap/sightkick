@@ -358,7 +358,7 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 
 func (p *parser) check(n *yaml.Node, path string, idx int) *Check {
 	p.in = fmt.Sprintf("check #%d", idx+1)
-	m := p.mapping(n, path, "a check", "name", "description", "env", "drive", "expect", "without", "scenario")
+	m := p.mapping(n, path, "a check", "name", "description", "env", "drive", "expect", "without", "scenario", "xfail")
 	if m == nil {
 		return nil
 	}
@@ -369,6 +369,12 @@ func (p *parser) check(n *yaml.Node, path string, idx int) *Check {
 		c.Pos.In = p.in
 	}
 	m.take("description")
+	if v, ok := m.take("xfail"); ok {
+		c.XFail, _ = p.str(v, join(path, "xfail"), "`xfail`")
+		if strings.TrimSpace(c.XFail) == "" {
+			p.sink.errorf(p.pos(v, join(path, "xfail")), "check.xfail", "`xfail:` says why the check is expected to fail; it can't be empty")
+		}
+	}
 	if v, ok := m.take("env"); ok {
 		c.Env, _ = p.str(v, join(path, "env"), "`env`")
 	}

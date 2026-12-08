@@ -1,0 +1,7 @@
+---
+"@sightmap/sightkick": minor
+---
+
+Add `sightkick signals check <app-dir> [names...] [--url BASE] [--sightmap BIN] [--json] [--keep-going]`. It runs the checks declared in `.sightkick/*.yaml`: each one clears storage and reloads the app, drives its `drive:` (a signal or a `seq:` of signals, with the check's `with:` and `scenario:`) exactly as `signals run` does, and judges the trace. The driven signals' own expectations are judged by the driver; `expect:` is **recognized** in what the drive did and showed (the actions taken, the network and console logs, and samples of the page), not driven again; and no `without:` signal may match anywhere in the drive. It prints one line per check (`pass`, `fail`, `error`, `xfail`, `xpass`) with the failing element and what was seen, and exits non-zero on a failure or a check it can't judge.
+
+The matcher is separate from the drive: `Judge` and `Recognize` take a `Record` (events plus samples of the page) and know nothing of where it came from, so a recognizer over a Fullstory capture can build its own record and reuse them. A state is judged only on samples; a state the trace never observed makes the check report `error: can't judge`, never `pass`, and so does anything the matcher doesn't cover yet (`rep:`, `appear:`/`vanish:`, `hold:`, `storage`/`history` states). A check may carry `xfail: WHY` for a known app bug: it reports `xfail` when it fails and `xpass`, which fails the run, when it passes. The rules are in the signals dok (§14).

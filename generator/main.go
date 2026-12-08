@@ -20,6 +20,7 @@ Usage:
   sightkick explain <app-dir> [--journey NAME] [--view NAME] [--json] [<tool>...]
   sightkick signals lint <app-dir> [--json]
   sightkick signals run <app-dir> <signal> [--param k=v ...] [--env test-cli] [--url BASE] [--scenario NAME[:args]] [--sightmap BIN] [--json]
+  sightkick signals check <app-dir> [names...] [--url BASE] [--sightmap BIN] [--json] [--keep-going]
   sightkick build <app-dir | .sightkick-dir> [-o out.json] [--verify]
   sightkick browser <app-dir> [--url URL] [--webmcp] [--extensions PATHS] [--profile DIR] [--cdp-port N] [--no-start]
   sightkick call <app-dir> <tool> [--param k=v ...] [--via webmcp|cli] [--timeout-ms N]
@@ -42,7 +43,10 @@ Usage:
            'sightmap browser' session for the corpus (as 'call --via cli' does), with
            the sightmap binary from --sightmap or $SIGHTMAP_BIN; it prints a trace and
            exits non-zero on failure, naming the element that failed and what the page
-           and the network showed.
+           and the network showed. 'signals check' runs the app's checks: each
+           resets the app, drives its drive: and judges the trace (expect: by
+           recognition, without: over the drive); one line per check, non-zero
+           if any fails or can't be judged.
   build    compile a corpus + manifest into IR (stdout, or -o out.json).
            --verify checks each tool's returns extractors against the view's
            captured snapshots and warns on fields that resolve empty on every row.

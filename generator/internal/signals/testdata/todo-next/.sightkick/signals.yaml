@@ -66,6 +66,22 @@ signals:
         - key: Enter
           in: NewTodoField
 
+  # The same add, submitted with Enter. SubmitTodo's `any:` is interchangeable and the
+  # policy takes the click, so the Enter path needs a signal that names it.
+  - name: AddTodoByEnter
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - key: Enter
+          in: NewTodoField
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+        - state: 'TodoItem[id=$id][text=$text][completed=false]'
+          within: 2s
+        - state: 'NewTodoField[value=""]'
+    yields: {id: $id}
+
   # Blank text never reaches the server: the button stays disabled and Enter does nothing.
   - name: BlankIsIgnored
     match:
@@ -125,15 +141,16 @@ signals:
             or ($filter == 'completed' and set($flags, ['true']))
           # QUESTION Q3: set() of an empty list; an empty filter shows ListStatus instead.
 
-  # The count of items left follows every change, and agrees with the server.
+  # The count of items left follows every change, and agrees with the server. (The copy
+  # "1 item left" / "2 items left" is a table over the count, not a branch of this rule:
+  # QUESTION Q4, a corpus gap. It was written here once as a third element, which could only
+  # hold when one item was left and never matched "3 items left".)
   - name: CountFollows
     match:
       seq:
         - response: '*[active_count=$left]'    # any request that reports it
         - state: 'ItemCount[count=$left]'
           within: 1s
-        - state: 'ItemCount[text="$left item left"]'
-          where: $left == 1                    # QUESTION Q4: plural copy needs a branch
 
   # --- clearing ------------------------------------------------------------------------
 
@@ -176,10 +193,11 @@ signals:
 
   # --- invariants ----------------------------------------------------------------------
 
-  # Any console error. Checks forbid it over their drive (without:); recognized in a
-  # session, it is a defect signal.
+  # Any console error, or an exception the page didn't catch (the daemon logs those at level
+  # `exception`: an unhandled promise rejection is one). Checks forbid it over their drive
+  # (without:); recognized in a session, it is a defect signal.
   - name: UncaughtError
-    match: {message: '*', where: level == error}
+    match: {message: '*', where: level == error or level == exception}
 
   # --- composites ----------------------------------------------------------------------
 
@@ -199,6 +217,11 @@ checks:
     drive: {signal: AddTodo, with: {text: Call the plumber}}
     without: [UncaughtError]
 
+  - name: add-with-enter
+    env: test-cli
+    drive: {signal: AddTodoByEnter, with: {text: Book the dentist}}
+    without: [UncaughtError]
+
   - name: blank-is-ignored
     env: test-cli
     drive: {signal: BlankIsIgnored, with: {blank: '   '}}
@@ -211,7 +234,13 @@ checks:
           with: {text: Buy oat milk}
         - signal: ToggleTodo
           with: {text: Buy oat milk}
-    expect: {signal: CountFollows}
+    # An expect: is satisfied by one match, so "the count follows each change" says how many:
+    # one per toggle. With a single CountFollows, a footer that counted the wrong thing passed
+    # whenever the wrong number happened to equal the right one once (2 completed, 2 left).
+    expect:
+      seq:
+        - signal: CountFollows
+        - signal: CountFollows
 
   - name: filters
     env: test-cli
@@ -235,8 +264,11 @@ checks:
 
   - name: loading-shows-status
     env: test-cli
-    drive: {signal: LoadList, scenario: {latency: 800}}
+    drive: {signal: LoadList, scenario: {latency: 2000}}   # long enough that a slow poll still sees "Loading…"
 
+  # Fails today on a real app bug (NOTES.md Q5): the field is cleared before the add resolves.
+  # xfail: says so; the run reports it as expected and goes red only if it starts passing.
   - name: add-fails-keeps-nothing
     env: test-cli
+    xfail: the app clears the field before the add resolves and then throws (NOTES.md Q5)
     drive: {signal: AddFails, scenario: {fail: /api/todos}, with: {text: Will fail}}

@@ -145,7 +145,8 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 		// A delay: the driver waits before acting.
 		r.Sleep(n.After.Dur)
 	}
-	var did string
+	var did, value string
+	var target, focus *Query
 	switch n.Kind {
 	case KClick:
 		qs, _, _, err := buildQuery(n.Query, f, false)
@@ -160,6 +161,7 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 			return err
 		}
 		did = "clicked " + qs
+		target = parseLiteralQuery(qs, QComponent)
 	case KInput:
 		qs, _, _, err := buildQuery(n.Query, f, false)
 		if err != nil {
@@ -177,38 +179,41 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 			return err
 		}
 		did = fmt.Sprintf("filled %s with %s", qs, quoteVal(val))
+		target, value = parseLiteralQuery(qs, QComponent), val
 	case KKey:
-		focus := ""
+		fs := ""
 		if n.In != nil {
 			var err error
-			if focus, _, _, err = buildQuery(n.In, f, false); err != nil {
+			if fs, _, _, err = buildQuery(n.In, f, false); err != nil {
 				return err
 			}
-			if err := r.actionable(n.In, focus, timeout); err != nil {
+			if err := r.actionable(n.In, fs, timeout); err != nil {
 				return err
 			}
+			focus = parseLiteralQuery(fs, QComponent)
 		}
 		r.netCur, r.conCur = r.cursorNow()
-		if err := r.B.Keys(n.Name, focus); err != nil {
+		if err := r.B.Keys(n.Name, fs); err != nil {
 			return err
 		}
 		did = "pressed " + n.Name
-		if focus != "" {
-			did += " in " + focus
+		if fs != "" {
+			did += " in " + fs
 		}
 	case KNavigate:
-		target, err := r.viewURL(n.Query, f)
+		dest, err := r.viewURL(n.Query, f)
 		if err != nil {
 			return err
 		}
-		if target, err = r.applyArmed(target); err != nil {
+		if dest, err = r.applyArmed(dest); err != nil {
 			return err
 		}
 		r.netCur, r.conCur = r.cursorNow()
-		if err := r.load(target); err != nil {
+		if err := r.load(dest); err != nil {
 			return err
 		}
-		did = "navigated to " + target
+		did = "navigated to " + dest
+		target = &Query{Raw: n.Query.Parts[0].Name, Kind: QView, Index: -1, Parts: []QPart{{Name: n.Query.Parts[0].Name}}}
 	case KReload:
 		page, err := r.B.Page()
 		if err != nil {
@@ -234,6 +239,9 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 	}
 	ts.Did = did
 	r.prev = r.Now()
+	if r.OnAct != nil {
+		r.OnAct(&Event{At: r.prev, Kind: n.Kind, Desc: did, Target: target, In: focus, Key: keyName(n), Value: value})
+	}
 	switch n.Kind {
 	case KNavigate, KReload, KBack, KForward:
 		r.afterLoad = true
@@ -695,4 +703,11 @@ func omittedNote(msg string) string {
 		return ""
 	}
 	return fmt.Sprintf("\n(sightmap omits a property whose value is empty: %s is empty, or the component doesn't carry it)", m[1])
+}
+
+func keyName(n *Node) string {
+	if n.Kind == KKey {
+		return n.Name
+	}
+	return ""
 }

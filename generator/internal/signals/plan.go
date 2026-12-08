@@ -180,6 +180,21 @@ func (st *pstate) clone() *pstate { c := *st; return &c }
 
 // Invert derives the procedure that performs a signal in an environment.
 func Invert(l *Loaded, signal string, opts Options) (*Plan, error) {
+	sg := l.r.sigs[signal]
+	if sg == nil {
+		return nil, fmt.Errorf("no signal %q%s", signal, hintSuffix(signal, l.r.signalNames()))
+	}
+	return invertRoot(l, signal, sg.Match, l.r.infos[signal], opts)
+}
+
+// InvertDrive derives the procedure for a check's `drive:`: a signal, or a
+// `seq:` of signals, with the values its `with:` binds. It has no captures of
+// its own, so every value comes from a `with:`. The label names it in traces.
+func InvertDrive(l *Loaded, label string, drive *Node, opts Options) (*Plan, error) {
+	return invertRoot(l, label, drive, nil, opts)
+}
+
+func invertRoot(l *Loaded, signal string, root *Node, in *info, opts Options) (*Plan, error) {
 	if opts.Env == "" {
 		opts.Env = "test-cli"
 	}
@@ -199,10 +214,6 @@ func Invert(l *Loaded, signal string, opts Options) (*Plan, error) {
 		return nil, fmt.Errorf("the signals have errors (run `sightkick signals lint`):\n  %s", strings.Join(msgs, "\n  "))
 	}
 	r := l.r
-	sg := r.sigs[signal]
-	if sg == nil {
-		return nil, fmt.Errorf("no signal %q%s", signal, hintSuffix(signal, r.signalNames()))
-	}
 	env := r.envs[opts.Env]
 	if env == nil {
 		var have []string
@@ -212,10 +223,13 @@ func Invert(l *Loaded, signal string, opts Options) (*Plan, error) {
 		sort.Strings(have)
 		return nil, fmt.Errorf("no environment %q (declared: %s)", opts.Env, strings.Join(have, ", "))
 	}
-	if cell := newEnvEval(r, env).cell(signal); !cell.Invert.OK {
-		return nil, fmt.Errorf("%s can't be performed in %s: %s", signal, env.Name, strings.Join(cell.Invert.Reasons, "; "))
+	if in != nil {
+		if cell := newEnvEval(r, env).cell(signal); !cell.Invert.OK {
+			return nil, fmt.Errorf("%s can't be performed in %s: %s", signal, env.Name, strings.Join(cell.Invert.Reasons, "; "))
+		}
+	} else if v := newEnvEval(r, env).invert(root); !v.OK {
+		return nil, fmt.Errorf("%s can't be performed in %s: %s", signal, env.Name, strings.Join(v.Reasons, "; "))
 	}
-	in := r.infos[signal]
 	pl := &planner{l: l, opts: opts, bound: map[*Frame]map[string]bool{}, armed: map[string]bool{}}
 	top := newFrame(signal, in)
 	pl.plan = &Plan{Signal: signal, Env: env.Name, Frame: top, l: l, info: in}
@@ -232,7 +246,7 @@ func Invert(l *Loaded, signal string, opts Options) (*Plan, error) {
 	if err := pl.supply(top, in, opts.Params); err != nil {
 		return nil, err
 	}
-	steps, err := pl.walk(sg.Match, top, signal, &pstate{})
+	steps, err := pl.walk(root, top, signal, &pstate{})
 	if err != nil {
 		return nil, err
 	}

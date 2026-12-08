@@ -59,7 +59,11 @@ component property).
 - **Checks are small.** Each check is a signal with values bound, an environment and maybe a
   scenario or `without:`. None needs steps of its own.
 
-## Planted bugs to try once checks run (potemkin-1242)
+## Planted bugs (potemkin-1242)
+
+`planted/` holds one patch per bug and `planted/manifest.md` says which checks must catch each;
+`planted/score.py` applies each in turn against a served copy, runs `sightkick signals check`, and
+scores it **caught / falsely blamed / missed**. The six bugs:
 
 1. `FilterBar` counts completed instead of active.
 2. The `completed` filter shows all todos.
@@ -67,6 +71,28 @@ component property).
 4. Clear completed deletes the active ones.
 5. The empty status never shows (blank list instead).
 6. Add with Enter doesn't submit.
+
+## Checks run (sightkick-2793)
+
+`sightkick signals check village/todo-next` runs the checks. On the clean app all pass except
+`add-fails-keeps-nothing`, which carries `xfail:` for Q5 and is reported as expected. Running them
+changed the layer:
+
+- **`toggle-both-ways` expected the wrong thing.** `CountFollows` had a third element,
+  `ItemCount[text="$left item left"] where $left == 1`, which can only hold with one item left; the
+  seed has three. The copy is Q4's table, not a branch of the count rule, so the element is gone.
+- **`toggle-both-ways` now says one match per toggle.** An `expect:` is satisfied by one match, so
+  with a single `CountFollows` planted bug 1 slipped through whenever the wrong count (completed)
+  happened to equal the right one (active) once. Two `CountFollows` in a `seq:` need two answers.
+- **`UncaughtError` also matches level `exception`.** The daemon logs an unhandled rejection at
+  `exception`, not `error`, so `without: [UncaughtError]` could not fire on one.
+- **`add-with-enter` is new** (with `AddTodoByEnter`): `SubmitTodo`'s `any:` is interchangeable and
+  the policy takes the click, so no check pressed Enter, and bug 6 had nothing to catch it.
+- **`loading-shows-status` waits 2000 ms, not 800.** With 800 ms the driver's own polling
+  (about 70 ms a call, much more on a loaded machine) sometimes first looked after the list had
+  loaded and failed a healthy app.
+- **`add-fails-keeps-nothing` is `xfail:`.** Notation: `xfail: WHY` on the check, a reason that
+  can't be empty; `xfail` when it fails, `xpass` (which fails the run) when it starts to pass.
 
 ## It runs now (sightkick-f700)
 

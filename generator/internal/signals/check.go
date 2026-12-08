@@ -1,0 +1,400 @@
+package signals
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+)
+
+// A check is drive plus judge (dok §6, §14). Check runs the drive with the
+// Runner, records what the drive did and what the page showed, and then judges
+// that Record: the driven signals' own expectations (the Runner already did),
+// the check's `expect:` by recognition, and its `without:` signals over the
+// whole span.
+
+// Check statuses.
+const (
+	StatusPass  = "pass"
+	StatusFail  = "fail"  // the app didn't behave as the check says
+	StatusError = "error" // the check couldn't be judged: it says why
+	StatusXFail = "xfail" // failed, and the check says it is expected to
+	StatusXPass = "xpass" // passed, though the check says it is expected to fail
+)
+
+// Problem is one element of a check that didn't hold.
+type Problem struct {
+	// Phase is where: setup, drive, expect or without.
+	Phase   string `json:"phase"`
+	Element string `json:"element"`
+	Want    string `json:"want,omitempty"`
+	Saw     string `json:"saw,omitempty"`
+	// Unjudged marks a problem that is the check's, not the app's: it couldn't
+	// be judged.
+	Unjudged bool `json:"unjudged,omitempty"`
+}
+
+// CheckResult is the outcome of one check.
+type CheckResult struct {
+	Name     string    `json:"name"`
+	Status   string    `json:"status"`
+	Problems []Problem `json:"problems,omitempty"`
+	XFail    string    `json:"xfail,omitempty"`
+	Ms       int64     `json:"ms"`
+	// Drive is the driven run's trace.
+	Drive *Trace `json:"drive,omitempty"`
+	// Matches counts the matches of the check's `expect:` in the record.
+	Matches int `json:"matches,omitempty"`
+}
+
+// Failed says whether the result should make a run exit non-zero: a failure,
+// an error, or an expected failure that didn't happen.
+func (r *CheckResult) Failed() bool {
+	return r.Status == StatusFail || r.Status == StatusError || r.Status == StatusXPass
+}
+
+// Line is the one-line report.
+func (r *CheckResult) Line() string {
+	mark := map[string]string{StatusPass: "✓ pass ", StatusFail: "✗ fail ", StatusError: "! error", StatusXFail: "~ xfail", StatusXPass: "✗ xpass"}[r.Status]
+	line := fmt.Sprintf("%s %s (%.1fs)", mark, r.Name, float64(r.Ms)/1000)
+	switch r.Status {
+	case StatusXPass:
+		return line + " — expected to fail (" + r.XFail + "), but passed: remove `xfail:`"
+	case StatusXFail:
+		line += " — expected: " + r.XFail
+	}
+	for _, p := range r.Problems {
+		line += "\n    " + p.Format()
+	}
+	return line
+}
+
+// Format renders a problem for a person.
+func (p Problem) Format() string {
+	if p.Unjudged {
+		return fmt.Sprintf("can't judge %s: %s", p.Element, p.Want)
+	}
+	s := p.Phase + ": " + p.Element
+	if p.Want != "" {
+		s += "\n      want: " + strings.ReplaceAll(p.Want, "\n", "\n            ")
+	}
+	if p.Saw != "" {
+		s += "\n      saw:  " + strings.ReplaceAll(p.Saw, "\n", "\n            ")
+	}
+	return s
+}
+
+// statusOf says how a check went. A problem that is the check's own (it
+// couldn't be judged, or couldn't be set up) is an error, never an expected
+// failure: xfail covers what the app does, not what the checker can't see.
+func checkStatus(problems []Problem, xfail string) string {
+	st := StatusPass
+	for i, p := range problems {
+		if p.Unjudged || p.Phase == "setup" {
+			return StatusError
+		}
+		if i == 0 {
+			st = StatusFail
+		}
+	}
+	if xfail != "" {
+		switch st {
+		case StatusPass:
+			return StatusXPass
+		case StatusFail:
+			return StatusXFail
+		}
+	}
+	return st
+}
+
+// Judgement is what judging a record found.
+type Judgement struct {
+	Problems []Problem
+	Matches  int // of the check's `expect:`
+}
+
+// Judge applies a check's `expect:` and `without:` to a record. It does not
+// know whether the record came from a drive. A check that can't be judged says
+// so, as a problem marked Unjudged, rather than passing.
+func (l *Loaded) Judge(chk *Check, rec *Record) *Judgement {
+	j := &Judgement{}
+	if chk.Expect != nil {
+		desc := describeExpect(chk.Expect)
+		res := l.Recognize(rec, chk.Expect)
+		switch {
+		case len(res.Matches) > 0:
+			j.Matches = len(res.Matches)
+		case len(res.Unjudged) > 0:
+			j.Problems = append(j.Problems, Problem{Phase: "expect", Element: desc, Want: strings.Join(res.Unjudged, "; "), Unjudged: true})
+		default:
+			j.Problems = append(j.Problems, Problem{Phase: "expect", Element: desc, Want: "a match of " + desc + " in what the drive did", Saw: res.Why})
+		}
+	}
+	for _, w := range chk.Without {
+		res := l.RecognizeSignal(rec, w.Name)
+		switch {
+		case len(res.Matches) > 0:
+			mt := res.Matches[0]
+			saw := "it matched"
+			if len(mt.Events) > 0 {
+				var ds []string
+				for _, e := range mt.Events {
+					ds = append(ds, e.Desc)
+				}
+				saw = strings.Join(ds, "; ")
+			}
+			if n := len(res.Matches); n > 1 {
+				saw += fmt.Sprintf(" (and %d more)", n-1)
+			}
+			j.Problems = append(j.Problems, Problem{Phase: "without", Element: w.Name, Want: "no match of " + w.Name + " during the drive", Saw: saw})
+		case len(res.Unjudged) > 0:
+			// Absence can't be shown by a trace that didn't observe what the
+			// signal is about.
+			j.Problems = append(j.Problems, Problem{Phase: "without", Element: w.Name, Want: strings.Join(res.Unjudged, "; "), Unjudged: true})
+		}
+	}
+	return j
+}
+
+func describeExpect(n *Node) string {
+	if n.Kind == KSignal {
+		return n.Name
+	}
+	return n.Describe()
+}
+
+// CheckWatches are the reads a check needs while it drives, so that the states
+// its `expect:` and `without:` mention can be judged: the driver's own states
+// are judged by the driver.
+func (l *Loaded) CheckWatches(chk *Check) []Watch {
+	roots := []*Node{}
+	if chk.Expect != nil {
+		roots = append(roots, chk.Expect)
+	}
+	for _, w := range chk.Without {
+		roots = append(roots, &Node{Kind: KSignal, Name: w.Name})
+	}
+	return l.Watches(roots...)
+}
+
+// Checker runs checks against a live session.
+type Checker struct {
+	R *Runner
+	// Sampler makes a second connection to the session for the watcher that
+	// samples the page while the drive runs. Without it the page is sampled
+	// only once the drive has settled.
+	Sampler func() Backend
+	Env     string
+	// Settle bounds how long the page is given to stop changing after the
+	// drive. Default 2s.
+	Settle time.Duration
+}
+
+// CheckNamed finds a check by name.
+func (l *Loaded) CheckNamed(name string) *Check {
+	for _, c := range l.Doc.Checks {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+// Run resets the app, drives the check, and judges what happened.
+func (c *Checker) Run(chk *Check) *CheckResult {
+	r := c.R
+	r.defaults()
+	l := r.L
+	started := r.Now()
+	res := &CheckResult{Name: chk.Name, XFail: chk.XFail}
+	finish := func(problems ...Problem) *CheckResult {
+		res.Problems = append(res.Problems, problems...)
+		res.Ms = r.Now().Sub(started).Milliseconds()
+		res.Status = checkStatus(res.Problems, chk.XFail)
+		return res
+	}
+	setup := func(err error) *CheckResult {
+		return finish(Problem{Phase: "setup", Element: chk.Name, Want: err.Error()})
+	}
+
+	// What can't be judged is said before anything is driven.
+	if chk.Expect != nil {
+		if why := l.CanJudge(chk.Expect); len(why) > 0 {
+			return finish(Problem{Phase: "expect", Element: describeExpect(chk.Expect), Want: strings.Join(why, "; "), Unjudged: true})
+		}
+	}
+	var unj []Problem
+	for _, w := range chk.Without {
+		if why := l.CanJudge(&Node{Kind: KSignal, Name: w.Name}); len(why) > 0 {
+			unj = append(unj, Problem{Phase: "without", Element: w.Name, Want: strings.Join(why, "; "), Unjudged: true})
+		}
+	}
+	if len(unj) > 0 {
+		return finish(unj...)
+	}
+
+	// The drive: a scenario armed at the check, or on the drive's own head, is
+	// armed before it starts.
+	drive := *chk.Drive
+	opts := Options{Env: chk.Env}
+	opts.Scenarios = append(opts.Scenarios, chk.Arm...)
+	opts.Scenarios = append(opts.Scenarios, drive.Arm...)
+	drive.Arm = nil
+	plan, err := InvertDrive(l, "check "+chk.Name, &drive, opts)
+	if err != nil {
+		return setup(err)
+	}
+
+	// Each check starts from the seed.
+	if err := r.Reset(); err != nil {
+		return setup(fmt.Errorf("reset the app: %v", err))
+	}
+
+	rec := NewRecord(r.Now())
+	r.OnAct = func(e *Event) { rec.Add(e) }
+	defer func() { r.OnAct = nil }()
+	net0, con0 := r.cursorNow()
+	watches := l.CheckWatches(chk)
+	smp := c.startSampler(watches, rec)
+	tr := r.Run(plan)
+	res.Drive = tr
+	smp.stop()
+	if tr.OK {
+		c.settle(watches, rec)
+	}
+	if es, err := r.B.Network(); err == nil {
+		var keep []NetEntry
+		for _, e := range es {
+			if e.Index >= net0 {
+				keep = append(keep, e)
+			}
+		}
+		rec.AddNetwork(l.Corpus, keep)
+	}
+	if cs, err := r.B.Console(); err == nil {
+		var keep []ConsoleEntry
+		for _, e := range cs {
+			if e.Index >= con0 {
+				keep = append(keep, e)
+			}
+		}
+		rec.AddConsole(keep)
+	}
+	rec.Seal()
+
+	if !tr.OK {
+		f := tr.Failure
+		p := Problem{Phase: "drive", Element: tr.Signal}
+		if f != nil {
+			p.Element, p.Want, p.Saw = f.Signal+": "+f.Element, f.Want, f.Saw
+			if p.Want == "" && p.Saw == "" {
+				p.Want = f.Message
+			}
+		}
+		return finish(p)
+	}
+	j := l.Judge(chk, rec)
+	res.Matches = j.Matches
+	return finish(j.Problems...)
+}
+
+// ---------------------------------------------------------------------------
+// sampling the page
+
+// sampler reads the watched queries again and again while the drive runs, on
+// a connection of its own, so the record holds what the page showed between
+// the driver's steps.
+type sampler struct {
+	done chan struct{}
+	wg   sync.WaitGroup
+}
+
+func (c *Checker) startSampler(watches []Watch, rec *Record) *sampler {
+	s := &sampler{done: make(chan struct{})}
+	if c.Sampler == nil || len(watches) == 0 {
+		return s
+	}
+	b := c.Sampler()
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		for {
+			for _, w := range watches {
+				select {
+				case <-s.done:
+					return
+				default:
+				}
+				t0 := time.Now()
+				rows, err := b.Get(w.Query, w.Props)
+				if err != nil {
+					continue // the page may be mid-navigation: no sample
+				}
+				t1 := time.Now()
+				rec.Sample(w.Key, t0.Add(t1.Sub(t0)/2), rows)
+			}
+		}
+	}()
+	return s
+}
+
+func (s *sampler) stop() {
+	close(s.done)
+	s.wg.Wait()
+}
+
+// settle samples the watched queries until two rounds in a row agree (the
+// page has stopped changing), or the time is up. The last round is the
+// settled page.
+func (c *Checker) settle(watches []Watch, rec *Record) {
+	if len(watches) == 0 {
+		return
+	}
+	limit := c.Settle
+	if limit == 0 {
+		limit = 2 * time.Second
+	}
+	r := c.R
+	deadline := r.Now().Add(limit)
+	var prev [][]map[string]string
+	for {
+		cur := make([][]map[string]string, len(watches))
+		for i, w := range watches {
+			rows, err := r.B.Get(w.Query, w.Props)
+			if err != nil {
+				continue
+			}
+			cur[i] = rows
+			rec.Sample(w.Key, r.Now(), rows)
+		}
+		same := prev != nil
+		for i := range cur {
+			if prev != nil && !rowsEqual(prev[i], cur[i]) {
+				same = false
+			}
+		}
+		if same || r.Now().After(deadline) {
+			return
+		}
+		prev = cur
+		r.Sleep(r.Poll)
+	}
+}
+
+func rowsEqual(a, b []map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if len(a[i]) != len(b[i]) {
+			return false
+		}
+		for k, v := range a[i] {
+			if w, ok := b[i][k]; !ok || w != v {
+				return false
+			}
+		}
+	}
+	return true
+}

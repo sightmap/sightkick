@@ -310,6 +310,10 @@ type Check struct {
 	Expect  *Node
 	Without []NameRef
 	Arm     []ScenStep // `scenario:` on the check: armed before driving
+	// XFail says the check is expected to fail today, and why. A check that
+	// fails as expected is reported `xfail` and doesn't fail the run; one that
+	// passes is `xpass`, which does (the marker is stale).
+	XFail string
 }
 
 // NameRef is a name with a place.
