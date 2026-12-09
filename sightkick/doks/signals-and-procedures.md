@@ -989,3 +989,91 @@ and the app maps its rows into the store by hand (`src/api/seed.ts`), so a field
 forgets to load shows as a failing check, not a lint error; nothing yet checks that the app loads
 every fixture identically to what the file says (a check armed with each fixture and reading its
 rows back, `unused`-style, is the natural next step).
+
+## 16. Style and viewports: the look as data (potemkin-580e)
+
+The rebuild (potemkin-1170) passed every check with a card that had lost the reference's spacing and
+section hairlines: nothing read the look. Joel's direction: the look is two layers, neither in
+sightmap. **Rules** (colours, the type and spacing scale, radius, the hairline between sections,
+who is emphasised over whom) are data keyed by corpus component names, and checkable through
+computed style. **Composition** (what comes in which order, what is quiet and loud) is a short note
+and one reference screenshot per viewport, loose on purpose: Joel is wary of too much guidance as
+well as too little.
+
+**Where, and why there.** `.sightkick/style.yaml`, beside `signals.yaml` and `fixtures.yaml`. Like
+fixtures, it is the checks' side of the contract: what the corpus says about the page is structure
+(selectors, properties), and a colour is neither; sightmap's `style:PROP` read is a built-in, not a
+corpus property (a `dom.style` source would need an SEP). It is keyed by the corpus's names so it
+reads like the signals do, and lint resolves those names. The composition note and screenshots live
+in the app's `design/` (`README.md`, `desktop.png`, `mobile.png`, `screenshots.sh`), not in
+`.sightkick/`, because they are for a builder to read and nothing runs them.
+
+```yaml
+tokens:   {color: {border: "#e2e8f0"}, space: {lg: 24px}, radius: {lg: 8px}}   # defined once
+viewports:
+  desktop: {width: 1280, height: 800, style: {TodoApp: {width: 480..560}}}      # + its own constraints
+  mobile:  {width: 390,  height: 844, style: {TodoApp: {width: "<=$viewport.width"}}}
+style:                                                                          # at every viewport
+  TodoApp: {border-radius: $radius.lg, box-shadow: "!=none"}
+  ListStatus: {fixture: empty, color: "#94a3b8"}
+rules:
+  section-hairlines: {between: [TodoHeader, TodoInput, TodoListBody, FilterBar], width: 1px, color: $color.border}
+```
+
+**Tolerant by form, not by luck.** A value is compared as the page computes it, colours and lengths
+by meaning (`#e2e8f0` is `rgb(226, 232, 240)`; `16` is `16px`). Forms: `V` equals, `!=V` differs
+(`box-shadow: !=none`), `>=N` `<=N` `>N` `<N`, `A..B` between, `V~T` within T. Tokens are for what
+the design fixed (the radius, the padding steps, the border colour); ranges are for what it only
+bounded (the title is 20 to 24px and at least semibold; the card is 480 to 560px wide). A property
+is a CSS name or a box field (`width`, `right`, ...), so "the footer doesn't overflow the phone" is
+`right: <=$viewport.width`.
+
+**Checks: generated, not a mode.** The rule that settled it: a style constraint is a check of a
+component at a viewport, so it should run, report and score like one. Each viewport's constraints
+compile to checks named `style/QUERY@VIEWPORT` (one per query, and per `rules:` entry), listed in
+lint's table and run by `signals check` beside the behaviour checks; a failure says `want:
+style:border-radius="8px"` and `saw: style:border-radius "4px"` from `sightmap browser expect`'s own
+message. There is no `--style` flag: `--env` already selects a viewport's checks. The machinery
+added is small: `Backend.Resize`, a `Runner.Viewport`, and `RunStyle` (resize, reset to the
+fixture, ask the page).
+
+**A rule over several components: hairlines.** `rules: NAME: {between: [A, B, C], width, color}`
+says a hairline separates each adjacent pair, as the bottom border of the first or the top border
+of the second. Which of the two a build uses is composition, not the rule (the reference puts the
+border below). The first build's missing hairlines are exactly what this rule catches.
+
+**Viewports are environments, with a size.** `environments: NAME: {viewport: mobile, ...}` names a
+viewport declared in `style.yaml`. Same corpus and signals; the environment's own `causes:`,
+`observes:` and `scenarios:` say what can run, which is where "hover on mobile" is reported (the
+environment lint, §5.7), and its viewport says the size: `signals check` and `signals run --reset`
+resize the browser before loading the page (`sightmap browser tabs resize` persists across
+navigation and storage clears), so a behaviour check with `env: test-mobile` runs at phone width too.
+Style constraints belong to the viewport (a `viewports.NAME.style:` block wins over the shared
+`style:` where both set a property), and each viewport's checks run in the first environment that
+names it. A viewport no environment runs is a lint warning-grade error (`style.environment`),
+because its constraints would have nowhere to run.
+
+**What stayed out, and why.** Composition: where things sit, how a row is laid out, the order of
+sections beyond "what is between what". A rule belongs in the layer if a builder can be told it in a
+sentence and a check can read it from computed style; a layout that only a picture says goes in the
+screenshot. `box-shadow: !=none` stops there: the exact shadow is a look, not a rule.
+Style is not mandatory: a component the layer doesn't mention is unconstrained and not a finding. A
+component it constrains counts as *read* for `unread` coverage (computed style is how the page is
+read). Not built: `:hover`/`:focus` states (a check needs the state reached first); real mobile
+emulation (touch, `hover: none`, device scale: sightmap-6832); screenshot comparison (a visual diff
+would be the third layer, and it is flaky and overconstraining, which is the point of keeping the
+screenshot loose).
+
+**What it caught** (todo-next, `.sightkick/planted/` 7-11, scored with a fresh vite per plant): losing
+the hairlines fails the four hairline checks (header/input/list/footer and row, at both viewports);
+a wrong card radius fails `TodoApp`; collapsing the spacing fails header, input and row; flattening
+the emphasis (title body-sized, a done row as dark as a to-do one) fails `TodoTitle` and the done
+row's text; a footer that cannot wrap fails only the mobile `ClearCompletedButton`
+(`right 413 > 390`). No behaviour check failed under any look plant and no style check under any
+behaviour plant except plant 5 (the empty status never shows), whose `ListStatus` style checks have
+nothing to read; the manifest lists them for it.
+
+**Open:** nothing yet judges the screenshot against the app; the check of a pseudo-state; mobile
+emulation proper (sightmap-6832); a `unread` finding for a property the style layer reads is not
+distinguished from one a signal reads; and whether a corpus component's `tags:` (the gallery uses
+them) could say which ones the style layer must cover.
