@@ -152,6 +152,12 @@ func LintWith(target string, coverage bool) (*Report, error) {
 		rep.Checks = append(rep.Checks, cr)
 	}
 
+	// Style checks compiled from the style layer run in the environment that
+	// names their viewport; they judge computed style, so they always "run" there.
+	for _, sc := range l.StyleChecks() {
+		rep.Checks = append(rep.Checks, CheckReport{Name: sc.Name, Env: sc.Env, Drive: "style @ " + sc.Viewport, Expect: sc.Describe(), Runs: true})
+		rep.Counts["style-checks"]++
+	}
 	rep.Fixtures = fixtureReports(l)
 	sortDiagnostics(s.list)
 	rep.Diagnostics = s.list

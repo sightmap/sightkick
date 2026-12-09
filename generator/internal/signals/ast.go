@@ -303,6 +303,8 @@ type Environment struct {
 	Causes    []string
 	Observes  []string
 	Scenarios []string
+	// Viewport names the size (style.yaml's `viewports:`) the environment runs at.
+	Viewport string
 }
 
 // Check is drive plus judge.
@@ -350,6 +352,8 @@ type Doc struct {
 	OutOfScope   []*Scope
 	// Fixtures are the named datasets of fixtures.go.
 	Fixtures []*Fixture
+	// Style is the style layer (style.go); nil when the app declares none.
+	Style *StyleDoc
 }
 
 // Capture is a `$name` the signal binds.

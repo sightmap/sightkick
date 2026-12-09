@@ -738,6 +738,28 @@ func (c *coverage) unread() []Finding {
 		walkNodes(chk.Drive, visit)
 		walkNodes(chk.Expect, visit)
 	}
+	// The style layer reads the components it constrains (their computed style,
+	// not their corpus properties, so only the component is marked).
+	if sd := c.d.Style; sd != nil {
+		styled := func(es []*StyleEntry) {
+			for _, e := range es {
+				for _, part := range e.Query.Parts {
+					markComp(part.Name)
+				}
+			}
+		}
+		styled(sd.Entries)
+		for _, vp := range sd.Viewports {
+			styled(vp.Entries)
+		}
+		for _, r := range sd.Rules {
+			for _, q := range r.Between {
+				for _, part := range q.Parts {
+					markComp(part.Name)
+				}
+			}
+		}
+	}
 
 	var out []Finding
 	for _, e := range ents {

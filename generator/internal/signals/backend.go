@@ -36,6 +36,9 @@ type Backend interface {
 	Navigate(url string) error
 	History(dir string) error // "back" or "forward"
 	ClearStorage() error
+	// Resize sets the viewport. It persists across navigation and storage
+	// clears, so a runner resizes once before the page it is about to judge.
+	Resize(width, height int) error
 
 	// Expect waits for the conditions on a query and reports what it saw when
 	// they don't hold.
@@ -212,6 +215,9 @@ func (b *CLIBackend) Keys(key, focus string) error {
 		args = append(args, "--focus", focus)
 	}
 	return b.act(args...)
+}
+func (b *CLIBackend) Resize(w, h int) error {
+	return b.act("browser", "tabs", "resize", strconv.Itoa(w), strconv.Itoa(h))
 }
 func (b *CLIBackend) ClearStorage() error { return b.act("browser", "clear-storage") }
 

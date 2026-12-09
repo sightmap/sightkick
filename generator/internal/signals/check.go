@@ -249,6 +249,8 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 		return setup(err)
 	}
 
+	// The environment's viewport, if it names one, is the size it runs at.
+	r.Viewport = l.EnvViewport(chk.Env)
 	// Each check starts from the fixture it names (the default `seed`).
 	if err := r.Reset(chk.Fixture); err != nil {
 		return setup(fmt.Errorf("reset the app: %v", err))

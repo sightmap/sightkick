@@ -28,8 +28,10 @@ type Runner struct {
 	// OnAct, when set, is told about every caused event as it is performed:
 	// how a check builds the record of what the drive did.
 	OnAct func(*Event)
-	Now   func() time.Time
-	Sleep func(time.Duration)
+	// Viewport, when set, is the size the app is reset at (the environment's).
+	Viewport *Size
+	Now      func() time.Time
+	Sleep    func(time.Duration)
 
 	trace   *Trace
 	t0      time.Time

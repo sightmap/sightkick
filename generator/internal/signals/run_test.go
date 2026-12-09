@@ -59,6 +59,10 @@ func (f *fakeBackend) Load(u string) error     { f.cmds = append(f.cmds, "load "
 func (f *fakeBackend) Navigate(u string) error { return f.Load(u) }
 func (f *fakeBackend) History(d string) error  { f.cmds = append(f.cmds, d); return nil }
 func (f *fakeBackend) ClearStorage() error     { return nil }
+func (f *fakeBackend) Resize(w, h int) error {
+	f.cmds = append(f.cmds, fmt.Sprintf("resize %dx%d", w, h))
+	return nil
+}
 func (f *fakeBackend) Expect(q string, o ExpectOpts) (ExpectResult, error) {
 	f.cmds = append(f.cmds, "expect "+q+fmt.Sprintf(" %+v", o))
 	if f.expect != nil {

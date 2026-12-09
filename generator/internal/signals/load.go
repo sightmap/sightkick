@@ -103,6 +103,7 @@ func Load(target string) (*Loaded, error) {
 	r.signals()
 	r.scenarios()
 	r.environments()
+	r.style()
 	r.checks()
 	r.outOfScope()
 	return l, nil

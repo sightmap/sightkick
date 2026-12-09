@@ -16,7 +16,7 @@ import (
 // are read there and ignored here.
 var (
 	toolManifestKeys = []string{"version", "name", "tools", "journeys"}
-	topKeys          = []string{"corpus", "signals", "scenarios", "environments", "checks", "out-of-scope", "procedures", "fixtures"}
+	topKeys          = []string{"corpus", "signals", "scenarios", "environments", "checks", "out-of-scope", "procedures", "fixtures", "tokens", "viewports", "style", "rules"}
 )
 
 // headKeys maps a node's head key to its kind.
@@ -175,6 +175,18 @@ func parseFile(file string, data []byte, d *Doc, s *sink) {
 	}
 	if v, ok := m.take("fixtures"); ok {
 		p.fixtures(v, d)
+	}
+	if v, ok := m.take("tokens"); ok {
+		p.tokens(v, d)
+	}
+	if v, ok := m.take("viewports"); ok {
+		p.viewports(v, d)
+	}
+	if v, ok := m.take("style"); ok {
+		p.styleTop(v, d)
+	}
+	if v, ok := m.take("rules"); ok {
+		p.rules(v, d)
 	}
 	if v, ok := m.take("out-of-scope"); ok {
 		for i, it := range p.seq(v, "out-of-scope", "`out-of-scope`") {
@@ -408,7 +420,7 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 		v, _ := m.take(name)
 		p.in = "environment " + name
 		path := join("environments", name)
-		em := p.mapping(v, path, "an environment", "description", "causes", "observes", "scenarios")
+		em := p.mapping(v, path, "an environment", "description", "causes", "observes", "scenarios", "viewport")
 		if em == nil {
 			continue
 		}
@@ -422,6 +434,9 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 		list("causes", &e.Causes)
 		list("observes", &e.Observes)
 		list("scenarios", &e.Scenarios)
+		if vv, ok := em.take("viewport"); ok {
+			e.Viewport, _ = p.str(vv, join(path, "viewport"), "`viewport`")
+		}
 		em.finish()
 		d.Environments = append(d.Environments, e)
 	}

@@ -89,6 +89,11 @@ func (r *Runner) Reset(fixture string) error {
 	if err := r.B.ClearStorage(); err != nil {
 		return err
 	}
+	if r.Viewport != nil {
+		if err := r.B.Resize(r.Viewport.W, r.Viewport.H); err != nil {
+			return err
+		}
+	}
 	if fixture == "" && len(r.L.Doc.Fixtures) > 0 {
 		fixture = DefaultFixture
 	}

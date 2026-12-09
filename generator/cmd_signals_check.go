@@ -97,11 +97,22 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 		}
 		return fail(fmt.Errorf("the signals have errors (run `sightkick signals lint`):\n  %s", strings.Join(msgs, "\n  ")))
 	}
-	var checks []*signals.Check
+	// A check is a behaviour check (`checks:`) or a style check compiled from
+	// the style layer (`style/QUERY@viewport`); both run and report alike.
+	type item struct {
+		chk   *signals.Check
+		style *signals.StyleCheck
+	}
+	var checks []item
 	if len(names) == 0 {
 		for _, c := range l.Doc.Checks {
 			if *envName == "" || c.Env == *envName {
-				checks = append(checks, c)
+				checks = append(checks, item{chk: c})
+			}
+		}
+		for _, sc := range l.StyleChecks() {
+			if *envName == "" || sc.Env == *envName {
+				checks = append(checks, item{style: sc})
 			}
 		}
 		if len(checks) == 0 {
@@ -109,15 +120,22 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 		}
 	}
 	for _, n := range names {
-		c := l.CheckNamed(n)
-		if c == nil {
-			var have []string
-			for _, c := range l.Doc.Checks {
-				have = append(have, c.Name)
-			}
-			return fail(fmt.Errorf("no check %q (have: %s)", n, strings.Join(have, ", ")))
+		if c := l.CheckNamed(n); c != nil {
+			checks = append(checks, item{chk: c})
+			continue
 		}
-		checks = append(checks, c)
+		if sc := l.StyleNamed(n); sc != nil {
+			checks = append(checks, item{style: sc})
+			continue
+		}
+		var have []string
+		for _, c := range l.Doc.Checks {
+			have = append(have, c.Name)
+		}
+		for _, sc := range l.StyleChecks() {
+			have = append(have, sc.Name)
+		}
+		return fail(fmt.Errorf("no check %q (have: %s)", n, strings.Join(have, ", ")))
 	}
 
 	url := *base
@@ -145,7 +163,12 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	rep.App = appName(l)
 	failed := false
 	for _, c := range checks {
-		res := checker.Run(c)
+		var res *signals.CheckResult
+		if c.style != nil {
+			res = checker.RunStyle(c.style)
+		} else {
+			res = checker.Run(c.chk)
+		}
 		rep.Checks = append(rep.Checks, res)
 		switch res.Status {
 		case signals.StatusPass:
