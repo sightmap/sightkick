@@ -1,7 +1,7 @@
 ---
 id: sightkick-3bb7
 title: 'Fixtures: named datasets, armed like scenarios, referenced by checks'
-status: shaving
+status: shorn
 type: task
 priority: 3
 created: '2026-12-08T22:34:10Z'
@@ -27,3 +27,9 @@ Design: .sightkick/fixtures.yaml (fixtures: NAME: ENTITY: [rows]; entity = corpu
 *signals-design*
 
 Landed: sightkick f8e7c6d (fixtures, lint, coverage unused, dependence table, changeset signals-fixtures), potemkin ecb97e12 (todo-next fixtures.yaml, /?fixture=NAME, signals use $fixture refs, empty-list-says-so, rebuild kit). Proof: lint --strict clean; check 12/12 twice; planted bugs 1-6 all caught, no false blame (planted/5 patch was already stale and is refreshed; score.py's vite-lag flake seen under load, see report). Dok section 15.
+
+#### 2026-12-09T03:37:14Z
+
+*signals-design · kind: move · from: shaving · to: shorn · thread: ksQQANpW1ROXRWmVe1i-j6eRDJLOAKr9zpIBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: shaving -> shorn
