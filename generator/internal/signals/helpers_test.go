@@ -19,6 +19,12 @@ func loadRun(t *testing.T, name string) *Loaded {
 	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNext, ".sightmap"))); err != nil {
 		t.Fatal(err)
 	}
+	// A fixture may bring its own `messages:` (testdata/run/NAME.messages.yaml): the frozen corpus has none.
+	if msgs, err := os.ReadFile(filepath.Join("testdata", "run", name+".messages.yaml")); err == nil {
+		if err := os.WriteFile(filepath.Join(app, ".sightmap", "messages.yaml"), msgs, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	sk := filepath.Join(app, ".sightkick")
 	if err := os.MkdirAll(sk, 0o755); err != nil {
 		t.Fatal(err)

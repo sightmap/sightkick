@@ -1,0 +1,90 @@
+# Signals for the check judge's unit tests (check_test.go): recognition over scripted records.
+version: 1
+
+scenarios:
+  - name: fail
+    params: [path]
+    arm: {url: '?fail={{path}}', when: load}
+    effects:
+      - response: '*[path*={{path}}][status=500]'
+
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    scenarios: [fail]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  - name: AddOne
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+        - state: 'TodoItem[id=$id][text=$text]'
+          within: 2s
+    yields: {id: $id}
+
+  - name: CountFollows
+    match:
+      seq:
+        - response: '*[active_count=$left]'
+        - state: 'ItemCount[count=$left]'
+          within: 1s
+
+  # The same, with no `within:`: the state is waited for, bounded by the default.
+  - name: CountFollowsUntimed
+    match:
+      seq:
+        - response: '*[active_count=$left]'
+        - state: 'ItemCount[count=$left]'
+
+  # A state-only signal: judged once, on the settled page.
+  - name: ThreeLeft
+    match:
+      state: 'ItemCount[count=3]'
+
+  - name: UncaughtError
+    match: {message: UncaughtException}
+
+  # Spread across the trace: the add, then (later, other things between) the clear.
+  - name: AddThenClear
+    match:
+      seq:
+        - response: 'AddTodo[status=201]'
+        - click: ClearCompletedButton
+        - response: 'ClearCompleted[status=200]'
+          within: 2s
+
+  # Immediately after: nothing may come between.
+  - name: AddRightThenList
+    match:
+      next:
+        - response: 'AddTodo[status=201]'
+        - response: 'ListTodos[status=200]'
+
+  - name: Reps
+    match:
+      rep: {click: AddButton}
+      min: 1
+
+  - name: Edges
+    match:
+      seq:
+        - click: AddButton
+        - appear: 'TodoItem[text=x]'
+
+  - name: StartsWithState
+    match:
+      seq:
+        - state: 'ItemCount[count=3]'
+        - click: AddButton
+
+checks:
+  - name: counts
+    env: test-cli
+    drive: {signal: AddOne, with: {text: milk}}
+    expect: {signal: CountFollows}
+    without: [UncaughtError]

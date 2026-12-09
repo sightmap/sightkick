@@ -285,3 +285,27 @@ func TestResultStatuses(t *testing.T) {
 		t.Errorf("line = %q", line)
 	}
 }
+
+// A corpus message names what a defect is: UncaughtError matches the entry that says level
+// EXCEPTION, so an exception (an uncaught throw, an unhandled rejection) trips `without:` and a
+// failure the page handled and logged with console.error does not.
+func TestWithoutNamedMessageIgnoresHandledErrors(t *testing.T) {
+	l := loadRun(t, "uncaught")
+	chk := l.CheckNamed("counts")
+	counted := func(evs ...*Event) *Record {
+		return rec(append(append(addTrace(t),
+			resp(300, "ListTodos", "GET /api/todos → 200", row("status", "200", "active_count", "4"))), evs...),
+			ob("ItemCount", 350, row("count", "4")),
+			ob("ItemCount", 600, row("count", "4")))
+	}
+	handled := &Event{At: at(310), Kind: KMessage, Names: nil, Fields: row("level", "error", "text", "Error: handled"), Desc: "console error: Error: handled"}
+	if j := judge(t, l, chk, counted(handled)); len(j.Problems) != 0 {
+		t.Fatalf("a console.error the page handled is not an uncaught error: %+v", j.Problems)
+	}
+	uncaught := &Event{At: at(320), Kind: KMessage, Names: []string{"UncaughtException"}, Fields: row("level", "exception", "text", "Error: boom"), Desc: "console exception: Error: boom"}
+	j := judge(t, l, chk, counted(handled, uncaught))
+	if len(j.Problems) != 1 || j.Problems[0].Phase != "without" || j.Problems[0].Element != "UncaughtError" {
+		t.Fatalf("an exception must trip UncaughtError: %+v", j.Problems)
+	}
+	has(t, j.Problems[0].Saw, "console exception: Error: boom")
+}
