@@ -15,3 +15,9 @@ Today checks pin seed text and ids that only todo-next's README states. A fixtur
 *signals-design · kind: move · from: hairy · to: shaving · thread: ksQQANpW1ROXRWmVe1i-j6eRDJLOAKr9zpIBxBCA0aLJyrhJPreUvVwLftHG*
 
 moved: hairy -> shaving
+
+#### 2026-12-09T02:20:28Z
+
+*signals-design*
+
+Design: .sightkick/fixtures.yaml (fixtures: NAME: ENTITY: [rows]; entity = corpus component/request, fields = properties). Fixture is a SIBLING of scenario (data a run starts from, armed once per check; scenario is a condition laid over a run), shared mechanism: query param read at load, /?fixture=NAME. Reference: $fixture.NAME.N.FIELD (dotted index, because [ ] are YAML indicators in flow mappings). Lint resolves into Val.Raw so downstream sees literals. Coverage kind: unused. Lint check table: fixture + 'depends on it' (values|setup|relational) = input for 38e9. Dok section 15.
