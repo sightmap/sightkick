@@ -118,6 +118,16 @@ var negatives = map[string][]struct{ code, has string }{
 		{"expr.type", "`$d` is a single param"},
 		{"capture.unbound", "`$nothing`"},
 	},
+	"bad-scope.yaml": {
+		{"scope.kind", "names the finding it excuses"},
+		{"scope.why", "`out-of-scope: unchecked` says why"},
+		{"scope.kind", "one kind of finding"},
+		{"resolve.signal", `did you mean "Press"`},
+		{"resolve.request", `did you mean "AddTodo"`},
+		{"resolve.component", `did you mean "TodoItem"`},
+		{"resolve.subject", `did you mean "AddButton.label"`},
+		{"decl.duplicate", "unchecked: Press"},
+	},
 	"malformed-shapes.yaml": {
 		{"node.no-head", "expected one of"},
 		{"node.heads", "click, key"},

@@ -1,0 +1,20 @@
+signals:
+  - name: Press
+    match: {click: AddButton}
+
+out-of-scope:
+  - why: no kind says what it excuses
+  - unchecked: Press
+  - unchecked: Press
+    unread: AddButton.label
+    why: two kinds
+  - unchecked: Pres
+    why: a signal that doesn't exist
+  - no-failure: AddTod
+    why: a request that doesn't exist
+  - unordered: TodoIte
+    why: a component that doesn't exist
+  - unread: AddButton.lable
+    why: a property that doesn't exist
+  - unchecked: Press
+    why: a duplicate of the first

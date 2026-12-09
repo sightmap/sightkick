@@ -1,0 +1,81 @@
+# The same design, with each gap closed: nothing is open but what the corpus
+# itself leaves unread, which this fixture doesn't look at.
+version: 1
+
+scenarios:
+  - name: fail
+    params: [path]
+    arm: {url: '?fail={{path}}', when: load}
+    effects:
+      - response: '*[path*={{path}}][status=500]'
+
+environments:
+  test-cli:
+    causes: [click, input, key, submit, navigate, reload, end]
+    scenarios: [fail]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  - name: Add
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - any:
+            - click: AddButton
+            - key: Enter
+              in: NewTodoField
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+    yields: {id: $id}
+
+  # Enter, named: a check drives it and sees the add happen.
+  - name: AddByEnter
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - key: Enter
+          in: NewTodoField
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+
+  # A `one:` whose arms are told apart by a branch yield each check names.
+  - name: Toggle
+    match:
+      seq:
+        - one:
+            - as: check
+              click: 'TodoItem[id=$id] TodoCheckbox'
+            - as: uncheck
+              click: 'TodoItem[id=$id][completed=true] TodoCheckbox'
+        - response: 'UpdateTodo[status=200][id=$id]'
+    yields: {how: branch}
+
+  - name: Ordered
+    match:
+      state: {list: TodoItem, field: id, as: $ids}
+      where: before($ids, 'seed-1', 'seed-2')
+
+  - name: AddFails
+    match:
+      seq:
+        - click: AddButton
+        - response: 'AddTodo[status=500]'
+
+checks:
+  - name: add
+    env: test-cli
+    drive: {signal: Add, with: {text: Call the plumber}}
+    expect: {signal: Ordered}
+  - name: add-by-enter
+    env: test-cli
+    drive: {signal: AddByEnter, with: {text: Book the dentist}}
+  - name: toggle-both
+    env: test-cli
+    drive:
+      seq:
+        - signal: Toggle
+          with: {how: check, id: seed-1}
+        - signal: Toggle
+          with: {how: uncheck, id: seed-1}

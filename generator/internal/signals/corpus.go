@@ -21,6 +21,8 @@ type index struct {
 	// what a wildcard (`*[active_count=$left]`) may ask about.
 	anyReq map[string]bool
 	anyMsg map[string]bool
+
+	subj map[string]bool // see subjects
 }
 
 // routeParamRe is sightmap's rule for a `:name` route segment (SEP-0008). The
@@ -126,3 +128,21 @@ var requestFields = append(slices.Clone(sm.ReservedRequestPropertyNames), "path"
 
 // messageFields are what any console message can be asked about.
 var messageFields = []string{"level", "text"}
+
+// subjects are the names an `unread:` entry may use: every component, request,
+// view and message, and each of their properties as `Name.property`.
+func (x *index) subjects() map[string]bool {
+	if x.subj != nil {
+		return x.subj
+	}
+	x.subj = map[string]bool{}
+	for _, m := range []map[string]map[string]bool{x.comps, x.reqs, x.views, x.msgs} {
+		for name, props := range m {
+			x.subj[name] = true
+			for p := range props {
+				x.subj[name+"."+p] = true
+			}
+		}
+	}
+	return x.subj
+}

@@ -1,0 +1,40 @@
+# The only check that presses Enter does it to see that nothing happens, so the
+# `any:` branch for Enter is still unpinned.
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  - name: Add
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - any:
+            - click: AddButton
+            - key: Enter
+              in: NewTodoField
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+
+  - name: BlankIsIgnored
+    match:
+      seq:
+        - input: NewTodoField
+          value: $blank
+          where: trim($blank) == ''
+        - state: 'AddButton[disabled=true]'
+        - key: Enter
+          in: NewTodoField
+      without: {request: AddTodo}
+
+checks:
+  - name: add
+    env: test-cli
+    drive: {signal: Add, with: {text: Call the plumber}}
+  - name: blank
+    env: test-cli
+    drive: {signal: BlankIsIgnored, with: {blank: '   '}}

@@ -1,0 +1,25 @@
+
+## Coverage
+
+| Finding    | open | out of scope |
+|------------|------|--------------|
+| unchecked  | 2    | 0            |
+| unpinned   | 0    | 0            |
+| no-failure | 4    | 0            |
+| unordered  | 1    | 0            |
+| unread     | 7    | 0            |
+
+⚠ [unchecked] DeleteTodo (signals.yaml:113): no check drives it, judges it, or reaches it through a signal it does
+⚠ [unchecked] Tidy (signals.yaml:205): no check drives it, judges it, or reaches it through a signal it does
+⚠ [no-failure] ListTodos: GET /api/todos: no signal has a `response:` of it with a failing status
+⚠ [no-failure] UpdateTodo: PATCH /api/todos/:id: no signal has a `response:` of it with a failing status
+⚠ [no-failure] DeleteTodo: DELETE /api/todos/:id: no signal has a `response:` of it with a failing status
+⚠ [no-failure] ClearCompleted: POST /api/todos/clear-completed: no signal has a `response:` of it with a failing status
+⚠ [unordered] TodoItem: read as a list by ChooseFilter, EmptyFilter, but no checked signal reads its order (seq, before, sorted_by, same_relative_order)
+⚠ [unread] NewTodoField.placeholder: component property that no signal reads
+⚠ [unread] AddButton.label: component property that no signal reads
+⚠ [unread] TodoListBody: component that no signal reads
+⚠ [unread] ItemCount.text: component property that no signal reads
+⚠ [unread] FilterButton.label: component property that no signal reads
+⚠ [unread] ClearCompletedButton.label: component property that no signal reads
+⚠ [unread] TodoDeleteButton.label: component property that no signal reads

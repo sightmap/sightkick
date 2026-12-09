@@ -1,0 +1,29 @@
+# Gaps marked out of scope, each with its reason; the last entry excuses a gap
+# that isn't there, which is itself reported.
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  - name: Orphan
+    match: {click: ClearCompletedButton}
+  - name: Used
+    match: {click: AddButton}
+
+checks:
+  - name: used
+    env: test-cli
+    drive: {signal: Used}
+
+out-of-scope:
+  - unchecked: Orphan
+    why: a recognizer pattern for sessions; no procedure is meant to drive it
+  - unread: [AddButton.label, FilterButton.label, TodoListBody]
+    why: static copy and a wrapper; nothing behaves differently by them
+  - no-failure: [ListTodos, UpdateTodo, DeleteTodo, ClearCompleted, AddTodo]
+    why: failure behaviour is undecided
+  - unchecked: Used
+    why: this one is checked, so the entry is stale

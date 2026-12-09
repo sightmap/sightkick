@@ -13,7 +13,9 @@ type Report struct {
 	Environments []string       `json:"environments"`
 	Signals      []SignalReport `json:"signals"`
 	Checks       []CheckReport  `json:"checks,omitempty"`
-	Counts       map[string]int `json:"counts"`
+	// Coverage is set when lint ran with coverage on.
+	Coverage *CoverageReport `json:"coverage,omitempty"`
+	Counts   map[string]int  `json:"counts"`
 }
 
 // SignalReport is one signal's captures, yields and environment matrix.
@@ -59,7 +61,12 @@ type CheckReport struct {
 // .sightkick/*.yaml, resolves the names against the sightmap corpus, and
 // reports. Unlike build, it needs no `tools:`. A non-nil error is only for I/O
 // failures that prevent any report.
-func Lint(target string) (*Report, error) {
+func Lint(target string) (*Report, error) { return LintWith(target, false) }
+
+// LintWith is Lint, and with coverage also asks what the design leaves unsaid
+// (coverage.go). Coverage reads a design that resolves, so it is skipped while
+// there are errors: fix those first.
+func LintWith(target string, coverage bool) (*Report, error) {
 	l, err := Load(target)
 	if err != nil {
 		return nil, err
@@ -132,6 +139,11 @@ func Lint(target string) (*Report, error) {
 	rep.Counts["scenarios"] = len(d.Scenarios)
 	rep.Counts["environments"] = len(d.Environments)
 	rep.Counts["checks"] = len(d.Checks)
+	if coverage && !HasErrors(rep.Diagnostics) {
+		rep.Coverage = Coverage(l)
+		rep.Counts["coverage"] = len(rep.Coverage.Findings)
+		rep.Counts["out-of-scope"] = len(rep.Coverage.OutOfScope)
+	}
 	rep.Counts["errors"] = Count(rep.Diagnostics, "error")
 	rep.Counts["warnings"] = Count(rep.Diagnostics, "warning")
 	return rep, nil

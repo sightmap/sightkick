@@ -13,7 +13,7 @@ import (
 // runSignals dispatches `sightkick signals <subcommand>`.
 func runSignals(args []string) error {
 	if len(args) < 1 || args[0] == "-h" || args[0] == "--help" {
-		fmt.Fprintln(os.Stderr, "usage: sightkick signals lint <app-dir> [--json]")
+		fmt.Fprintln(os.Stderr, "usage: sightkick signals lint <app-dir> [--coverage] [--strict] [--json]")
 		fmt.Fprintln(os.Stderr, "       sightkick signals run <app-dir> <signal> [--param k=v ...] [--env test-cli] [--url BASE] [--scenario NAME[:args]] [--sightmap BIN] [--json]")
 		fmt.Fprintln(os.Stderr, "       sightkick signals recognize <app-dir> (--record FILE | --capture FILE) [signals...] [--json]")
 		fmt.Fprintln(os.Stderr, "       sightkick signals check <app-dir> [names...] [--url BASE] [--sightmap BIN] [--json] [--keep-going]")
@@ -42,8 +42,10 @@ func runSignals(args []string) error {
 func runSignalsLint(out, errOut io.Writer, args []string) error {
 	fset := flag.NewFlagSet("signals lint", flag.ContinueOnError)
 	asJSON := fset.Bool("json", false, "Print the report as one JSON object instead of text.")
+	coverage := fset.Bool("coverage", false, "Also report what the design leaves unsaid: signals no check drives, branches no check pins,\nrequests with no failure outcome, components nothing reads. Warnings; `out-of-scope:` in the signals file excuses one.")
+	strict := fset.Bool("strict", false, "Imply --coverage, and exit non-zero while any coverage finding is open.")
 	fset.Usage = func() {
-		fmt.Fprintln(errOut, "usage: sightkick signals lint <app-dir> [--json]")
+		fmt.Fprintln(errOut, "usage: sightkick signals lint <app-dir> [--coverage] [--strict] [--json]")
 		fmt.Fprintln(errOut, "\nread the signals, scenarios, environments and checks in .sightkick/*.yaml,")
 		fmt.Fprintln(errOut, "resolve every name against the corpus, and report each signal's captures")
 		fmt.Fprintln(errOut, "and what each environment can do with it. Exits non-zero on errors.\n\nFlags:")
@@ -55,7 +57,7 @@ func runSignalsLint(out, errOut io.Writer, args []string) error {
 	} else if err != nil {
 		return err
 	}
-	rep, err := signals.Lint(target)
+	rep, err := signals.LintWith(target, *coverage || *strict)
 	if err != nil {
 		if *asJSON {
 			writeJSON(out, jsonFailure{Error: err.Error()})
@@ -75,6 +77,12 @@ func runSignalsLint(out, errOut io.Writer, args []string) error {
 			return errPrinted
 		}
 		return fmt.Errorf("%d error(s) in the signals", n)
+	}
+	if n := rep.Counts["coverage"]; *strict && n > 0 {
+		if *asJSON {
+			return errPrinted
+		}
+		return fmt.Errorf("%d coverage finding(s) open (--strict); close them or mark them `out-of-scope:`", n)
 	}
 	return nil
 }

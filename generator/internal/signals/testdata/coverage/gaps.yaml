@@ -1,0 +1,53 @@
+# Every kind of coverage finding, once, over todo-next's corpus.
+version: 1
+
+scenarios:
+  - name: fail
+    params: [path]
+    arm: {url: '?fail={{path}}', when: load}
+    effects:
+      - response: '*[path*={{path}}][status=500]'
+
+environments:
+  test-cli:
+    causes: [click, input, key, submit, navigate, reload, end]
+    scenarios: [fail]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  # An `any:` whose second branch (Enter) the policy never takes and no check performs.
+  - name: Add
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - any:
+            - click: AddButton
+            - key: Enter
+              in: NewTodoField
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+    yields: {id: $id}
+
+  # Reached through the check below, but only a count of the list: its order is read by nobody.
+  - name: Filtered
+    match:
+      state: {list: TodoItem, field: completed, as: $flags}
+      where: set($flags, ['false', 'true'])
+
+  # No check drives it, judges it, or reaches it from a signal one does.
+  - name: Orphan
+    match: {click: ClearCompletedButton}
+
+  # A failure outcome for AddTodo only: the other requests have none.
+  - name: AddFails
+    match:
+      seq:
+        - click: AddButton
+        - response: 'AddTodo[status=500]'
+
+checks:
+  - name: add
+    env: test-cli
+    drive: {signal: Add, with: {text: Call the plumber}}
+    expect: {signal: Filtered}

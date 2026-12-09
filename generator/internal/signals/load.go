@@ -102,5 +102,6 @@ func Load(target string) (*Loaded, error) {
 	r.scenarios()
 	r.environments()
 	r.checks()
+	r.outOfScope()
 	return l, nil
 }

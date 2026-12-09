@@ -322,6 +322,16 @@ type NameRef struct {
 	Name string
 }
 
+// Scope is one `out-of-scope:` entry: a coverage finding the author has
+// decided not to close, and why. Kind is the finding's kind and Subjects what
+// it is about, so an entry reads like the findings it excuses.
+type Scope struct {
+	Pos      Pos
+	Kind     string // one of coverageKinds
+	Subjects []string
+	Why      string
+}
+
 // Doc is everything read from a .sightkick/ directory.
 type Doc struct {
 	Corpus       string // the `corpus:` key, if any
@@ -329,6 +339,7 @@ type Doc struct {
 	Scenarios    []*Scenario
 	Environments []*Environment
 	Checks       []*Check
+	OutOfScope   []*Scope
 }
 
 // Capture is a `$name` the signal binds.

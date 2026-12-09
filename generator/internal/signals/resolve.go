@@ -369,6 +369,46 @@ func (r *resolver) checks() {
 	}
 }
 
+// outOfScope checks that every `out-of-scope:` entry is about something that
+// exists, so a renamed signal or component can't leave an exclusion behind that
+// silently covers nothing.
+func (r *resolver) outOfScope() {
+	seen := map[[2]string]bool{}
+	in := "in `out-of-scope`"
+	for _, sc := range r.d.OutOfScope {
+		for _, sub := range sc.Subjects {
+			key := [2]string{sc.Kind, sub}
+			if seen[key] {
+				r.s.errorf(sc.Pos, "decl.duplicate", "duplicate out-of-scope entry `%s: %s`", sc.Kind, sub)
+				continue
+			}
+			seen[key] = true
+			switch sc.Kind {
+			case CovUnchecked, CovUnpinned:
+				if _, ok := r.sigs[sub]; !ok {
+					r.s.unknown(sc.Pos, "resolve.signal", "signal", sub, r.signalNames(), in)
+				}
+			case CovNoFailure:
+				if r.x != nil {
+					if _, ok := r.x.reqs[sub]; !ok {
+						r.s.unknown(sc.Pos, "resolve.request", "request", sub, names(r.x.reqs), in)
+					}
+				}
+			case CovUnordered:
+				if r.x != nil {
+					if _, ok := r.x.comps[sub]; !ok {
+						r.s.unknown(sc.Pos, "resolve.component", "component", sub, names(r.x.comps), in)
+					}
+				}
+			case CovUnread:
+				if r.x != nil && !r.x.subjects()[sub] {
+					r.s.unknown(sc.Pos, "resolve.subject", "component, request or property", sub, keys(r.x.subjects()), in)
+				}
+			}
+		}
+	}
+}
+
 // driveWith enforces that a check's `drive:` binds only parameters: it
 // supplies the values the procedure acts with, so a result or a read, which the
 // run produces, can't be set from outside. (`expect:` is the other way round:

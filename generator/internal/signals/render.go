@@ -3,6 +3,7 @@ package signals
 import (
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -101,6 +102,48 @@ func (r *Report) Render(w io.Writer) {
 				runs = "no"
 			}
 			rows = append(rows, []string{c.Name, c.Env, dash(c.Drive), dash(c.Expect), runs})
+		}
+		writeTable(w, rows)
+	}
+	if r.Coverage != nil {
+		r.Coverage.render(w)
+	}
+}
+
+// render writes the coverage section: a summary by kind, each open
+// finding, and what the signals file excuses, with its reasons.
+func (c *CoverageReport) render(w io.Writer) {
+	fmt.Fprintf(w, "\n## Coverage\n\n")
+	rows := [][]string{{"Finding", "open", "out of scope"}}
+	for _, k := range append(append([]string(nil), coverageKinds...), CovStaleScope) {
+		open, out := 0, 0
+		for _, f := range c.Findings {
+			if f.Kind == k {
+				open++
+			}
+		}
+		for _, f := range c.OutOfScope {
+			if f.Kind == k {
+				out++
+			}
+		}
+		if k == CovStaleScope && open == 0 {
+			continue
+		}
+		rows = append(rows, []string{k, strconv.Itoa(open), strconv.Itoa(out)})
+	}
+	writeTable(w, rows)
+	if len(c.Findings) > 0 {
+		fmt.Fprintln(w)
+		for _, f := range c.Findings {
+			fmt.Fprintln(w, f.Format())
+		}
+	}
+	if len(c.OutOfScope) > 0 {
+		fmt.Fprintf(w, "\n### Out of scope\n\n")
+		rows := [][]string{{"Finding", "Subject", "Why"}}
+		for _, f := range c.OutOfScope {
+			rows = append(rows, []string{f.Kind, f.Subject, f.Why})
 		}
 		writeTable(w, rows)
 	}

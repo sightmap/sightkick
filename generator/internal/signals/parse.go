@@ -16,7 +16,7 @@ import (
 // are read there and ignored here.
 var (
 	toolManifestKeys = []string{"version", "name", "tools", "journeys"}
-	topKeys          = []string{"corpus", "signals", "scenarios", "environments", "checks", "procedures"}
+	topKeys          = []string{"corpus", "signals", "scenarios", "environments", "checks", "out-of-scope", "procedures"}
 )
 
 // headKeys maps a node's head key to its kind.
@@ -163,11 +163,69 @@ func parseFile(file string, data []byte, d *Doc, s *sink) {
 			}
 		}
 	}
+	if v, ok := m.take("out-of-scope"); ok {
+		for i, it := range p.seq(v, "out-of-scope", "`out-of-scope`") {
+			if sc := p.outOfScope(it, fmt.Sprintf("out-of-scope[%d]", i), i); sc != nil {
+				d.OutOfScope = append(d.OutOfScope, sc)
+			}
+		}
+	}
 	p.in = ""
 	if _, ok := m.take("procedures"); ok {
 		s.warnf(m.pos("procedures"), "top.procedures-unread", "`procedures:` are not read yet; only signals, scenarios, environments and checks are")
 	}
 	m.finish()
+}
+
+// outOfScope reads one `out-of-scope:` entry:
+//
+//   - unread: [AddButton.label, FilterButton.label]
+//     why: copy; the corpus describes it, no signal judges it
+//
+// The key names the finding it excuses, the value is one subject or a list of
+// them, and `why` is required: an exclusion nobody can explain is a gap.
+func (p *parser) outOfScope(n *yaml.Node, path string, idx int) *Scope {
+	p.in = fmt.Sprintf("out-of-scope #%d", idx+1)
+	m := p.mapping(n, path, "an out-of-scope entry", append(append([]string(nil), coverageKinds...), "why")...)
+	if m == nil {
+		return nil
+	}
+	sc := &Scope{Pos: p.pos(n, path)}
+	var kinds []string
+	for _, k := range m.order {
+		if contains(coverageKinds, k) {
+			kinds = append(kinds, k)
+		}
+	}
+	if len(kinds) != 1 {
+		m.useKnown()
+		m.finish()
+		if len(kinds) == 0 {
+			p.sink.errorf(sc.Pos, "scope.kind", "an out-of-scope entry names the finding it excuses: one of %s", strings.Join(coverageKinds, ", "))
+		} else {
+			p.sink.errorf(sc.Pos, "scope.kind", "an out-of-scope entry excuses one kind of finding, found %s", strings.Join(kinds, ", "))
+		}
+		return nil
+	}
+	sc.Kind = kinds[0]
+	v, _ := m.take(sc.Kind)
+	vp := join(path, sc.Kind)
+	if rv := resolveAlias(v); rv != nil && rv.Kind == yaml.SequenceNode {
+		sc.Subjects, _ = p.strList(rv, vp, "`"+sc.Kind+"`")
+	} else if str, ok := p.str(v, vp, "`"+sc.Kind+"`"); ok {
+		sc.Subjects = []string{str}
+	}
+	for i := range sc.Subjects {
+		sc.Subjects[i] = strings.TrimSpace(sc.Subjects[i])
+	}
+	if w, ok := m.take("why"); ok {
+		sc.Why, _ = p.str(w, join(path, "why"), "`why`")
+	}
+	if strings.TrimSpace(sc.Why) == "" {
+		p.sink.errorf(sc.Pos, "scope.why", "`out-of-scope: %s` says why it is out of scope; `why:` can't be missing or empty", sc.Kind)
+	}
+	m.finish()
+	return sc
 }
 
 // seq reads a list (an absent or null value is an empty list).
