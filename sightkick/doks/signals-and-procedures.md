@@ -786,8 +786,9 @@ URL-derived properties (a sightmap gap, handled in Go).
 `sightkick signals check <app-dir> [names...] [--url BASE] [--sightmap BIN] [--json] [--keep-going]`
 runs each named check (default all). A check is **setup, drive, judge**:
 
-1. **Setup.** Storage is cleared and the app reloaded with no scenario armed (`--reset`), so a check
-   starts from the seed and doesn't depend on the one before. Whatever the check can't judge is
+1. **Setup.** Storage is cleared and the app reloaded with no scenario armed and reset to the check's
+   fixture (`/?fixture=NAME`, §15), so a check starts from known data and doesn't depend on the one
+   before. Whatever the check can't judge is
    refused here, before anything is driven.
 2. **Drive.** `drive:` (a signal or a `seq:` of signals, with the check's `with:` and `scenario:`) is
    inverted with policy `first` and run exactly as `signals run` runs a signal. The driven signals'
@@ -870,7 +871,7 @@ not the signal, because the same signal can be a good check elsewhere.
 
 **Environment, scenario and policy at each layer.** The dok left room for each layer to add a
 choice. As built: a *signal* adds none; a *drive* adds `with:` (parameters and pinned reads) and
-`scenario:` (armed before it starts); a *check* adds `env:` and `xfail:`. Policy stays `first`
+`scenario:` (armed before it starts); a *check* adds `env:`, `fixture:` (§15) and `xfail:`. Policy stays `first`
 everywhere. `scenario:` on a check and on the drive head both arm before driving.
 
 **Open after this build:** a recognizer over Fullstory captures (build its Record; the matcher is
@@ -878,3 +879,113 @@ here); `rep:`, edges and `hold:` in the matcher; a `with:` on `expect:` that sta
 matcher binds them but a check can't yet compare them with a literal); `idempotent`; and the CLI
 driver's reset is `navigate` plus a settle, which under a heavily loaded machine has once left a
 click landing before the app was ready (seen once, not reproduced).
+
+## 15. Fixtures: the data a check assumes (sightkick-3bb7)
+
+Checks used to hard-code seed text and ids ("Buy oat milk", `seed-3`, "four todos, one completed")
+that only a README table stated, so a builder couldn't know what data the checks assumed and a
+check depended on it silently. A **fixture** is a named dataset the app can be reset to; the checks
+name the one they assume and read its values instead of writing them out.
+
+**Where, and why there.** `.sightkick/fixtures.yaml`, beside `signals.yaml`. It is the checks' side
+of the contract, so it lives with the checks and not in the corpus (`.sightmap/` describes the page
+and its API, which don't change with the data). Lint already loads every `*.yaml` under
+`.sightkick/`; the file adds one top-level key, `fixtures:`, and could as well sit in `signals.yaml`.
+A builder is handed the file by the rebuild kit. The app imports the same file (todo-next: a
+two-line Vite plugin turns it into JSON for the Service Worker bundle), so there is one source and
+nothing to keep in agreement.
+
+```yaml
+fixtures:
+  seed:
+    description: The usual starting list, as a first-time visitor finds it.
+    TodoItem:
+      - {id: seed-1, text: Buy oat milk, completed: false}
+      - {id: seed-2, text: Water the ferns, completed: true}
+  empty:
+    TodoItem: []
+```
+
+`fixtures: NAME: ENTITY: [rows]`. An entity is named by a corpus **component or request** and a
+row's fields are its **properties**, so the vocabulary stays the corpus's: lint rejects an entity or
+field the corpus doesn't have, with a did-you-mean (`fixture.entity`, `fixture.field`). Rows are
+in creation order. Values are scalars read as strings, as everywhere in signals. Entities of a
+fixture are for the app to load; the checks read rows by position.
+
+**Is a fixture a scenario? No: a sibling.** They share how they are *armed* and differ in what they
+are.
+
+| | scenario | fixture |
+|---|---|---|
+| is | a condition laid over a run (a fault, a delay) | the data the run starts from |
+| armed | at any point, by a signal or a check; cleared again | once, before anything else; replaces the whole store |
+| scope | until cleared or the procedure ends; several at once | one per check, for the whole check |
+| reads at | the next page load, `?name=value` | the next page load, `?fixture=NAME` |
+| observable effect | `effects:` an observer can recognize (a 5xx on the path) | none: it is state, not behaviour |
+
+Treating a fixture as a scenario would have given it the wrong lifetime. A scenario can be armed in
+the middle of a procedure and cleared; a fixture mid-procedure would throw away the state the
+procedure built. It would also have claimed an `effects:` line it can't state ("the list has four
+rows" is a property of the data, not something a driver causes), and made inversion ask which
+scenario "causes" a row. Where they do overlap the mechanism is shared: a query parameter read at
+load, applied by the driver at the reset. The same page load carries both
+(`/?fixture=empty&fail=/api/todos`).
+
+**Arming.** The app implements `/?fixture=NAME`: before it first renders, the whole store becomes that
+fixture's rows, and the parameter is removed from the URL so a reload doesn't reset again; an unknown
+NAME is an error the page can see. A check says `fixture: NAME`, default **`seed`** (a design that
+declares fixtures and has no `seed` is an error, `fixture.default`: the default has to exist). The
+checker's setup (§14.1) loads `/?fixture=NAME` after clearing storage; `signals run --reset
+[--fixture NAME]` does the same. A design with no `fixtures:` loads the page as before.
+
+**Reading.** `$fixture.NAME.N.FIELD`: row N (0-based, like a query's `#N`) of fixture NAME, its
+field FIELD: `$fixture.seed.1.text` is "Water the ferns". A fixture that holds more than one
+entity names it: `$fixture.NAME.ENTITY.N.FIELD`. It works anywhere a value does (a `with:` value, a
+query predicate, `value:`, a scenario argument) and in a `where:` (`before($ids, $fixture.seed.0.id,
+$fixture.seed.1.id)`). The index is a dotted segment, not `[N]`, because `[` is a YAML indicator
+and would need quoting inside the flow mappings signals are written in. Lint resolves the whole
+reference at load and writes the value into the signal, so the planner, the driver and the matcher
+see a literal: nothing downstream knows fixtures exist. A bad reference is reported with the
+part that is wrong: an unknown fixture, entity or field gets a did-you-mean, a row past the end says
+how many there are (`fixture.unknown`, `fixture.entity`, `fixture.field`, `fixture.index`,
+`fixture.ref`). A check that reads a fixture other than the one it is armed with is an error
+(`fixture.mismatch`): it would drive a row that isn't there.
+
+**Coverage.** A fixture no check is armed with is `unused`; `out-of-scope: {unused: NAME, why: …}`
+excuses it, as for the other kinds. (A fixture a check reads but isn't armed with is the error
+above, so "unused" needs no read-side half.) Two fixtures were enough for todo-next: `seed`, and
+`empty`, which the empty-state check is armed with instead of driving the list to empty by clearing
+it. The second makes the starting state the thing under test, which "clear everything, then look"
+only approximates.
+
+**Which checks depend on fixture values (the input to sightkick-38e9).** Lint's check table has a
+`fixture` and a `depends on it` column, and `--json` carries `fixture`, `depends` and `reads` per
+check. The rule is mechanical, over what the check *judges* (`expect:` and `without:`, through the
+signals they reach) and what its *drive* uses:
+
+- **`values`**: what it judges reads a fixture value (`list-is-oldest-first` says `before($ids,
+  $fixture.seed.0.id, …)`). Its truth depends on the data being that data, so on a real captured
+  session there is nothing to judge it against: it can't be judged there.
+- **`setup`**: the drive acts on a named row (`ToggleTodo with: {text: $fixture.seed.0.text}`), or
+  the check is armed with a fixture other than the default, but nothing judged reads a value. The
+  fixture sets the scene; what is judged relates the run's own values to each other (the count
+  follows the toggle, the server's `active_count` equals the footer's). It is judgeable wherever its
+  *drive* pattern is recognized, with the scene as an observed condition (§5.7).
+- **`relational`**: no fixture value anywhere and the default fixture: it holds on any data.
+
+On 38e9, `relational` and `setup` checks are the natural experiments: anchor on a span where the
+drive's signal is recognized, and judge `expect:` relative to it. `setup` ones need the anchor to
+bind the row (a recognized `ToggleTodo` binds its own `$id`), which recognition does anyway.
+`values` checks are reported `can't judge` there, with the references that make them so
+(`reads`). 38e9's "scenario as an observed condition" has the same shape for a non-default fixture:
+`empty` needs a recognizable description ("the first `ListTodos` response is empty") before an
+`empty-list-says-so` span can be found, and until a fixture states one, `setup` on a non-default
+fixture is conservative. A fixture could later carry such a description the way a scenario's
+`effects:` does; the `observed` form was not built.
+
+**Open:** a fixture's rows are checked against the corpus's properties, not their types (the
+corpus has no types; sightmap-2ff2 would give value sets); the entity `TodoItem` is a component,
+and the app maps its rows into the store by hand (`src/api/seed.ts`), so a field the builder
+forgets to load shows as a failing check, not a lint error; nothing yet checks that the app loads
+every fixture identically to what the file says (a check armed with each fixture and reading its
+rows back, `unused`-style, is the natural next step).
