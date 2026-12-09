@@ -1,7 +1,7 @@
 ---
 id: sightkick-ce6b
 title: 'Coverage lint: every value, request outcome, component and signal is reached by a check or marked out of scope'
-status: shaving
+status: shorn
 type: task
 priority: 3
 created: '2026-12-08T22:34:09Z'
@@ -35,3 +35,9 @@ Proof on todo-next. Pre-rebuild design (before e65e7660/525caa72; delete-removes
 Seam: coverage.go valueFindings() and the comment above coverageKinds: TODO(sightmap-2ff2), declared values no check reaches / observed values not declared.
 
 For Joel to decide / not done: (1) failed toggle/delete/clear are excused as unspecified, not designed: decide the behaviour or keep the excuse. (2) unread is noisy on copy (labels, placeholder); I excused 7 in todo-next. Maybe a default for static-copy properties once sightmap can mark them. (3) no-failure counts only a response: with a failing status literal; a wildcard response (*[status=500]) doesn't cover a named request. (4) unchecked treats a signal reached only via without: as judged; arguable. (5) Not yet looked at: scenarios no check arms, checks that assert nothing. (6) Pre-existing: npm run typecheck fails in village/plumb and tsconfig.node.json (missing marked / lucide-preact); todo-next typechecks ok. (7) examples/burrito/.sightkick/item.yaml had an uncommitted Login tool in the sightkick worktree that is not mine; I left it out of the commit.
+
+#### 2026-12-09T00:09:47Z
+
+*signals-design · kind: move · from: shaving · to: shorn · thread: ksQQANpW1ROXRWmVe1i-j6eRDJLOAKrZr5IBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: shaving -> shorn
