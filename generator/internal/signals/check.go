@@ -249,8 +249,8 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 		return setup(err)
 	}
 
-	// Each check starts from the seed.
-	if err := r.Reset(); err != nil {
+	// Each check starts from the fixture it names (the default `seed`).
+	if err := r.Reset(chk.Fixture); err != nil {
 		return setup(fmt.Errorf("reset the app: %v", err))
 	}
 

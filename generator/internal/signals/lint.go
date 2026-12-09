@@ -8,11 +8,12 @@ import (
 
 // Report is the result of linting a .sightkick/ directory.
 type Report struct {
-	App          string         `json:"app"`
-	Diagnostics  []Diagnostic   `json:"diagnostics"`
-	Environments []string       `json:"environments"`
-	Signals      []SignalReport `json:"signals"`
-	Checks       []CheckReport  `json:"checks,omitempty"`
+	App          string          `json:"app"`
+	Diagnostics  []Diagnostic    `json:"diagnostics"`
+	Environments []string        `json:"environments"`
+	Signals      []SignalReport  `json:"signals"`
+	Checks       []CheckReport   `json:"checks,omitempty"`
+	Fixtures     []FixtureReport `json:"fixtures,omitempty"`
 	// Coverage is set when lint ran with coverage on.
 	Coverage *CoverageReport `json:"coverage,omitempty"`
 	Counts   map[string]int  `json:"counts"`
@@ -48,13 +49,29 @@ type YieldReport struct {
 	Explicit bool   `json:"explicit,omitempty"`
 }
 
-// CheckReport is one check and whether its environment can run it.
+// FixtureReport is one fixture: what it holds and which checks are armed with
+// it.
+type FixtureReport struct {
+	Name   string         `json:"name"`
+	Holds  map[string]int `json:"holds"`
+	Checks []string       `json:"checks"`
+	ReadBy []string       `json:"readBy,omitempty"`
+	File   string         `json:"file,omitempty"`
+	Line   int            `json:"line,omitempty"`
+}
+
+// CheckReport is one check and whether its environment can run it. Fixture
+// and Depends say which dataset the check assumes and whether what it judges
+// reads that dataset's values (FixtureUse).
 type CheckReport struct {
-	Name   string `json:"name"`
-	Env    string `json:"env"`
-	Drive  string `json:"drive,omitempty"`
-	Expect string `json:"expect,omitempty"`
-	Runs   bool   `json:"runs"`
+	Name    string     `json:"name"`
+	Env     string     `json:"env"`
+	Drive   string     `json:"drive,omitempty"`
+	Expect  string     `json:"expect,omitempty"`
+	Runs    bool       `json:"runs"`
+	Fixture string     `json:"fixture,omitempty"`
+	Depends Dependence `json:"depends,omitempty"`
+	Reads   []string   `json:"reads,omitempty"`
 }
 
 // Lint reads target (an app dir or a .sightkick dir), parses every
@@ -107,6 +124,11 @@ func LintWith(target string, coverage bool) (*Report, error) {
 	for _, c := range d.Checks {
 		cr := CheckReport{Name: c.Name, Env: c.Env}
 		if c.Drive != nil {
+			u := r.fixtureUse(c)
+			cr.Fixture, cr.Depends = u.Fixture, u.Depends
+			cr.Reads = append(append([]string(nil), u.Judged...), u.Driven...)
+		}
+		if c.Drive != nil {
 			cr.Drive = describeDrive(c.Drive)
 		}
 		if c.Expect != nil {
@@ -130,6 +152,7 @@ func LintWith(target string, coverage bool) (*Report, error) {
 		rep.Checks = append(rep.Checks, cr)
 	}
 
+	rep.Fixtures = fixtureReports(l)
 	sortDiagnostics(s.list)
 	rep.Diagnostics = s.list
 	if rep.Diagnostics == nil {
@@ -139,6 +162,7 @@ func LintWith(target string, coverage bool) (*Report, error) {
 	rep.Counts["scenarios"] = len(d.Scenarios)
 	rep.Counts["environments"] = len(d.Environments)
 	rep.Counts["checks"] = len(d.Checks)
+	rep.Counts["fixtures"] = len(d.Fixtures)
 	if coverage && !HasErrors(rep.Diagnostics) {
 		rep.Coverage = Coverage(l)
 		rep.Counts["coverage"] = len(rep.Coverage.Findings)

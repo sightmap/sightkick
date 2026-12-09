@@ -1,0 +1,81 @@
+# Fixtures: named datasets a check assumes, read as $fixture.NAME.N.FIELD.
+version: 1
+
+scenarios:
+  - name: fail
+    params: [path]
+    arm: {url: '?fail={{path}}', when: load}
+    effects:
+      - response: '*[path*={{path}}][status=500]'
+
+environments:
+  test-cli:
+    causes: [click, input, key, submit, navigate, reload, end]
+    scenarios: [fail]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+fixtures:
+  seed:
+    description: four todos, oldest first, one completed
+    TodoItem:
+      - {id: seed-1, text: Buy oat milk, completed: false}
+      - {id: seed-2, text: Water the ferns, completed: true}
+      - {id: seed-3, text: Draft the trip itinerary, completed: false}
+  empty:
+    description: nothing yet
+    TodoItem: []
+  spare:
+    TodoItem:
+      - {id: spare-1, text: Never armed, completed: false}
+
+signals:
+  - name: ToggleTodo
+    match:
+      seq:
+        - state: 'TodoItem[text=$text][id=$id][completed=$was]'
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+        - response: 'UpdateTodo[status=200][id=$id][completed=$now]'
+          where: $now != $was
+    yields: {id: $id}
+
+  - name: SeedOrder
+    match:
+      state: {list: TodoItem, field: id, as: $ids}
+      where: before($ids, $fixture.seed.0.id, $fixture.seed.1.id)
+
+  - name: EmptyList
+    match:
+      state: {list: TodoItem, field: id, as: $ids}
+      where: count($ids) == 0
+
+  - name: ShowActive
+    match: {click: 'FilterButton[filter=active]'}
+
+  - name: AnyError
+    match: {message: '*', where: level == error}
+
+checks:
+  # Drives a named row: the fixture sets the scene, what is judged is relational.
+  - name: toggle-a-named-row
+    env: test-cli
+    drive: {signal: ToggleTodo, with: {text: $fixture.seed.0.text}}
+    without: [AnyError]
+
+  # Judges a fixture value: not judgeable on a real session.
+  - name: seed-order
+    env: test-cli
+    drive: {signal: ToggleTodo, with: {text: $fixture.seed.0.text}}
+    expect: {signal: SeedOrder}
+
+  # Armed with another fixture; reads none of its values.
+  - name: empty-shows-nothing
+    env: test-cli
+    fixture: empty
+    drive: {signal: ShowActive}
+    expect: {signal: EmptyList}
+
+  # Names nothing: the default fixture, no value read.
+  - name: errors-are-quiet
+    env: test-cli
+    drive: {signal: ToggleTodo, with: {text: Water the ferns}}
+    without: [AnyError]

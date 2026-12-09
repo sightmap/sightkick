@@ -1,0 +1,9 @@
+# want: fixture.entity (not a component or request), fixture.field (not a property),
+# decl.duplicate is not possible in a mapping, so a second file would be needed
+version: 1
+fixtures:
+  seed:
+    TodoItm:
+      - {id: a}
+    TodoItem:
+      - {id: seed-1, txt: Buy oat milk}

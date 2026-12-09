@@ -166,6 +166,10 @@ type Val struct {
 	Interp     []string // `$name`s inside a longer string: uses, never bindings
 	Templates  []string // `{{name}}`s
 	Structured bool     // a list or mapping literal (a list parameter's value)
+	// Fixtures are the `$fixture.NAME.ENTITY.N.FIELD` references written in the
+	// value. Load resolves them and writes the fixture's value into Raw, so
+	// everything downstream (plans, runs, recognition) sees a literal.
+	Fixtures []*FixtureRef
 }
 
 // Bind is one `k: v` of a `with:`.
@@ -314,6 +318,10 @@ type Check struct {
 	// fails as expected is reported `xfail` and doesn't fail the run; one that
 	// passes is `xpass`, which does (the marker is stale).
 	XFail string
+	// Fixture names the dataset the check assumes: the app is reset to it
+	// before the drive. Empty means the default (`seed`, fixtures.go).
+	Fixture    string
+	FixturePos Pos
 }
 
 // NameRef is a name with a place.
@@ -340,6 +348,8 @@ type Doc struct {
 	Environments []*Environment
 	Checks       []*Check
 	OutOfScope   []*Scope
+	// Fixtures are the named datasets of fixtures.go.
+	Fixtures []*Fixture
 }
 
 // Capture is a `$name` the signal binds.

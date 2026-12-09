@@ -35,6 +35,8 @@ const (
 	// CovUnread: a corpus entity (component, request, view, message) or one of
 	// its properties that no signal reads. Subject: `Name` or `Name.property`.
 	CovUnread = "unread"
+	// CovUnused: a fixture no check is armed with. Subject: the fixture.
+	CovUnused = "unused"
 	// CovStaleScope isn't a key: it reports an `out-of-scope:` entry that excuses
 	// nothing, because the gap it named has been closed (or never existed).
 	CovStaleScope = "stale-scope"
@@ -50,7 +52,7 @@ const (
 // takes a kind (`unreached-value`, `undeclared-value`) added to coverageKinds,
 // with the property as its subject and the value in the detail, so the
 // `out-of-scope:` marker needs no new rule.
-var coverageKinds = []string{CovUnchecked, CovUnpinned, CovNoFailure, CovUnordered, CovUnread}
+var coverageKinds = []string{CovUnchecked, CovUnpinned, CovNoFailure, CovUnordered, CovUnread, CovUnused}
 
 // valueFindings is the seam for sightmap-2ff2: declared value sets.
 func (c *coverage) valueFindings() []Finding {
@@ -102,6 +104,7 @@ func Coverage(l *Loaded) *CoverageReport {
 	all = append(all, c.noFailure()...)
 	all = append(all, c.unordered()...)
 	all = append(all, c.unread()...)
+	all = append(all, c.unused()...)
 	all = append(all, c.valueFindings()...)
 
 	rep := &CoverageReport{Findings: []Finding{}, OutOfScope: []Finding{}}

@@ -8,6 +8,7 @@
 | no-failure | 4    | 0            |
 | unordered  | 1    | 0            |
 | unread     | 7    | 0            |
+| unused     | 0    | 0            |
 
 ⚠ [unchecked] DeleteTodo (signals.yaml:113): no check drives it, judges it, or reaches it through a signal it does
 ⚠ [unchecked] Tidy (signals.yaml:205): no check drives it, judges it, or reaches it through a signal it does

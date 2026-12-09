@@ -13,6 +13,7 @@ type resolver struct {
 	sigs  map[string]*Signal
 	scens map[string]*Scenario
 	envs  map[string]*Environment
+	fixes map[string]*Fixture
 	infos map[string]*info
 	s     *sink
 }
@@ -354,6 +355,7 @@ func (r *resolver) checks() {
 			r.s.unknown(c.Pos, "resolve.environment", "environment", c.Env, have, "(declare it under `environments:`)")
 		}
 		r.scenarioSteps(c.Arm)
+		r.checkFixtures(c)
 		if c.Drive != nil {
 			r.node(c.Drive)
 			r.driveWith(c.Drive)
@@ -399,6 +401,10 @@ func (r *resolver) outOfScope() {
 					if _, ok := r.x.comps[sub]; !ok {
 						r.s.unknown(sc.Pos, "resolve.component", "component", sub, names(r.x.comps), in)
 					}
+				}
+			case CovUnused:
+				if _, ok := r.fixes[sub]; !ok {
+					r.s.unknown(sc.Pos, "fixture.unknown", "fixture", sub, r.fixtureNames(), in)
 				}
 			case CovUnread:
 				if r.x != nil && !r.x.subjects()[sub] {

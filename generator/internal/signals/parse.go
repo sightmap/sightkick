@@ -16,7 +16,7 @@ import (
 // are read there and ignored here.
 var (
 	toolManifestKeys = []string{"version", "name", "tools", "journeys"}
-	topKeys          = []string{"corpus", "signals", "scenarios", "environments", "checks", "out-of-scope", "procedures"}
+	topKeys          = []string{"corpus", "signals", "scenarios", "environments", "checks", "out-of-scope", "procedures", "fixtures"}
 )
 
 // headKeys maps a node's head key to its kind.
@@ -55,10 +55,19 @@ var (
 // parseVal reads a value written in a pattern.
 func parseVal(raw string) *Val {
 	v := &Val{Raw: raw}
-	if wholeCapRe.MatchString(raw) {
-		v.Capture = raw[1:]
+	// `$fixture.NAME...` reads a fixture's value (fixtures.go): it is not a
+	// capture, so it is taken out before captures are looked for.
+	scan := raw
+	for _, m := range fixtureRe.FindAllString(raw, -1) {
+		v.Fixtures = append(v.Fixtures, parseFixtureRef(m))
+	}
+	if len(v.Fixtures) > 0 {
+		scan = fixtureRe.ReplaceAllString(raw, "")
+	}
+	if wholeCapRe.MatchString(scan) {
+		v.Capture = scan[1:]
 	} else {
-		for _, m := range captureRe.FindAllString(raw, -1) {
+		for _, m := range captureRe.FindAllString(scan, -1) {
 			v.Interp = append(v.Interp, m[1:])
 		}
 	}
@@ -94,6 +103,7 @@ func (p *parser) val(n *yaml.Node, path string) *Val {
 				}
 				v.Interp = append(v.Interp, sub.Interp...)
 				v.Templates = append(v.Templates, sub.Templates...)
+				v.Fixtures = append(v.Fixtures, sub.Fixtures...)
 			default:
 				for _, c := range x.Content {
 					walk(c)
@@ -162,6 +172,9 @@ func parseFile(file string, data []byte, d *Doc, s *sink) {
 				d.Checks = append(d.Checks, c)
 			}
 		}
+	}
+	if v, ok := m.take("fixtures"); ok {
+		p.fixtures(v, d)
 	}
 	if v, ok := m.take("out-of-scope"); ok {
 		for i, it := range p.seq(v, "out-of-scope", "`out-of-scope`") {
@@ -416,7 +429,7 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 
 func (p *parser) check(n *yaml.Node, path string, idx int) *Check {
 	p.in = fmt.Sprintf("check #%d", idx+1)
-	m := p.mapping(n, path, "a check", "name", "description", "env", "drive", "expect", "without", "scenario", "xfail")
+	m := p.mapping(n, path, "a check", "name", "description", "env", "drive", "expect", "without", "scenario", "xfail", "fixture")
 	if m == nil {
 		return nil
 	}
@@ -435,6 +448,10 @@ func (p *parser) check(n *yaml.Node, path string, idx int) *Check {
 	}
 	if v, ok := m.take("env"); ok {
 		c.Env, _ = p.str(v, join(path, "env"), "`env`")
+	}
+	if v, ok := m.take("fixture"); ok {
+		c.Fixture, _ = p.str(v, join(path, "fixture"), "`fixture`")
+		c.FixturePos = p.pos(v, join(path, "fixture"))
 	}
 	if v, ok := m.take("drive"); ok {
 		c.Drive = p.node(v, join(path, "drive"))

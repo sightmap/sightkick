@@ -1,0 +1,43 @@
+# want: fixture.unknown, fixture.field, fixture.index, fixture.ref, fixture.entity,
+# fixture.mismatch, fixture.unknown (the check's `fixture:`), each with a hint
+version: 1
+environments:
+  test-cli:
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+fixtures:
+  seed:
+    TodoItem:
+      - {id: seed-1, text: Buy oat milk, completed: false}
+      - {id: seed-2, text: Water the ferns, completed: true}
+  empty:
+    TodoItem: []
+signals:
+  - name: Put
+    match:
+      input: NewTodoField
+      value: $text
+checks:
+  - name: unknown-fixture
+    env: test-cli
+    drive: {signal: Put, with: {text: $fixture.sed.0.text}}
+  - name: unknown-field
+    env: test-cli
+    drive: {signal: Put, with: {text: $fixture.seed.0.txt}}
+  - name: past-the-end
+    env: test-cli
+    drive: {signal: Put, with: {text: $fixture.seed.5.text}}
+  - name: wrong-form
+    env: test-cli
+    drive: {signal: Put, with: {text: $fixture.seed.text}}
+  - name: wrong-entity
+    env: test-cli
+    drive: {signal: Put, with: {text: $fixture.seed.TodoItm.0.text}}
+  - name: reads-another-fixtures-row
+    env: test-cli
+    fixture: empty
+    drive: {signal: Put, with: {text: $fixture.seed.0.text}}
+  - name: arms-a-missing-fixture
+    env: test-cli
+    fixture: seeed
+    drive: {signal: Put, with: {text: x}}

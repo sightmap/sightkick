@@ -81,11 +81,20 @@ func (l *Loaded) ParseScenario(spec string) (ScenStep, error) {
 }
 
 // Reset puts the app in its first state: storage cleared and the page loaded
-// from scratch, with no scenario armed.
-func (r *Runner) Reset() error {
+// from scratch, with no scenario armed, reset to the named fixture (dok §15).
+// An empty name means the design's default fixture; a design that declares no
+// fixtures is loaded as it is.
+func (r *Runner) Reset(fixture string) error {
 	r.defaults()
 	if err := r.B.ClearStorage(); err != nil {
 		return err
 	}
-	return r.B.Navigate(strings.TrimRight(r.Base, "/") + "/")
+	if fixture == "" && len(r.L.Doc.Fixtures) > 0 {
+		fixture = DefaultFixture
+	}
+	url := strings.TrimRight(r.Base, "/") + "/"
+	if fixture != "" {
+		url += FixtureQuery(fixture)
+	}
+	return r.B.Navigate(url)
 }

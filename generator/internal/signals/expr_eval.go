@@ -83,6 +83,11 @@ func evalNode(x *ExprNode, env EvalEnv) (ev, error) {
 			return ev{kind: 'l', l: v.L}, nil
 		}
 		return ev{kind: 's', s: v.S}, nil
+	case XFix:
+		if x.Ref == nil || !x.Ref.Resolved {
+			return ev{}, fmt.Errorf("`%s` is not resolved", x.Text)
+		}
+		return ev{kind: 's', s: x.Ref.Value}, nil
 	case XWord:
 		if env.Field != nil {
 			if s, ok := env.Field(x.Text); ok {

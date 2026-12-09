@@ -104,6 +104,19 @@ var negatives = map[string][]struct{ code, has string }{
 		{"check.with-not-param", `"id" of signal "Add", which is a result`},
 		{"check.with-unknown", `did you mean "text"`},
 	},
+	"fixture-bad-decls.yaml": {
+		{"fixture.entity", `did you mean "TodoItem"`},
+		{"fixture.field", `did you mean "text"`},
+	},
+	"fixture-bad-refs.yaml": {
+		{"fixture.unknown", `did you mean "seed"`},
+		{"fixture.field", `did you mean "text"`},
+		{"fixture.index", "there is no row 5"},
+		{"fixture.ref", "NAME.INDEX.FIELD"},
+		{"fixture.entity", `did you mean "TodoItem"`},
+		{"fixture.mismatch", `armed with fixture "empty" but reads`},
+		{"fixture.unknown", `did you mean "seed"`},
+	},
 	"undeclared-scenario.yaml": {
 		{"resolve.scenario", "available: fail"},
 		{"resolve.scenario", "available: fail"},

@@ -25,7 +25,8 @@ func runSignalsRun(out, errOut io.Writer, args []string) error {
 	bin := fset.String("sightmap", "", "The sightmap binary (default: $SIGHTMAP_BIN, else `sightmap` on PATH).")
 	waitMs := fset.Int("wait-ms", 5000, "How long the driver waits for a target or an untimed event.")
 	asJSON := fset.Bool("json", false, "Print the trace as one JSON object instead of text.")
-	reset := fset.Bool("reset", false, "Clear storage and reload the app's home page before driving.")
+	reset := fset.Bool("reset", false, "Clear storage and reload the app's home page before driving, reset to --fixture.")
+	fixture := fset.String("fixture", "", "With --reset, the fixture to reset the app to (default: `seed` when the design declares fixtures).")
 	fset.Usage = func() {
 		fmt.Fprintln(errOut, "usage: sightkick signals run <app-dir> <signal> [flags]")
 		fmt.Fprintln(errOut, "\nderive the procedure that performs a signal (parameters from --param, policy first)")
@@ -94,7 +95,7 @@ func runSignalsRun(out, errOut io.Writer, args []string) error {
 	be := &signals.CLIBackend{Bin: sm, CorpusDir: corpus, Dir: filepath.Dir(l.SkDir)}
 	run := &signals.Runner{L: l, B: be, Base: url, Wait: time.Duration(*waitMs) * time.Millisecond}
 	if *reset {
-		if err := run.Reset(); err != nil {
+		if err := run.Reset(*fixture); err != nil {
 			return fail(err)
 		}
 	}

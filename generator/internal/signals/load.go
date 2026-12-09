@@ -55,7 +55,7 @@ func Load(target string) (*Loaded, error) {
 		parseFile(filepath.ToSlash(rel), data, d, s)
 	}
 
-	r := &resolver{d: d, s: s, sigs: map[string]*Signal{}, scens: map[string]*Scenario{}, envs: map[string]*Environment{}}
+	r := &resolver{d: d, s: s, sigs: map[string]*Signal{}, scens: map[string]*Scenario{}, envs: map[string]*Environment{}, fixes: map[string]*Fixture{}}
 	for _, sg := range d.Signals {
 		if sg.Name == "" {
 			continue
@@ -98,6 +98,8 @@ func Load(target string) (*Loaded, error) {
 
 	// Names, then captures and cycles, then the checks that need both.
 	r.infos = analyzeAll(d, r.sigs, s)
+	r.fixtureDecls()
+	r.fixtureRefs()
 	r.signals()
 	r.scenarios()
 	r.environments()

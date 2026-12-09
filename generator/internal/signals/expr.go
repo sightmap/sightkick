@@ -28,6 +28,8 @@ type Expr struct {
 	Root *ExprNode
 	// Caps lists the captures the expression reads, in order of appearance.
 	Caps []string
+	// Fixtures lists the `$fixture.NAME.INDEX.FIELD` values it reads.
+	Fixtures []*FixtureRef
 }
 
 // ExprKind is the shape of an expression node.
@@ -37,7 +39,8 @@ const (
 	XStr  ExprKind = "str"
 	XNum  ExprKind = "num"
 	XCap  ExprKind = "cap"
-	XWord ExprKind = "word" // a bare name: a field or a bare-word string, decided on resolution
+	XWord ExprKind = "word"    // a bare name: a field or a bare-word string, decided on resolution
+	XFix  ExprKind = "fixture" // `$fixture.seed.1.text`: a value of a fixture (fixtures.go)
 	XCall ExprKind = "call"
 	XList ExprKind = "list"
 	XBin  ExprKind = "bin"
@@ -50,6 +53,7 @@ type ExprNode struct {
 	Text string // str/word value, cap name, call name, bin operator
 	Num  float64
 	Args []*ExprNode // call args, list items, bin operands (2), not operand (1)
+	Ref  *FixtureRef // fixture: what it reads, resolved by Load
 }
 
 // Scalar and list built-ins. Every one is total.
@@ -115,6 +119,13 @@ func lex(s string) ([]token, error) {
 			}
 			out = append(out, token{kind: "str", text: b.String(), pos: i})
 			i = j + 1
+		case c == '$' && strings.HasPrefix(s[i:], "$fixture."):
+			j := i + len("$fixture")
+			for j < len(s) && (isIdentByte(s[j]) || s[j] == '.' || s[j] == '-') {
+				j++
+			}
+			out = append(out, token{kind: "fix", text: s[i:j], pos: i})
+			i = j
 		case c == '$':
 			j := i + 1
 			for j < len(s) && isIdentByte(s[j]) {
@@ -155,6 +166,7 @@ type exprParser struct {
 	i    int
 	caps []string
 	seen map[string]bool
+	fix  []*FixtureRef
 }
 
 func (e *exprParser) peek() token { return e.toks[e.i] }
@@ -179,7 +191,7 @@ func (p *parser) expr(raw string, pos Pos) *Expr {
 		p.sink.errorf(pos, "expr.parse", "bad `where:` %q: %v", strings.Join(strings.Fields(raw), " "), err)
 		return nil
 	}
-	ex := &Expr{Pos: pos, Raw: strings.Join(strings.Fields(raw), " "), Root: root, Caps: ep.caps}
+	ex := &Expr{Pos: pos, Raw: strings.Join(strings.Fields(raw), " "), Root: root, Caps: ep.caps, Fixtures: ep.fix}
 	p.checkCalls(root, ex)
 	return ex
 }
@@ -261,6 +273,10 @@ func (e *exprParser) term() (*ExprNode, error) {
 		return &ExprNode{Kind: XNum, Num: f, Text: t.text}, nil
 	case "str":
 		return &ExprNode{Kind: XStr, Text: t.text}, nil
+	case "fix":
+		ref := parseFixtureRef(t.text)
+		e.fix = append(e.fix, ref)
+		return &ExprNode{Kind: XFix, Text: t.text, Ref: ref}, nil
 	case "cap":
 		if !e.seen[t.text] {
 			e.seen[t.text] = true

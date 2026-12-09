@@ -93,15 +93,37 @@ func (r *Report) Render(w io.Writer) {
 		}
 	}
 
+	if len(r.Fixtures) > 0 {
+		fmt.Fprintf(w, "\n## Fixtures\n\n")
+		rows := [][]string{{"Fixture", "holds", "armed by", "read by"}}
+		for _, f := range r.Fixtures {
+			var holds []string
+			for _, k := range sortedIntKeys(f.Holds) {
+				holds = append(holds, fmt.Sprintf("%d %s", f.Holds[k], k))
+			}
+			rows = append(rows, []string{f.Name, dash(strings.Join(holds, ", ")), nameList(f.Checks), nameList(f.ReadBy)})
+		}
+		writeTable(w, rows)
+	}
+
 	if len(r.Checks) > 0 {
 		fmt.Fprintf(w, "\n## Checks\n\n")
-		rows := [][]string{{"Check", "env", "drive", "expect", "runs"}}
+		withFix := len(r.Fixtures) > 0
+		header := []string{"Check", "env", "drive", "expect", "runs"}
+		if withFix {
+			header = append(header, "fixture", "depends on it")
+		}
+		rows := [][]string{header}
 		for _, c := range r.Checks {
 			runs := "yes"
 			if !c.Runs {
 				runs = "no"
 			}
-			rows = append(rows, []string{c.Name, c.Env, dash(c.Drive), dash(c.Expect), runs})
+			row := []string{c.Name, c.Env, dash(c.Drive), dash(c.Expect), runs}
+			if withFix {
+				row = append(row, dash(c.Fixture), dash(string(c.Depends)))
+			}
+			rows = append(rows, row)
 		}
 		writeTable(w, rows)
 	}
@@ -219,4 +241,24 @@ func writeTable(w io.Writer, rows [][]string) {
 	for _, r := range rows[1:] {
 		line(r)
 	}
+}
+
+func sortedIntKeys(m map[string]int) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sortStrings(out)
+	return out
+}
+
+// nameList is up to three names, or how many there are.
+func nameList(ns []string) string {
+	switch {
+	case len(ns) == 0:
+		return "\u2014"
+	case len(ns) > 3:
+		return fmt.Sprintf("%d checks", len(ns))
+	}
+	return strings.Join(ns, ", ")
 }
