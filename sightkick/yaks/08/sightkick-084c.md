@@ -15,3 +15,9 @@ Drive signals against a native app through sightmap device: caused events, state
 *signals-design · kind: move · from: hairy · to: shaving · thread: ksQQANpW1ROXRWmVe1i-j6eRDJLOAKywcJIBxBCA0aLJyrhJPreUvVwLftHG*
 
 moved: hairy -> shaving
+
+#### 2026-12-10T00:44:13Z
+
+*signals-design*
+
+Device backend pushed (2e15ced, origin and local): DeviceBackend over sightmap device, platform: ios environments, signals check --on, StatusSkip from the environment lint. 16/16 behaviour checks pass on iOS (potemkin-1dfe). Design in dok section 17.
