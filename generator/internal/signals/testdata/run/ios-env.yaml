@@ -1,0 +1,49 @@
+# Signals for device_test.go: the same names run in an iOS environment that can cause less than the web
+# one. `test-ios` can't cause `submit` (a key does it on a device), so a check driving one is skipped there.
+version: 1
+
+scenarios:
+  - name: fail
+    params: [path]
+    arm: {url: '?fail={{path}}', when: load}
+    effects:
+      - response: '*[path*={{path}}][status=500]'
+
+environments:
+  test-cli:
+    causes: [click, input, key, submit, navigate, reload, end]
+    scenarios: [fail]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+  test-ios:
+    platform: ios
+    causes: [click, input, key, navigate, reload, end]
+    scenarios: [fail]
+    observes: [click, input, key, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  - name: ToggleTodo
+    match:
+      seq:
+        - state: 'TodoItem[text=$text][id=$id][completed=$was]'
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+        - response: 'UpdateTodo[status=200][id=$id][completed=$now]'
+          within: 3s
+          where: $now != $was
+
+  # Submitting the form as the browser does, not by a click or a key.
+  - name: SubmitForm
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - submit: TodoInput
+        - response: 'AddTodo[status=201][text=$text]'
+          within: 3s
+
+checks:
+  - name: toggle
+    env: test-cli
+    drive: {signal: ToggleTodo, with: {text: Buy oat milk}}
+  - name: needs-submit
+    env: test-cli
+    drive: {signal: SubmitForm, with: {text: Hello}}

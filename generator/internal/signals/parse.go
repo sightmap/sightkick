@@ -420,7 +420,7 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 		v, _ := m.take(name)
 		p.in = "environment " + name
 		path := join("environments", name)
-		em := p.mapping(v, path, "an environment", "description", "causes", "observes", "scenarios", "viewport")
+		em := p.mapping(v, path, "an environment", "description", "causes", "observes", "scenarios", "viewport", "platform")
 		if em == nil {
 			continue
 		}
@@ -436,6 +436,9 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 		list("scenarios", &e.Scenarios)
 		if vv, ok := em.take("viewport"); ok {
 			e.Viewport, _ = p.str(vv, join(path, "viewport"), "`viewport`")
+		}
+		if vv, ok := em.take("platform"); ok {
+			e.Platform, _ = p.str(vv, join(path, "platform"), "`platform`")
 		}
 		em.finish()
 		d.Environments = append(d.Environments, e)

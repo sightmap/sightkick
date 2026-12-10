@@ -242,6 +242,12 @@ func (r *resolver) environments() {
 	observeTokens := append(append([]string(nil), kindStrings(eventKinds)...), "state", "storage", "history")
 	causeTokens := kindStrings(sortedCausable())
 	for _, e := range r.d.Environments {
+		if e.Platform != "" && e.Platform != PlatformWeb && e.Platform != PlatformIOS {
+			r.s.unknown(e.Pos, "resolve.platform", "platform", e.Platform, []string{PlatformWeb, PlatformIOS}, "in `platform:`")
+		}
+		if e.Platform == PlatformIOS && e.Viewport != "" {
+			r.s.errorf(e.Pos, "resolve.platform-viewport", "environment %q is an iOS environment and names viewport %q: a simulator has the size of its device, not a viewport's", e.Name, e.Viewport)
+		}
 		for _, t := range e.Causes {
 			if !contains(causeTokens, t) {
 				r.s.unknown(e.Pos, "resolve.cause-kind", "event kind", t, causeTokens, "in `causes:` (only these can be caused)")

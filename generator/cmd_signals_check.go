@@ -21,6 +21,7 @@ type checkReport struct {
 	Failed  int                    `json:"failed"`
 	Errored int                    `json:"errored"`
 	XFailed int                    `json:"xfailed"`
+	Skipped int                    `json:"skipped,omitempty"`
 	Checks  []*signals.CheckResult `json:"checks"`
 }
 
@@ -37,6 +38,7 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	asJSON := fset.Bool("json", false, "Print the results as one JSON object instead of lines.")
 	keepGoing := fset.Bool("keep-going", false, "Run the remaining checks after one fails or errors (default: stop at the first).")
 	envName := fset.String("env", "", "Run only the checks of this environment (default: all).")
+	on := fset.String("on", "", "Run every check in this environment instead of its own `env:` (an iOS environment drives `sightmap device`): the same checks on another platform. A check the environment can't perform, and every style check, is skipped.")
 	verbose := fset.Bool("v", false, "Also print each check's drive trace.")
 	fset.Usage = func() {
 		fmt.Fprintln(errOut, "usage: sightkick signals check <app-dir> [names...] [flags]")
@@ -138,12 +140,17 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 		return fail(fmt.Errorf("no check %q (have: %s)", n, strings.Join(have, ", ")))
 	}
 
-	url := *base
-	if url == "" {
-		url = l.BaseURL()
+	if *on != "" && !l.HasEnv(*on) {
+		return fail(fmt.Errorf("no environment %q to run on (declared: %s)", *on, strings.Join(l.EnvNames(), ", ")))
 	}
-	if url == "" {
-		return fail(errors.New("no base URL: pass --url, or give a view `url:` in the corpus"))
+	// The platform the checks run on: the environment `--on` names, else the one the first check
+	// names (every check of one run drives one session).
+	platform := signals.PlatformWeb
+	switch {
+	case *on != "":
+		platform = l.EnvPlatform(*on)
+	case len(checks) > 0 && checks[0].chk != nil:
+		platform = l.EnvPlatform(checks[0].chk.Env)
 	}
 	sm, err := sightmapBin(*bin)
 	if err != nil {
@@ -153,11 +160,12 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	if err != nil {
 		return fail(err)
 	}
-	mk := func() *signals.CLIBackend {
-		return &signals.CLIBackend{Bin: sm, CorpusDir: corpus, Dir: filepath.Dir(l.SkDir)}
+	mk, url, err := sessionFor(l, platform, sm, corpus, *base)
+	if err != nil {
+		return fail(err)
 	}
 	runner := &signals.Runner{L: l, B: mk(), Base: url, Wait: time.Duration(*waitMs) * time.Millisecond}
-	checker := &signals.Checker{R: runner, Sampler: func() signals.Backend { return mk() }}
+	checker := &signals.Checker{R: runner, On: *on, Sampler: func() signals.Backend { return mk() }}
 
 	rep := &checkReport{Base: url, Checks: []*signals.CheckResult{}}
 	rep.App = appName(l)
@@ -165,7 +173,11 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	for _, c := range checks {
 		var res *signals.CheckResult
 		if c.style != nil {
-			res = checker.RunStyle(c.style)
+			if *on != "" {
+				res = checker.SkipStyle(c.style, *on)
+			} else {
+				res = checker.RunStyle(c.style)
+			}
 		} else {
 			res = checker.Run(c.chk)
 		}
@@ -175,6 +187,8 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 			rep.Passed++
 		case signals.StatusXFail:
 			rep.XFailed++
+		case signals.StatusSkip:
+			rep.Skipped++
 		case signals.StatusError:
 			rep.Errored++
 		default:
@@ -201,6 +215,9 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 		}
 	} else {
 		fmt.Fprintf(out, "\n%d passed, %d failed, %d can't be judged, %d expected failures", rep.Passed, rep.Failed, rep.Errored, rep.XFailed)
+		if rep.Skipped > 0 {
+			fmt.Fprintf(out, ", %d skipped (the environment can't perform them)", rep.Skipped)
+		}
 		if skipped := len(checks) - len(rep.Checks); skipped > 0 {
 			fmt.Fprintf(out, ", %d not run (--keep-going runs them)", skipped)
 		}

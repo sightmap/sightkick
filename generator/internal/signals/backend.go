@@ -59,6 +59,10 @@ type Backend interface {
 	Drain() []string
 }
 
+// LiveChecker is a Backend that knows whether its logs are recording without a round trip through
+// the app. The runner asks it instead of writing a probe line and waiting for it (Backend.Probe).
+type LiveChecker interface{ Live() error }
+
 // ExpectOpts are the flags of `browser expect` that a state translates to.
 type ExpectOpts struct {
 	Props     []string // NAME=VALUE (also NAME!=VALUE; NAME= means absent)

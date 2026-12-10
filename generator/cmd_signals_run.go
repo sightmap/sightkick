@@ -77,13 +77,6 @@ func runSignalsRun(out, errOut io.Writer, args []string) error {
 		return fail(err)
 	}
 
-	url := *base
-	if url == "" {
-		url = l.BaseURL()
-	}
-	if url == "" {
-		return fail(errors.New("no base URL: pass --url, or give a view `url:` in the corpus"))
-	}
 	sm, err := sightmapBin(*bin)
 	if err != nil {
 		return fail(err)
@@ -92,8 +85,11 @@ func runSignalsRun(out, errOut io.Writer, args []string) error {
 	if err != nil {
 		return fail(err)
 	}
-	be := &signals.CLIBackend{Bin: sm, CorpusDir: corpus, Dir: filepath.Dir(l.SkDir)}
-	run := &signals.Runner{L: l, B: be, Base: url, Wait: time.Duration(*waitMs) * time.Millisecond}
+	mk, url, err := sessionFor(l, l.EnvPlatform(*envName), sm, corpus, *base)
+	if err != nil {
+		return fail(err)
+	}
+	run := &signals.Runner{L: l, B: mk(), Base: url, Wait: time.Duration(*waitMs) * time.Millisecond}
 	if *reset {
 		if err := run.Reset(*fixture); err != nil {
 			return fail(err)

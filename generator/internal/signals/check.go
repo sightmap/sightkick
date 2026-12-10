@@ -2,6 +2,7 @@ package signals
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,10 @@ const (
 	StatusError = "error" // the check couldn't be judged: it says why
 	StatusXFail = "xfail" // failed, and the check says it is expected to
 	StatusXPass = "xpass" // passed, though the check says it is expected to fail
+	// StatusSkip: the environment lint says the check can't run in the environment it was asked to
+	// run in (it needs something that environment can't cause or arm). That is the environment's
+	// limit, declared, not the app's failure and not the check's: it never fails a run.
+	StatusSkip = "skip"
 )
 
 // Problem is one element of a check that didn't hold.
@@ -58,7 +63,7 @@ func (r *CheckResult) Failed() bool {
 
 // Line is the one-line report.
 func (r *CheckResult) Line() string {
-	mark := map[string]string{StatusPass: "✓ pass ", StatusFail: "✗ fail ", StatusError: "! error", StatusXFail: "~ xfail", StatusXPass: "✗ xpass"}[r.Status]
+	mark := map[string]string{StatusPass: "✓ pass ", StatusFail: "✗ fail ", StatusError: "! error", StatusXFail: "~ xfail", StatusXPass: "✗ xpass", StatusSkip: "- skip "}[r.Status]
 	line := fmt.Sprintf("%s %s (%.1fs)", mark, r.Name, float64(r.Ms)/1000)
 	switch r.Status {
 	case StatusXPass:
@@ -109,6 +114,36 @@ func checkStatus(problems []Problem, xfail string) string {
 		}
 	}
 	return st
+}
+
+// RunsIn is the environment lint's verdict on a check in an environment (the one `signals lint`
+// reports as `check.cannot-run`): whether the environment can cause what the drive performs and arm
+// the scenarios it names.
+func (l *Loaded) RunsIn(c *Check, env string) Verdict {
+	e := l.r.envs[env]
+	if e == nil {
+		return no("no environment " + env)
+	}
+	if c.Drive == nil {
+		return no("the check drives nothing")
+	}
+	v := newEnvEval(l.r, e).invert(c.Drive)
+	arm := append(append([]ScenStep(nil), c.Arm...), c.Drive.Arm...)
+	for _, st := range arm {
+		if _, declared := l.r.scens[st.Name]; declared && !st.Clear && !contains(e.Scenarios, st.Name) {
+			v.OK = false
+			v.Reasons = append(v.Reasons, fmt.Sprintf("scenario %s not armable in %s", st.Name, e.Name))
+		}
+	}
+	return v
+}
+
+// EnvPlatform is what an environment drives: "web" unless it says "ios".
+func (l *Loaded) EnvPlatform(env string) string {
+	if e := l.r.envs[env]; e != nil && e.Platform != "" {
+		return e.Platform
+	}
+	return PlatformWeb
 }
 
 // Judgement is what judging a record found.
@@ -192,6 +227,17 @@ type Checker struct {
 	// Settle bounds how long the page is given to stop changing after the
 	// drive. Default DefaultWait.
 	Settle time.Duration
+	// On, when set, is the environment every check runs in instead of its own `env:`: the same
+	// checks against another platform. A check the environment can't perform is skipped.
+	On string
+}
+
+// envOf is the environment a check runs in.
+func (c *Checker) envOf(chk *Check) string {
+	if c.On != "" {
+		return c.On
+	}
+	return chk.Env
 }
 
 // CheckNamed finds a check by name.
@@ -221,6 +267,17 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 		return finish(Problem{Phase: "setup", Element: chk.Name, Want: err.Error()})
 	}
 
+	// The environment lint's answer comes first: a check the environment can't perform is
+	// skipped, whatever else it would have said.
+	if c.On != "" {
+		if v := l.RunsIn(chk, c.On); !v.OK {
+			res.Status = StatusSkip
+			res.Problems = []Problem{{Phase: "setup", Element: chk.Name, Want: "can't run in " + c.On + ": " + strings.Join(v.Reasons, "; ")}}
+			res.Ms = r.Now().Sub(started).Milliseconds()
+			return res
+		}
+	}
+
 	// What can't be judged is said before anything is driven.
 	if chk.Expect != nil {
 		if why := l.CanJudge(chk.Expect); len(why) > 0 {
@@ -240,7 +297,7 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 	// The drive: a scenario armed at the check, or on the drive's own head, is
 	// armed before it starts.
 	drive := *chk.Drive
-	opts := Options{Env: chk.Env}
+	opts := Options{Env: c.envOf(chk)}
 	opts.Scenarios = append(opts.Scenarios, chk.Arm...)
 	opts.Scenarios = append(opts.Scenarios, drive.Arm...)
 	drive.Arm = nil
@@ -250,7 +307,7 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 	}
 
 	// The environment's viewport, if it names one, is the size it runs at.
-	r.Viewport = l.EnvViewport(chk.Env)
+	r.Viewport = l.EnvViewport(c.envOf(chk))
 	// Each check starts from the fixture it names (the default `seed`).
 	if err := r.Reset(chk.Fixture); err != nil {
 		return setup(fmt.Errorf("reset the app: %v", err))
@@ -440,4 +497,24 @@ func rowsEqual(a, b []map[string]string) bool {
 		}
 	}
 	return true
+}
+
+// SkipStyle is a style check run `--on` an environment: computed style is the page's, and an
+// environment names no viewport of the style layer to judge it at unless it is a web one.
+func (c *Checker) SkipStyle(sc *StyleCheck, env string) *CheckResult {
+	return &CheckResult{Name: sc.Name, Status: StatusSkip, Problems: []Problem{{Phase: "setup", Element: sc.Name,
+		Want: "can't run in " + env + ": style is read from the page's computed style at a viewport, and " + env + " drives " + c.R.L.EnvPlatform(env)}}}
+}
+
+// HasEnv says whether an environment is declared.
+func (l *Loaded) HasEnv(name string) bool { return l.r.envs[name] != nil }
+
+// EnvNames lists the declared environments, sorted.
+func (l *Loaded) EnvNames() []string {
+	var out []string
+	for n := range l.r.envs {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
 }

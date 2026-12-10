@@ -1,0 +1,1067 @@
+{
+ "ok": true,
+ "result": {
+  "view": "TodoScreen",
+  "viewInferred": true,
+  "tree": {
+   "id": "1",
+   "role": "application",
+   "name": "Potemkin Todo",
+   "text": "Potemkin Todo",
+   "value": "",
+   "state": {
+    "disabled": "false",
+    "selected": "false"
+   },
+   "element": {
+    "tag": "application",
+    "attrs": {
+     "text": "Potemkin Todo"
+    }
+   },
+   "bounds": {
+    "x": 0,
+    "y": 0,
+    "width": 402,
+    "height": 874
+   },
+   "isVisible": true,
+   "isInteractive": false,
+   "inViewport": true,
+   "isIgnored": false,
+   "nthChild": 1,
+   "component": "TodoApp",
+   "children": [
+    {
+     "id": "2",
+     "role": "group",
+     "name": "",
+     "text": "Potemkin Todo",
+     "value": "",
+     "state": {
+      "disabled": "false",
+      "selected": "false"
+     },
+     "element": {
+      "tag": "group",
+      "id": "todo.header",
+      "attrs": {
+       "identifier": "todo.header",
+       "testid": "todo.header"
+      }
+     },
+     "bounds": {
+      "x": 16,
+      "y": 78,
+      "width": 148,
+      "height": 26
+     },
+     "isVisible": true,
+     "isInteractive": false,
+     "inViewport": true,
+     "isIgnored": false,
+     "nthChild": 1,
+     "component": "TodoHeader",
+     "children": [
+      {
+       "id": "3",
+       "role": "heading",
+       "name": "Potemkin Todo",
+       "text": "Potemkin Todo",
+       "value": "",
+       "state": {
+        "disabled": "false",
+        "selected": "false"
+       },
+       "element": {
+        "tag": "heading",
+        "id": "todo.title",
+        "attrs": {
+         "identifier": "todo.title",
+         "testid": "todo.title",
+         "text": "Potemkin Todo"
+        }
+       },
+       "bounds": {
+        "x": 16,
+        "y": 78,
+        "width": 148,
+        "height": 26
+       },
+       "isVisible": true,
+       "isInteractive": false,
+       "inViewport": true,
+       "isIgnored": false,
+       "nthChild": 1,
+       "component": "TodoTitle"
+      }
+     ]
+    },
+    {
+     "id": "4",
+     "role": "group",
+     "name": "",
+     "text": "What needs doing? Add",
+     "value": "",
+     "state": {
+      "disabled": "false",
+      "selected": "false"
+     },
+     "element": {
+      "tag": "group",
+      "id": "todo.form",
+      "attrs": {
+       "identifier": "todo.form",
+       "testid": "todo.form"
+      }
+     },
+     "bounds": {
+      "x": 16,
+      "y": 137,
+      "width": 370,
+      "height": 34
+     },
+     "isVisible": true,
+     "isInteractive": false,
+     "inViewport": true,
+     "isIgnored": false,
+     "nthChild": 2,
+     "component": "TodoInput",
+     "children": [
+      {
+       "id": "5",
+       "role": "textbox",
+       "name": "What needs doing?",
+       "text": "What needs doing?",
+       "value": "",
+       "state": {
+        "disabled": "false",
+        "selected": "false"
+       },
+       "element": {
+        "tag": "textbox",
+        "id": "todo.input",
+        "attrs": {
+         "identifier": "todo.input",
+         "testid": "todo.input",
+         "text": "What needs doing?"
+        }
+       },
+       "bounds": {
+        "x": 16,
+        "y": 137,
+        "width": 307,
+        "height": 34
+       },
+       "isVisible": true,
+       "isInteractive": true,
+       "inViewport": true,
+       "isIgnored": false,
+       "nthChild": 1,
+       "component": "NewTodoField",
+       "props": {
+        "placeholder": "What needs doing?"
+       }
+      },
+      {
+       "id": "6",
+       "role": "button",
+       "name": "Add",
+       "text": "Add",
+       "value": "",
+       "state": {
+        "disabled": "true",
+        "selected": "false"
+       },
+       "element": {
+        "tag": "button",
+        "id": "todo.add",
+        "attrs": {
+         "disabled": "",
+         "identifier": "todo.add",
+         "testid": "todo.add",
+         "text": "Add"
+        }
+       },
+       "bounds": {
+        "x": 331,
+        "y": 137,
+        "width": 55,
+        "height": 34
+       },
+       "isVisible": true,
+       "isInteractive": true,
+       "inViewport": true,
+       "isIgnored": false,
+       "nthChild": 2,
+       "component": "AddButton",
+       "props": {
+        "disabled": "true",
+        "label": "Add"
+       }
+      }
+     ]
+    },
+    {
+     "id": "7",
+     "role": "group",
+     "name": "",
+     "text": "Buy oat milk Buy oat milk Delete \"Buy oat milk\" Water the ferns Water the ferns Delete \"Water the ferns\" Draft the trip itinerary Draft the trip itinerary Delete \"Draft the trip itinerary\" Ship the Potemkin todo app Ship the Potemkin todo app Delete \"Ship the Potemkin todo app\"",
+     "value": "",
+     "state": {
+      "disabled": "false",
+      "selected": "false"
+     },
+     "element": {
+      "tag": "group",
+      "id": "todo.list",
+      "attrs": {
+       "identifier": "todo.list",
+       "testid": "todo.list"
+      }
+     },
+     "bounds": {
+      "x": 0,
+      "y": 195,
+      "width": 402,
+      "height": 169
+     },
+     "isVisible": true,
+     "isInteractive": false,
+     "inViewport": true,
+     "isIgnored": false,
+     "nthChild": 3,
+     "component": "TodoListBody",
+     "children": [
+      {
+       "id": "8",
+       "role": "group",
+       "name": "",
+       "text": "Buy oat milk Buy oat milk Delete \"Buy oat milk\"",
+       "value": "",
+       "state": {
+        "disabled": "false",
+        "selected": "false"
+       },
+       "element": {
+        "tag": "group",
+        "id": "todo.row.seed-1",
+        "attrs": {
+         "identifier": "todo.row.seed-1",
+         "testid": "todo.row.seed-1"
+        }
+       },
+       "bounds": {
+        "x": 16,
+        "y": 195,
+        "width": 370,
+        "height": 28
+       },
+       "isVisible": true,
+       "isInteractive": false,
+       "inViewport": true,
+       "isIgnored": false,
+       "nthChild": 1,
+       "component": "TodoItem",
+       "props": {
+        "completed": "false",
+        "id": "seed-1",
+        "text": "Buy oat milk"
+       },
+       "children": [
+        {
+         "id": "9",
+         "role": "switch",
+         "name": "Buy oat milk",
+         "text": "Buy oat milk",
+         "value": "0",
+         "state": {
+          "checked": "false",
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "switch",
+          "id": "todo.check.seed-1",
+          "attrs": {
+           "identifier": "todo.check.seed-1",
+           "testid": "todo.check.seed-1",
+           "text": "Buy oat milk",
+           "value": "0"
+          }
+         },
+         "bounds": {
+          "x": 16,
+          "y": 195,
+          "width": 61,
+          "height": 28
+         },
+         "isVisible": true,
+         "isInteractive": true,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 1,
+         "component": "TodoCheckbox",
+         "props": {
+          "checked": "false"
+         }
+        },
+        {
+         "id": "10",
+         "role": "text",
+         "name": "Buy oat milk",
+         "text": "Buy oat milk",
+         "value": "",
+         "state": {
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "text",
+          "id": "todo.text.seed-1",
+          "attrs": {
+           "identifier": "todo.text.seed-1",
+           "testid": "todo.text.seed-1",
+           "text": "Buy oat milk"
+          }
+         },
+         "bounds": {
+          "x": 89,
+          "y": 199,
+          "width": 93,
+          "height": 20
+         },
+         "isVisible": true,
+         "isInteractive": false,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 2,
+         "component": "TodoText",
+         "props": {
+          "text": "Buy oat milk"
+         }
+        },
+        {
+         "id": "11",
+         "role": "button",
+         "name": "Delete \"Buy oat milk\"",
+         "text": "Delete \"Buy oat milk\"",
+         "value": "",
+         "state": {
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "button",
+          "id": "todo.delete.seed-1",
+          "attrs": {
+           "identifier": "todo.delete.seed-1",
+           "testid": "todo.delete.seed-1",
+           "text": "Delete \"Buy oat milk\""
+          }
+         },
+         "bounds": {
+          "x": 373,
+          "y": 196,
+          "width": 13,
+          "height": 26
+         },
+         "isVisible": true,
+         "isInteractive": true,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 3,
+         "component": "TodoDeleteButton",
+         "props": {
+          "label": "Delete \"Buy oat milk\""
+         }
+        }
+       ]
+      },
+      {
+       "id": "12",
+       "role": "group",
+       "name": "",
+       "text": "Water the ferns Water the ferns Delete \"Water the ferns\"",
+       "value": "",
+       "state": {
+        "disabled": "false",
+        "selected": "false"
+       },
+       "element": {
+        "tag": "group",
+        "id": "todo.row.seed-2",
+        "attrs": {
+         "identifier": "todo.row.seed-2",
+         "testid": "todo.row.seed-2"
+        }
+       },
+       "bounds": {
+        "x": 16,
+        "y": 240,
+        "width": 370,
+        "height": 28
+       },
+       "isVisible": true,
+       "isInteractive": false,
+       "inViewport": true,
+       "isIgnored": false,
+       "nthChild": 2,
+       "component": "TodoItem",
+       "props": {
+        "completed": "true",
+        "id": "seed-2",
+        "text": "Water the ferns"
+       },
+       "children": [
+        {
+         "id": "13",
+         "role": "switch",
+         "name": "Water the ferns",
+         "text": "Water the ferns",
+         "value": "1",
+         "state": {
+          "checked": "true",
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "switch",
+          "id": "todo.check.seed-2",
+          "attrs": {
+           "identifier": "todo.check.seed-2",
+           "testid": "todo.check.seed-2",
+           "text": "Water the ferns",
+           "value": "1"
+          }
+         },
+         "bounds": {
+          "x": 16,
+          "y": 240,
+          "width": 61,
+          "height": 28
+         },
+         "isVisible": true,
+         "isInteractive": true,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 1,
+         "component": "TodoCheckbox",
+         "props": {
+          "checked": "true"
+         }
+        },
+        {
+         "id": "14",
+         "role": "text",
+         "name": "Water the ferns",
+         "text": "Water the ferns",
+         "value": "",
+         "state": {
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "text",
+          "id": "todo.text.seed-2",
+          "attrs": {
+           "identifier": "todo.text.seed-2",
+           "testid": "todo.text.seed-2",
+           "text": "Water the ferns"
+          }
+         },
+         "bounds": {
+          "x": 89,
+          "y": 244,
+          "width": 117,
+          "height": 20
+         },
+         "isVisible": true,
+         "isInteractive": false,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 2,
+         "component": "TodoText",
+         "props": {
+          "text": "Water the ferns"
+         }
+        },
+        {
+         "id": "15",
+         "role": "button",
+         "name": "Delete \"Water the ferns\"",
+         "text": "Delete \"Water the ferns\"",
+         "value": "",
+         "state": {
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "button",
+          "id": "todo.delete.seed-2",
+          "attrs": {
+           "identifier": "todo.delete.seed-2",
+           "testid": "todo.delete.seed-2",
+           "text": "Delete \"Water the ferns\""
+          }
+         },
+         "bounds": {
+          "x": 373,
+          "y": 241,
+          "width": 13,
+          "height": 26
+         },
+         "isVisible": true,
+         "isInteractive": true,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 3,
+         "component": "TodoDeleteButton",
+         "props": {
+          "label": "Delete \"Water the ferns\""
+         }
+        }
+       ]
+      },
+      {
+       "id": "16",
+       "role": "group",
+       "name": "",
+       "text": "Draft the trip itinerary Draft the trip itinerary Delete \"Draft the trip itinerary\"",
+       "value": "",
+       "state": {
+        "disabled": "false",
+        "selected": "false"
+       },
+       "element": {
+        "tag": "group",
+        "id": "todo.row.seed-3",
+        "attrs": {
+         "identifier": "todo.row.seed-3",
+         "testid": "todo.row.seed-3"
+        }
+       },
+       "bounds": {
+        "x": 16,
+        "y": 284,
+        "width": 370,
+        "height": 28
+       },
+       "isVisible": true,
+       "isInteractive": false,
+       "inViewport": true,
+       "isIgnored": false,
+       "nthChild": 3,
+       "component": "TodoItem",
+       "props": {
+        "completed": "false",
+        "id": "seed-3",
+        "text": "Draft the trip itinerary"
+       },
+       "children": [
+        {
+         "id": "17",
+         "role": "switch",
+         "name": "Draft the trip itinerary",
+         "text": "Draft the trip itinerary",
+         "value": "0",
+         "state": {
+          "checked": "false",
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "switch",
+          "id": "todo.check.seed-3",
+          "attrs": {
+           "identifier": "todo.check.seed-3",
+           "testid": "todo.check.seed-3",
+           "text": "Draft the trip itinerary",
+           "value": "0"
+          }
+         },
+         "bounds": {
+          "x": 16,
+          "y": 284,
+          "width": 61,
+          "height": 28
+         },
+         "isVisible": true,
+         "isInteractive": true,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 1,
+         "component": "TodoCheckbox",
+         "props": {
+          "checked": "false"
+         }
+        },
+        {
+         "id": "18",
+         "role": "text",
+         "name": "Draft the trip itinerary",
+         "text": "Draft the trip itinerary",
+         "value": "",
+         "state": {
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "text",
+          "id": "todo.text.seed-3",
+          "attrs": {
+           "identifier": "todo.text.seed-3",
+           "testid": "todo.text.seed-3",
+           "text": "Draft the trip itinerary"
+          }
+         },
+         "bounds": {
+          "x": 89,
+          "y": 288,
+          "width": 164,
+          "height": 20
+         },
+         "isVisible": true,
+         "isInteractive": false,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 2,
+         "component": "TodoText",
+         "props": {
+          "text": "Draft the trip itinerary"
+         }
+        },
+        {
+         "id": "19",
+         "role": "button",
+         "name": "Delete \"Draft the trip itinerary\"",
+         "text": "Delete \"Draft the trip itinerary\"",
+         "value": "",
+         "state": {
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "button",
+          "id": "todo.delete.seed-3",
+          "attrs": {
+           "identifier": "todo.delete.seed-3",
+           "testid": "todo.delete.seed-3",
+           "text": "Delete \"Draft the trip itinerary\""
+          }
+         },
+         "bounds": {
+          "x": 373,
+          "y": 285,
+          "width": 13,
+          "height": 26
+         },
+         "isVisible": true,
+         "isInteractive": true,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 3,
+         "component": "TodoDeleteButton",
+         "props": {
+          "label": "Delete \"Draft the trip itinerary\""
+         }
+        }
+       ]
+      },
+      {
+       "id": "20",
+       "role": "group",
+       "name": "",
+       "text": "Ship the Potemkin todo app Ship the Potemkin todo app Delete \"Ship the Potemkin todo app\"",
+       "value": "",
+       "state": {
+        "disabled": "false",
+        "selected": "false"
+       },
+       "element": {
+        "tag": "group",
+        "id": "todo.row.seed-4",
+        "attrs": {
+         "identifier": "todo.row.seed-4",
+         "testid": "todo.row.seed-4"
+        }
+       },
+       "bounds": {
+        "x": 16,
+        "y": 328,
+        "width": 370,
+        "height": 28
+       },
+       "isVisible": true,
+       "isInteractive": false,
+       "inViewport": true,
+       "isIgnored": false,
+       "nthChild": 4,
+       "component": "TodoItem",
+       "props": {
+        "completed": "false",
+        "id": "seed-4",
+        "text": "Ship the Potemkin todo app"
+       },
+       "children": [
+        {
+         "id": "21",
+         "role": "switch",
+         "name": "Ship the Potemkin todo app",
+         "text": "Ship the Potemkin todo app",
+         "value": "0",
+         "state": {
+          "checked": "false",
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "switch",
+          "id": "todo.check.seed-4",
+          "attrs": {
+           "identifier": "todo.check.seed-4",
+           "testid": "todo.check.seed-4",
+           "text": "Ship the Potemkin todo app",
+           "value": "0"
+          }
+         },
+         "bounds": {
+          "x": 16,
+          "y": 328,
+          "width": 61,
+          "height": 28
+         },
+         "isVisible": true,
+         "isInteractive": true,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 1,
+         "component": "TodoCheckbox",
+         "props": {
+          "checked": "false"
+         }
+        },
+        {
+         "id": "22",
+         "role": "text",
+         "name": "Ship the Potemkin todo app",
+         "text": "Ship the Potemkin todo app",
+         "value": "",
+         "state": {
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "text",
+          "id": "todo.text.seed-4",
+          "attrs": {
+           "identifier": "todo.text.seed-4",
+           "testid": "todo.text.seed-4",
+           "text": "Ship the Potemkin todo app"
+          }
+         },
+         "bounds": {
+          "x": 89,
+          "y": 332,
+          "width": 211,
+          "height": 20
+         },
+         "isVisible": true,
+         "isInteractive": false,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 2,
+         "component": "TodoText",
+         "props": {
+          "text": "Ship the Potemkin todo app"
+         }
+        },
+        {
+         "id": "23",
+         "role": "button",
+         "name": "Delete \"Ship the Potemkin todo app\"",
+         "text": "Delete \"Ship the Potemkin todo app\"",
+         "value": "",
+         "state": {
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "button",
+          "id": "todo.delete.seed-4",
+          "attrs": {
+           "identifier": "todo.delete.seed-4",
+           "testid": "todo.delete.seed-4",
+           "text": "Delete \"Ship the Potemkin todo app\""
+          }
+         },
+         "bounds": {
+          "x": 373,
+          "y": 329,
+          "width": 13,
+          "height": 26
+         },
+         "isVisible": true,
+         "isInteractive": true,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 3,
+         "component": "TodoDeleteButton",
+         "props": {
+          "label": "Delete \"Ship the Potemkin todo app\""
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "24",
+     "role": "group",
+     "name": "",
+     "text": "3 items left All Active Completed Clear completed",
+     "value": "",
+     "state": {
+      "disabled": "false",
+      "selected": "false"
+     },
+     "element": {
+      "tag": "group",
+      "id": "todo.footer",
+      "attrs": {
+       "identifier": "todo.footer",
+       "testid": "todo.footer"
+      }
+     },
+     "bounds": {
+      "x": 82,
+      "y": 742,
+      "width": 238,
+      "height": 86
+     },
+     "isVisible": true,
+     "isInteractive": false,
+     "inViewport": true,
+     "isIgnored": false,
+     "nthChild": 4,
+     "component": "FilterBar",
+     "children": [
+      {
+       "id": "25",
+       "role": "text",
+       "name": "3 items left",
+       "text": "3 items left",
+       "value": "",
+       "state": {
+        "disabled": "false",
+        "selected": "false"
+       },
+       "element": {
+        "tag": "text",
+        "id": "todo.count",
+        "attrs": {
+         "identifier": "todo.count",
+         "testid": "todo.count",
+         "text": "3 items left"
+        }
+       },
+       "bounds": {
+        "x": 167,
+        "y": 742,
+        "width": 68,
+        "height": 16
+       },
+       "isVisible": true,
+       "isInteractive": false,
+       "inViewport": true,
+       "isIgnored": false,
+       "nthChild": 1,
+       "component": "ItemCount",
+       "props": {
+        "count": "3",
+        "text": "3 items left"
+       }
+      },
+      {
+       "id": "26",
+       "role": "group",
+       "name": "",
+       "text": "All Active Completed",
+       "value": "",
+       "state": {
+        "disabled": "false",
+        "selected": "false"
+       },
+       "element": {
+        "tag": "group"
+       },
+       "bounds": {
+        "x": 82,
+        "y": 768,
+        "width": 238,
+        "height": 34
+       },
+       "isVisible": true,
+       "isInteractive": false,
+       "inViewport": true,
+       "isIgnored": false,
+       "nthChild": 2,
+       "children": [
+        {
+         "id": "27",
+         "role": "button",
+         "name": "All",
+         "text": "All",
+         "value": "",
+         "state": {
+          "disabled": "false",
+          "selected": "true"
+         },
+         "element": {
+          "tag": "button",
+          "id": "todo.filter.all",
+          "attrs": {
+           "identifier": "todo.filter.all",
+           "testid": "todo.filter.all",
+           "text": "All"
+          }
+         },
+         "bounds": {
+          "x": 82,
+          "y": 768,
+          "width": 43,
+          "height": 34
+         },
+         "isVisible": true,
+         "isInteractive": true,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 1,
+         "component": "FilterButton",
+         "props": {
+          "filter": "all",
+          "label": "All",
+          "pressed": "true"
+         }
+        },
+        {
+         "id": "28",
+         "role": "button",
+         "name": "Active",
+         "text": "Active",
+         "value": "",
+         "state": {
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "button",
+          "id": "todo.filter.active",
+          "attrs": {
+           "identifier": "todo.filter.active",
+           "testid": "todo.filter.active",
+           "text": "Active"
+          }
+         },
+         "bounds": {
+          "x": 133,
+          "y": 768,
+          "width": 71,
+          "height": 34
+         },
+         "isVisible": true,
+         "isInteractive": true,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 2,
+         "component": "FilterButton",
+         "props": {
+          "filter": "active",
+          "label": "Active",
+          "pressed": "false"
+         }
+        },
+        {
+         "id": "29",
+         "role": "button",
+         "name": "Completed",
+         "text": "Completed",
+         "value": "",
+         "state": {
+          "disabled": "false",
+          "selected": "false"
+         },
+         "element": {
+          "tag": "button",
+          "id": "todo.filter.completed",
+          "attrs": {
+           "identifier": "todo.filter.completed",
+           "testid": "todo.filter.completed",
+           "text": "Completed"
+          }
+         },
+         "bounds": {
+          "x": 212,
+          "y": 768,
+          "width": 108,
+          "height": 34
+         },
+         "isVisible": true,
+         "isInteractive": true,
+         "inViewport": true,
+         "isIgnored": false,
+         "nthChild": 3,
+         "component": "FilterButton",
+         "props": {
+          "filter": "completed",
+          "label": "Completed",
+          "pressed": "false"
+         }
+        }
+       ]
+      },
+      {
+       "id": "30",
+       "role": "button",
+       "name": "Clear completed",
+       "text": "Clear completed",
+       "value": "",
+       "state": {
+        "disabled": "false",
+        "selected": "false"
+       },
+       "element": {
+        "tag": "button",
+        "id": "todo.clear",
+        "attrs": {
+         "identifier": "todo.clear",
+         "testid": "todo.clear",
+         "text": "Clear completed"
+        }
+       },
+       "bounds": {
+        "x": 151,
+        "y": 812,
+        "width": 100,
+        "height": 16
+       },
+       "isVisible": true,
+       "isInteractive": true,
+       "inViewport": true,
+       "isIgnored": false,
+       "nthChild": 3,
+       "component": "ClearCompletedButton",
+       "props": {
+        "label": "Clear completed"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  "screen": {
+   "w": 402,
+   "h": 874
+  }
+ }
+}

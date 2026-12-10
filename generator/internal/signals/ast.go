@@ -296,6 +296,12 @@ type Scenario struct {
 	Effects []*Node
 }
 
+// Platforms an environment can drive (SEP-0014's `platform`, the values sightkick can run).
+const (
+	PlatformWeb = "web"
+	PlatformIOS = "ios"
+)
+
 // Environment says what can be caused and observed, and which scenarios can be armed.
 type Environment struct {
 	Pos       Pos
@@ -305,6 +311,9 @@ type Environment struct {
 	Scenarios []string
 	// Viewport names the size (style.yaml's `viewports:`) the environment runs at.
 	Viewport string
+	// Platform is what the environment drives: "" or "web" is `sightmap browser`, "ios" is
+	// `sightmap device` in the iOS Simulator (device.go).
+	Platform string
 }
 
 // Check is drive plus judge.

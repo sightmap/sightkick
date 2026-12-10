@@ -74,6 +74,14 @@ func (r *Runner) resetCursors() error {
 // log a line and waits for it to show up in the console log. Without this, a
 // daemon that stopped recording looks like an app that sent no request.
 func (r *Runner) logsLive() error {
+	// A backend that can say whether its logs are live without asking the app to write to them
+	// (a device session: an app can't be asked to log a line) does.
+	if lc, ok := r.B.(LiveChecker); ok {
+		if err := lc.Live(); err != nil {
+			return failf("%v", err)
+		}
+		return nil
+	}
 	if _, err := r.B.Network(); err != nil {
 		return err
 	}
