@@ -1,7 +1,7 @@
 ---
 id: sightkick-084c
 title: Device backend for signals run and check (iOS first)
-status: shaving
+status: shorn
 type: task
 priority: 3
 created: '2026-12-08T22:34:12Z'
@@ -21,3 +21,9 @@ moved: hairy -> shaving
 *signals-design*
 
 Device backend pushed (2e15ced, origin and local): DeviceBackend over sightmap device, platform: ios environments, signals check --on, StatusSkip from the environment lint. 16/16 behaviour checks pass on iOS (potemkin-1dfe). Design in dok section 17.
+
+#### 2026-12-10T00:44:14Z
+
+*signals-design · kind: move · from: shaving · to: shorn · thread: ksQQANpW1ROXRWmVe1i-j6eRDJLOAKywcJIBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: shaving -> shorn
