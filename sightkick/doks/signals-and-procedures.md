@@ -1144,10 +1144,11 @@ that a run acts on.
   record at level `exception`, so `UncaughtError` (the corpus's name for it) is a real defect signal
   there; the planted crash is caught by it.
 
-**What the runs showed.** 16 of 16 behaviour checks pass; each of ~9 s on iOS (a relaunch is ~2.5 s,
-a click ~0.6 s) against ~1 s on web. Two real bugs were found by the first runs, both in the harness
-and not the app: the launch query was percent-encoded twice (`fail=%252Fapi`), so no fault was ever
-injected and all six failure checks failed identically; and a `--probe` snapshot taken as the list
+**What the runs showed.** 16 of 16 behaviour checks pass; a check takes 8.5 s on average on iOS (a
+relaunch is ~2.5 s, a click ~0.6 s) against 3.3 s on web. Two bugs were found by the first runs, one in the app and one in the
+backend: the app percent-encoded the launch query twice (`fail=%252Fapi`), so no fault was ever
+injected and all six failure checks failed identically (the app's `Config.swift` now reads the
+setting as an already-encoded query); and a `--probe` snapshot taken as the list
 rendered took a full second, so a `within: 1s` read straddled the change. The backend now re-reads once
 when a read began inside the budget and ended after it.
 
