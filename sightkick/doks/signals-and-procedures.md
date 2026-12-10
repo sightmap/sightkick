@@ -7,7 +7,7 @@ description: One notation for recognizing behaviour in event streams, performing
 
 # Signals and procedures
 
-**Status: design in progress. The parser and `sightkick signals lint` exist (sightkick-2538), `sightkick signals run` performs a signal against a live `sightmap browser` session (sightkick-f700, §13), and `sightkick signals check` runs checks, judging `expect:` by recognition over the drive's own trace (sightkick-2793, §14). Recognition over a Fullstory capture is not built; §14's matcher is what it will reuse.** One notation for three jobs: *recognizing*
+**Status: design in progress. The parser and `sightkick signals lint` exist (sightkick-2538), `sightkick signals run` performs a signal against a live `sightmap browser` session (sightkick-f700, §13), and `sightkick signals check` runs checks, judging `expect:` by recognition over the drive's own trace (sightkick-2793, §14). Both also run against a native iOS app through `sightmap device` (sightkick-084c, §17). Recognition over a Fullstory capture is not built; §14's matcher is what it will reuse.** One notation for three jobs: *recognizing*
 behaviour in an event stream (analytics), *performing* it (tools, test drivers), and *judging* it
 (checks). It must not become a general-purpose language. The examples use the Burrito app: the
 corpus in `sightkick-persona-demo/burrito/.sightmap` and potemkin's `village/burrito` service worker,
@@ -1077,3 +1077,82 @@ nothing to read; the manifest lists them for it.
 emulation proper (sightmap-6832); a `unread` finding for a property the style layer reads is not
 distinguished from one a signal reads; and whether a corpus component's `tags:` (the gallery uses
 them) could say which ones the style layer must cover.
+
+## 17. A device backend: the same signals against a native app (sightkick-084c, potemkin-1dfe)
+
+The corpus, the signals and the fixtures that specify todo-next also specify a SwiftUI build of it
+(`native/todo-next-ios`, over the same API). `sightkick signals check village/todo-next --on test-ios`
+runs the 16 behaviour checks through `sightmap device`; all pass, and the planted bugs are caught by the
+checks the web manifest names. The 31 style checks are skipped: a device snapshot has no computed
+style. What this settled:
+
+**A backend is chosen by the environment, not by a flag.** An environment says `platform: ios`
+(SEP-0014's word; default web). `signals run --env E` and `signals check` build a `CLIBackend`
+(`sightmap browser`) or a `DeviceBackend` (`sightmap device`) from that platform; the planner, the
+runner, the checker and the matcher don't know which. `--on E` runs every check in environment E
+instead of its own `env:`: the same checks on another platform. An iOS environment that names a
+`viewport` is a lint error (`resolve.platform-viewport`): a simulator has the size of its device.
+
+**What the device backend does itself, each a filed sightmap gap.** `device` has `click`, `fill`,
+`key`, snapshots carrying the corpus's components and properties, and logs. It has no `expect` or `get`
+(sightmap-dbdb), so the backend polls `snapshot --json` (30 ms) and evaluates a component query and
+`expect`'s conditions over the tree (`device_tree.go`, pure, tested on a real captured snapshot): a
+descendant chain, `#N`, `=`, `^=`, `*=`, `!=`, orderings, absent (`NAME=`), `--gone`, `--for`,
+`--not-before`. It classifies console records against `messages:` itself (sightmap-a32d) and turns
+os_log levels into the corpus's (`info` is info, the app's own `default` is warn, `error` and `fault`
+are error, stderr is error). It reads network entries with the daemon's `matches` and `props`, which are
+the same as the browser's, only with the `get-task-allow` entitlement (HAR): `Live()` says so when the
+source is off, instead of the browser backend's probe line (an app can't be asked to log one).
+
+**A load is a relaunch; the query is the launch configuration.** The environment's scenarios
+(`fail`, `latency`, `unknown-fixture`) and the fixture are armed by a URL's query on the web. On a
+device nothing is a URL, but the query is the whole of what a load carries, so `Load(url)` writes the
+query to one UserDefaults key (`potemkinParams`, the key every app under `native/` already reads) with
+`simctl spawn defaults write`, then `device relaunch` (sightmap-69bb: `device` takes no launch
+arguments). The app applies `fixture=` once, before the first load, with the web's own
+`POST /api/__fixture__`, and sends every other parameter with each API call, as the web's `register.ts`
+hands them to its worker. Every scenario and fixture therefore has one implementation, the web's: the
+native server (`native/todo-next-server`) loads the app's `routes.ts` and `fixtures.yaml` through
+Vite's SSR runner and adds the worker's latency and fault layer.
+
+**One corpus, two views; the binding is a view.** `views/todo-ios.yaml` defines `TodoScreen`, whose
+components have the same names and properties as `TodoList`'s, found by accessibility identifier.
+Signals, fixtures and checks never name a selector, so they are untouched. `environments.yaml`
+(SEP-0014) says which view exists where. Not one view with a selector list: a property's `extract` is a
+single object, and `TodoItem.id` differs (`data-id`; an identifier's tail). Not a separate corpus: it
+would restate every request and message. The cost is a convention (the two views keep the same
+vocabulary) that nothing yet lints (sightmap-51f6). Everything a consumer reads per component, such as
+the gallery check, filters by environment.
+
+**What a device can't do is an environment fact, not a failure.** `test-ios` lists what it can cause
+(no `submit`, no viewport, no hover) and which scenarios it arms. `Checker.On` asks the same lint the
+`check.cannot-run` diagnostic uses (`RunsIn`) before driving, and a check the environment can't
+perform is `skip`: it never fails a run. Every style check is skipped on iOS the same way. The
+lint is what said "hover" is unreachable on mobile before this existed (§16); it now has a verdict
+that a run acts on.
+
+**What a native app has to do to be driven** (each found building it, README of the app):
+
+- `get-task-allow` in the target's entitlements, or the network log has no paths.
+- Identifiers on leaf controls; a container's identifier reaches the tree only through
+  `.accessibilityElement(children: .contain)` and only in `start --probe`'s tree. A descendant query
+  (`TodoItem[id=X] TodoCheckbox`, which the web corpus names) therefore needs the probe (sightmap-64e6).
+- An empty text field must read `value` absent: SwiftUI exposes the placeholder as the value
+  (sightmap-40b3), so the app draws it.
+- Autocapitalisation and autocorrect off, or "hello" is stored as "Hello".
+- An uncaught error is a dead process on a device. The backend reads "the app has exited" as a console
+  record at level `exception`, so `UncaughtError` (the corpus's name for it) is a real defect signal
+  there; the planted crash is caught by it.
+
+**What the runs showed.** 16 of 16 behaviour checks pass; each of ~9 s on iOS (a relaunch is ~2.5 s,
+a click ~0.6 s) against ~1 s on web. Two real bugs were found by the first runs, both in the harness
+and not the app: the launch query was percent-encoded twice (`fail=%252Fapi`), so no fault was ever
+injected and all six failure checks failed identically; and a `--probe` snapshot taken as the list
+rendered took a full second, so a `within: 1s` read straddled the change. The backend now re-reads once
+when a read began inside the budget and ended after it.
+
+**Open.** A style layer on iOS needs resolved style in a snapshot (sightmap-d7fb). `appear:` and
+`vanish:` are levels here as on the browser. `reload` is a relaunch with the same query, and a state
+that outlives a relaunch (the app's own storage) isn't reset: todo-next keeps its data on the server, so
+it doesn't bite (sightmap-69bb has the wanted `--fresh`). Running two sessions at once (web and iOS)
+shares the one server's store: the checks run one platform at a time.
