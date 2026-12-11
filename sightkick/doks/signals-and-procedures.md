@@ -1157,3 +1157,50 @@ when a read began inside the budget and ended after it.
 that outlives a relaunch (the app's own storage) isn't reset: todo-next keeps its data on the server, so
 it doesn't bite (sightmap-69bb has the wanted `--fresh`). Running two sessions at once (web and iOS)
 shares the one server's store: the checks run one platform at a time.
+
+## 18. One server, an instance per client: arming is a session (potemkin-5904)
+
+todo-next's backend was the web app's Service Worker, and the iOS app borrowed it through a Node copy
+that loaded the same `routes.ts`. Both now talk to one module, `village/todo-next/server/`, and that
+changes how a load arms a fixture and a fault (§15's "reads at the next page load, `?fixture=NAME`",
+§5.7's `?name=value`, §17's "the query rides on every API call"). The rule, one for both backends:
+
+**A load starts a session, and the session carries the query.** A page load (web) or a relaunch (iOS)
+makes one call, `POST /api/__session__?fixture=NAME&latency=N&fail=SUBSTR&failStatus=CODE&scenario=ID`,
+with the load's query. The server answers with an **instance**: a store loaded from the fixture, and the
+faults, latency and scenario, owned by one client. Its key comes back in the body and as a cookie; a
+browser's `fetch` carries the cookie unchanged, a native app sends `X-Potemkin-Instance`. Every other
+`/api` call needs the key (no key is 401: there is no shared store to fall back to). So what §17
+called a per-call query (`fail` on every request) is now per instance, set once; what §15 called
+`__fixture__` (reset the one store) is a call on the instance, and `__session__` with a key re-arms it
+(its faults and latency are replaced; its rows change only when a fixture is named).
+
+**What the checker and the device backend do.** Nothing changed in their contract: `Load(url)` still
+puts the query where the app reads it (a URL on the web; `potemkinParams` on a device), and the app
+turns it into the session call. The device backend's comments say so; the app, not the backend, makes
+the call, which keeps one rule for both. A check's scenario arming (`?fail=...`) is therefore still
+"the load's query", and a relaunch is a new instance, so state does not leak between checks on iOS
+(§17's "state that outlives a relaunch" is now only the app's own storage, which todo-next has none of).
+
+**Isolation is the point.** The Service Worker gave every browser profile a world of its own for
+free; a server does not, so the instance does it. An instance is a `Map` and a config: measured about
+9 KiB of heap with the `seed` fixture and a row added, 500 live at once. They expire when idle
+(30 minutes) and are capped (1000, refused with 503 rather than evicting a live one). Two check sessions
+against one server at the same time (two browsers, 47 checks each) run clean and the server peaks at
+96 live instances: §17's "the checks run one platform at a time" is no longer needed, web and iOS
+can share a server.
+
+**Planted bugs move with the module.** A plant in `server/routes.ts` is the same bug for every client:
+the web checks and the iOS checks catch it by the same names (`checks/planted/server/`). The two
+behaviour plants that used to patch the web's `routes.ts` (the `completed` filter, clear completed) are
+server plants now.
+
+**Where the design lives.** `village/todo-next` keeps `design/sightmap`, `design/sightkick` and
+`design/look`, and a `sightkick.yaml` at the app root (`sightkick: design/sightkick`, `sightmap:
+design/sightmap`, relative to the file) tells `sightkick` where to look. Without the file the old
+`.sightkick/` and `.sightmap/` beside the app are still the default; a layer's own `corpus:` key still
+wins. `sightmap browser|device` take the corpus directly (`--sightmap-dir`), as before: sightkick
+passes the resolved directory.
+
+**Open.** Instances are not persisted (a restart drops them and a client's next call is a 401). The
+session key is 48 random bits in a cookie: it keeps clients apart, it is not authentication.
