@@ -68,10 +68,11 @@ func runCall(args []string) error {
 		return err
 	}
 
-	skDir, err := gen.ResolveSightkickDir(target)
+	app, err := gen.ResolveApp(target)
 	if err != nil {
 		return err
 	}
+	skDir := app.SkDir
 	manifest, diags, err := gen.LoadManifest(skDir)
 	if err != nil {
 		return fmt.Errorf("load manifest: %w", err)
@@ -89,11 +90,8 @@ func runCall(args []string) error {
 	// .sightkick dir), so the corpus path has to be absolute — a relative one
 	// would resolve against appDir a second time and point somewhere that
 	// doesn't exist.
-	appDir := filepath.Dir(skDir)
-	corpusDir := manifest.Corpus
-	if !filepath.IsAbs(corpusDir) {
-		corpusDir = filepath.Join(skDir, corpusDir)
-	}
+	appDir := app.Dir
+	corpusDir := app.CorpusDir(manifest)
 	if corpusDir, err = filepath.Abs(corpusDir); err != nil {
 		return fmt.Errorf("resolve corpus dir: %w", err)
 	}

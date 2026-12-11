@@ -12,6 +12,7 @@ import (
 // Loaded is a .sightkick/ directory read, resolved against its corpus and
 // analysed: what lint reports on and what the interpreter runs.
 type Loaded struct {
+	AppDir    string // the app directory (its name is the report's App)
 	SkDir     string
 	CorpusDir string
 	Doc       *Doc
@@ -33,10 +34,11 @@ func (l *Loaded) Diagnostics() []Diagnostic {
 // every capture. A non-nil error is only for I/O failures that prevent any
 // result; problems in the signals are diagnostics.
 func Load(target string) (*Loaded, error) {
-	skDir, err := gen.ResolveSightkickDir(target)
+	app, err := gen.ResolveApp(target)
 	if err != nil {
 		return nil, err
 	}
+	skDir := app.SkDir
 	files, err := gen.ManifestFiles(skDir)
 	if err != nil {
 		return nil, err
@@ -82,11 +84,14 @@ func Load(target string) (*Loaded, error) {
 
 	// The corpus.
 	corpus := d.Corpus
-	if corpus == "" {
-		corpus = gen.DefaultCorpus
+	corpusDir := app.Corpus // the pointer's `sightmap:`, unless the layer names its own `corpus:`
+	if corpus != "" || corpusDir == "" {
+		if corpus == "" {
+			corpus = gen.DefaultCorpus
+		}
+		corpusDir = gen.CorpusDirFor(skDir, corpus)
 	}
-	corpusDir := gen.CorpusDirFor(skDir, corpus)
-	l := &Loaded{SkDir: skDir, CorpusDir: corpusDir, Doc: d, r: r, sink: s}
+	l := &Loaded{AppDir: app.Dir, SkDir: skDir, CorpusDir: corpusDir, Doc: d, r: r, sink: s}
 	if _, serr := os.Stat(corpusDir); serr != nil {
 		s.errorf(Pos{File: filepath.Base(skDir)}, "corpus.missing", "corpus directory not found: %s", corpusDir)
 	} else if c, lerr := sm.Load(corpusDir); lerr != nil {

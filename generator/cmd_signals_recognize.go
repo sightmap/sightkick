@@ -159,9 +159,9 @@ func readRecord(data []byte) (*signals.Record, error) {
 // appName is the app directory's name, however the directory was given
 // (`.` included).
 func appName(l *signals.Loaded) string {
-	sk, err := filepath.Abs(l.SkDir)
+	app, err := filepath.Abs(l.AppDir)
 	if err != nil {
-		sk = l.SkDir
+		app = l.AppDir
 	}
-	return filepath.Base(filepath.Dir(sk))
+	return filepath.Base(app)
 }

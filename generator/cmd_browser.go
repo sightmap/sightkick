@@ -89,11 +89,11 @@ func runBrowser(args []string) error {
 	// .sightkick tool layer) so its .sightmap/.session lands next to the corpus —
 	// the session is then discoverable by any `sightmap browser` command run from
 	// that dir, and start won't go sessionless for lack of a .sightmap/.
-	skDir, err := gen.ResolveSightkickDir(target)
+	app, err := gen.ResolveApp(target)
 	if err != nil {
 		return err
 	}
-	appDir := filepath.Dir(skDir)
+	appDir := app.Dir
 
 	// 1) Compile the corpus + manifest to IR.
 	ir, diags, err := gen.Build(target)

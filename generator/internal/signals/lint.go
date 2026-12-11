@@ -90,7 +90,7 @@ func LintWith(target string, coverage bool) (*Report, error) {
 	}
 	d, r, s := l.Doc, l.r, l.sink
 
-	rep := &Report{App: appName(l.SkDir), Counts: map[string]int{}}
+	rep := &Report{App: appName(l.AppDir), Counts: map[string]int{}}
 	for _, e := range d.Environments {
 		rep.Environments = append(rep.Environments, e.Name)
 	}
@@ -179,11 +179,11 @@ func LintWith(target string, coverage bool) (*Report, error) {
 	return rep, nil
 }
 
-func appName(skDir string) string {
-	if abs, err := filepath.Abs(skDir); err == nil {
-		return filepath.Base(filepath.Dir(abs))
+func appName(appDir string) string {
+	if abs, err := filepath.Abs(appDir); err == nil {
+		return filepath.Base(abs)
 	}
-	return skDir
+	return appDir
 }
 
 // describeDrive renders the signals a drive or expect names, for the report.

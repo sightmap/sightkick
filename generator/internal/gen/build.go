@@ -1,7 +1,6 @@
 package gen
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 
@@ -9,24 +8,14 @@ import (
 )
 
 // ResolveSightkickDir accepts an app directory (containing a .sightkick/ tool
-// layer) or a .sightkick directory directly, and returns the .sightkick
-// directory path that build/compile consume.
+// layer, or a sightkick.yaml pointer to one: see ResolveApp) or a .sightkick
+// directory directly, and returns the tool layer's path that build/compile consume.
 func ResolveSightkickDir(target string) (string, error) {
-	info, err := os.Stat(target)
+	app, err := ResolveApp(target)
 	if err != nil {
 		return "", err
 	}
-	if !info.IsDir() {
-		return "", fmt.Errorf("expected an app dir or a .sightkick dir, got a file: %s", target)
-	}
-	if filepath.Base(target) == ".sightkick" {
-		return target, nil
-	}
-	sk := filepath.Join(target, ".sightkick")
-	if fi, serr := os.Stat(sk); serr == nil && fi.IsDir() {
-		return sk, nil
-	}
-	return "", fmt.Errorf("no .sightkick/ tool layer found in %s", target)
+	return app.SkDir, nil
 }
 
 // CorpusDirFor resolves a manifest's corpus path (relative to the .sightkick
@@ -50,15 +39,15 @@ func Build(target string) (IR, []Diagnostic, error) {
 // view that declares a URL. Empty string if the corpus declares no view URL.
 // Used by `sightkick browser` to auto-derive where to point the session.
 func StartURL(target string) (string, error) {
-	skDir, err := ResolveSightkickDir(target)
+	app, err := ResolveApp(target)
 	if err != nil {
 		return "", err
 	}
-	m, _, err := LoadManifest(skDir)
+	m, _, err := LoadManifest(app.SkDir)
 	if err != nil {
 		return "", err
 	}
-	corpus, err := sm.Load(CorpusDirFor(skDir, m.Corpus))
+	corpus, err := sm.Load(app.CorpusDir(m))
 	if err != nil {
 		return "", err
 	}
@@ -104,17 +93,18 @@ type loaded struct {
 // Build and BuildOutline can share a single parse/compile pass instead of
 // each reading the manifest and corpus on their own.
 func load(target string) (*loaded, []Diagnostic, error) {
-	skDir, err := ResolveSightkickDir(target)
+	app, err := ResolveApp(target)
 	if err != nil {
 		return nil, nil, err
 	}
+	skDir := app.SkDir
 
 	m, diags, err := LoadManifest(skDir)
 	if err != nil {
 		return nil, diags, err
 	}
 
-	corpusDir := CorpusDirFor(skDir, m.Corpus)
+	corpusDir := app.CorpusDir(m)
 	if _, err := os.Stat(corpusDir); err != nil {
 		diags = append(diags, errf("build.corpus-missing", skDir, "corpus directory not found: %s", corpusDir))
 		emptyIR := IR{Version: 1, Name: m.Name, Views: []ViewRef{}, Tools: []Tool{}}

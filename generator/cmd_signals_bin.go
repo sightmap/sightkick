@@ -36,7 +36,7 @@ func sightmapBin(flagValue string) (string, error) {
 // runs). It returns a factory, because a check's sampler reads on a connection of its own, and the
 // base URL the runner reports.
 func sessionFor(l *signals.Loaded, platform, sm, corpus, base string) (func() signals.Backend, string, error) {
-	dir := filepath.Dir(l.SkDir)
+	dir := l.AppDir
 	if platform == signals.PlatformIOS {
 		if base != "" {
 			return nil, "", errors.New("--url names a web origin: an iOS run drives the app the device session started, and its server is the app's own launch configuration")
