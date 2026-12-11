@@ -1,5 +1,176 @@
 # @sightmap/sightkick
 
+## 0.10.0
+
+### Minor Changes
+
+- 153a674: An app can keep its design anywhere. A `sightkick.yaml` at the app directory names the tool layer
+  and, optionally, the corpus (`sightkick: design/sightkick`, `sightmap: design/sightmap`, paths relative
+  to the file), and every command that takes an app directory (`signals lint|run|check|recognize`,
+  `build`, `call`, `browser`) reads it. Without the file nothing changes: the `.sightkick/` beside the
+  app and the `.sightmap/` beside it are still the default, and a layer's own `corpus:` key still wins.
+  The tools that take a corpus directly (`sightmap browser|device`) are handed the resolved directory.
+- e2e2464: Read corpora written for sightmap v0.40: the generator now depends on `github.com/sightmap/sightmap/go` v0.40.0 (was v0.32.0).
+
+  Component properties may use the SEP-0017 object form — `extract: { from: dom.text }`, `{ from: dom.attr, path: NAME }`, `{ from: dom.raw_text }`, `{ from: component, path: Child.prop }`, `{ from: component.exists, path: Child }` — as well as the deprecated string forms (`text`, `attr=NAME`, `exists:PATH`, `PATH.prop`, raw CSS descendant selectors), which still compile exactly as before. Both are read through the sightmap library; the IR is unchanged. A directive the IR cannot express yet (`pattern`, `join`, `Name[]` paths, `from: dom.state`) is now a compile error instead of being silently ignored.
+
+- 0df9bf9: Add `sightkick signals check <app-dir> [names...] [--url BASE] [--sightmap BIN] [--json] [--keep-going]`. It runs the checks declared in `.sightkick/*.yaml`: each one clears storage and reloads the app, drives its `drive:` (a signal or a `seq:` of signals, with the check's `with:` and `scenario:`) exactly as `signals run` does, and judges the trace. The driven signals' own expectations are judged by the driver; `expect:` is **recognized** in what the drive did and showed (the actions taken, the network and console logs, and samples of the page), not driven again; and no `without:` signal may match anywhere in the drive. It prints one line per check (`pass`, `fail`, `error`, `xfail`, `xpass`) with the failing element and what was seen, and exits non-zero on a failure or a check it can't judge.
+
+  The matcher is separate from the drive: `Judge` and `Recognize` take a `Record` (events plus samples of the page) and know nothing of where it came from, so a recognizer over a Fullstory capture can build its own record and reuse them. A state is judged only on samples; a state the trace never observed makes the check report `error: can't judge`, never `pass`, and so does anything the matcher doesn't cover yet (`rep:`, `appear:`/`vanish:`, `hold:`, `storage`/`history` states). A check may carry `xfail: WHY` for a known app bug: it reports `xfail` when it fails and `xpass`, which fails the run, when it passes. The rules are in the signals dok (§14).
+
+- cd46cbf: Add `sightkick signals lint <app-dir> --coverage`: a report of what the design leaves unsaid, over the corpus, the signals and the checks. The spec is open-world, so where it is silent a builder invents; each finding names a silence. Findings are warnings (exit zero); `--strict` implies `--coverage` and exits non-zero while any is open. Plain `lint` is unchanged.
+
+  - `unchecked`: a signal no check drives, judges, or reaches through a signal one does.
+  - `unpinned`: an `any:` branch the policy never takes and no check performs with an observable effect after it (a planted "Enter doesn't submit" bug passes while the policy clicks), or a `one:` arm no check names through the signal's `branch` yield.
+  - `no-failure`: a corpus request no signal observes with a failing status (`response: R[status=500]`, `>=400`, `^=5`, `!=200`).
+  - `unordered`: a component read as a list by a checked signal where no checked signal reads its order (`seq`, `before`, `sorted_by`, `same_relative_order`).
+  - `unread`: a corpus component, request, view or message, or a property of one, that no signal or check reads. A property read through another's (`TodoItem.text` is `TodoText.text`) counts.
+
+  A finding is excused in the signals file with one top-level list, `out-of-scope:`. An entry names the kind it excuses, one subject or a list, and a required `why:`:
+
+  ```yaml
+  out-of-scope:
+    - no-failure: [UpdateTodo, DeleteTodo]
+      why: a failed toggle or delete is not specified
+    - unread: [AddButton.label, TodoListBody]
+      why: static copy and a wrapper
+  ```
+
+  Entries are resolved like any name (unknown subjects get "did you mean"), and an entry that excuses nothing is itself reported (`stale-scope`). `--json` carries `coverage.findings` and `coverage.outOfScope`. Declared value sets (sightmap-2ff2) have a marked seam in `internal/signals/coverage.go`.
+
+- 2e15ced: Run signals and checks against a native iOS app through `sightmap device`. An environment says
+  `platform: ios`; `sightkick signals run --env test-ios` performs a signal in it, and `sightkick signals
+check --on test-ios` runs the checks of any environment there, with the same corpus names and the same
+  signals. The backend drives with `click`/`fill`/`key`, reads the screen from `snapshot --json` (waiting
+  for a state and reading properties are done over the tree, as `device` has no `expect` or `get`), reads
+  the app's requests and console from `network list` and `console list` (classifying log lines against the
+  corpus's `messages:`), and loads by relaunching the app with its launch query (`fixture`, `fail`,
+  `latency`, `scenario`) written to the app's `potemkinParams` default. A check the iOS environment can't
+  perform (it names an event the environment doesn't `causes:`, or a scenario it doesn't arm) is reported
+  `skip` and never fails the run; so is every style check. An iOS environment that names a viewport is a
+  lint error. `device` needs a session started with `sightmap device start --app X.app --probe --detach
+--sightmap-dir <corpus>` and an app built with the `get-task-allow` entitlement.
+- f8e7c6d: Signals gain **fixtures**: named datasets a check assumes, so seed text and ids stop being
+  literals that only a README states.
+
+  `.sightkick/fixtures.yaml` (any `.sightkick/*.yaml` works) declares `fixtures: NAME: ENTITY: [rows]`.
+  An entity is a corpus component or request and a row's fields are its properties, so the
+  vocabulary stays the corpus's (an unknown entity or field gets a did-you-mean). The app implements
+  `/?fixture=NAME`, which resets its data before the first render.
+
+  ```yaml
+  fixtures:
+    seed:
+      TodoItem:
+        - { id: seed-1, text: Buy oat milk, completed: false }
+        - { id: seed-2, text: Water the ferns, completed: true }
+    empty:
+      TodoItem: []
+
+  checks:
+    - name: empty-list-says-so
+      fixture: empty # default: seed
+      drive: { signal: ChooseFilter, with: { filter: active } }
+      expect: { signal: EmptyFilter }
+    - name: toggle-twice
+      drive: { signal: ToggleTodo, with: { text: $fixture.seed.0.text } }
+  ```
+
+  - A fixture is a sibling of a scenario, not one: it is the data a run starts from, armed once per
+    check, where a scenario is a condition laid over a run. They are armed the same way, by a query
+    parameter read at load. `signals check` loads `/?fixture=NAME` in each check's setup;
+    `signals run --reset [--fixture NAME]` does the same.
+  - `$fixture.NAME.N.FIELD` (0-based row; `$fixture.NAME.ENTITY.N.FIELD` when a fixture holds more than
+    one entity) reads a value in a `with:`, a query predicate, `value:` or a `where:`. Lint resolves
+    it at load, so everything downstream sees the literal. Bad references are errors with hints:
+    `fixture.unknown`, `fixture.entity`, `fixture.field`, `fixture.index`, `fixture.ref`, and
+    `fixture.mismatch` for a check that reads another fixture than the one it is armed with.
+  - Coverage: a fixture no check is armed with is `unused` (excused with `out-of-scope: {unused: NAME}`).
+  - Lint's check table gains `fixture` and `depends on it` columns (`--json`: `fixture`, `depends`,
+    `reads`): `values` when what the check judges reads a fixture value (not judgeable on a real
+    session), `setup` when only the drive uses one or the fixture isn't the default, `relational`
+    when it reads none. This is the input for judging checks over captured sessions.
+  - A design with no `fixtures:` behaves as before.
+
+- 35ba0d5: Add `sightkick signals lint <app-dir> [--json]`, which reads the signal notation: the `signals:`, `scenarios:`, `environments:` and `checks:` in every `.sightkick/*.yaml`. Nothing runs signals yet; lint parses them into a typed AST, resolves every name (components, properties, views, requests, request properties, signals, scenarios, environments) against the sightmap corpus with "did you mean" hints, and reports reference cycles, unknown keys and malformed shapes with file, line and path. For each signal it lists the captures (parameter, result, read or list) and its yields, and for each environment whether the signal can be recognized and inverted, and why not. It also checks that each check's `drive:` binds only parameters and that its signals, environment and scenarios are declared. It needs no `tools:`, and `build` is unchanged; the tool manifest and the signals can share a `.sightkick/` directory.
+
+  `where:` has a fixed, total set of built-ins: `trim`, `lower`, `len`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `and`, `or`, `not`, and the list predicates `seq`, `set`, `count`, `sorted_by`, `before`, `same_relative_order`. A negated state is `state: QUERY` with `negate: true`.
+
+- 8a72b49: Add `sightkick signals recognize <app-dir> (--record FILE | --capture FILE) [signals...] [--json]`: find the app's signals in a recorded session, with no browser and no driving. It reports each signal's matches (the events each spans, its time span, what it yielded) or, for a signal the matcher doesn't cover (`rep:`, `appear:`/`vanish:`, `hold:`, ...), that it is not recognizable and why, never a loose match; a signal whose states the record never sampled is reported as unobserved.
+
+  The input is either a `Record` (the matcher's own input) or a capture: the actions a person took, the session daemon's network and console logs as it returned them, and samples of the page. `signals recognize --watches` prints the reads a recorder must sample. `signals check --json` now includes each check's `record` (drive steps' events, network and console entries, samples, with real timestamps), so a check's run can be recognized again later or replayed.
+
+- 881dbfc: Add `sightkick signals run <app-dir> <signal> [--param k=v ...] [--env test-cli] [--url BASE] [--scenario NAME[:args]] [--sightmap BIN] [--json]`. It derives the procedure that performs a signal (parameters from `--param`, reads pinned the same way, policy `first`) and runs it step by step against a running `sightmap browser` session for the app's corpus, as `sightkick call --via cli` does. Caused events go out as `browser click`, `fill`, `keys` and navigations; states are checked with `browser expect` (`within` → `--timeout-ms`, `hold` → `--for`, `after` → `--not-before`) and read with `browser get`; responses, requests and console messages are read from the session daemon's logs, so a response has to come after the step that should cause it. Captures bind from the page and the network and substitute into later queries; scenarios arm through their `arm:` template. It prints a trace (`--json` for the structured one), exits non-zero on failure, and says which element failed and what the page and the network showed.
+
+  The sightmap binary is `--sightmap BIN`, else `$SIGHTMAP_BIN`, else `sightmap` on PATH; it needs `browser expect --for/--not-before` and `browser get` (current main, not v0.40). `Load` now holds what `Lint` did first, so lint and the interpreter share one path. A `where:` expression evaluator joins the parser.
+
+- 146f70d: Signals gain a **style layer**: the look of an app as data, keyed by corpus component names, and
+  **viewport environments** to judge it at.
+
+  `.sightkick/style.yaml` (any `.sightkick/*.yaml` works) declares tokens once, the viewports the app
+  is judged at, and constraints on components' computed style that refer to the tokens:
+
+  ```yaml
+  tokens:
+    color: { border: "#e2e8f0", primary: "#2563eb" }
+    space: { lg: 24px }
+    radius: { lg: 8px }
+  viewports:
+    desktop:
+      { width: 1280, height: 800, style: { TodoApp: { width: 480..560 } } }
+    mobile:
+      {
+        width: 390,
+        height: 844,
+        style: { TodoApp: { width: "<=$viewport.width" } },
+      }
+  style:
+    TodoApp: { border-radius: $radius.lg, box-shadow: "!=none" }
+    TodoInput: { padding-left: $space.lg }
+    "FilterButton[pressed=true]": { color: $color.primary }
+    ListStatus: { fixture: empty, color: "#94a3b8" } # judged on a named fixture
+  rules:
+    section-hairlines:
+      between: [TodoHeader, TodoInput, TodoListBody, FilterBar]
+      width: 1px
+      color: $color.border
+  ```
+
+  ```yaml
+  environments:
+    test-mobile: { viewport: mobile, causes: [...], observes: [...] }
+  ```
+
+  - A value is compared as the page computes it (colours and lengths by meaning), through
+    `sightmap browser expect --prop style:...`; this needs a sightmap with computed-style reads.
+    Forms: `V`, `!=V`, `>=N`, `<=N`, `>N`, `<N`, `A..B`, `V~T`. A box field (`width`, `right`, ...) is
+    read the same way. `$group.name` is a token, `$viewport.width` / `.height` the viewport's.
+  - Each viewport's constraints compile to checks named `style/QUERY@VIEWPORT` (and
+    `style/RULE@VIEWPORT`), one per component, that `signals check` runs and reports like any check:
+    `--env` selects a viewport's, and a failure says what was wanted and what the page computed. A
+    `rules:` hairline between sections passes with the bottom border of the one above or the top
+    border of the one below.
+  - An environment's `viewport:` is the size `signals check` and `signals run --reset` resize to
+    (`sightmap browser tabs resize`, which persists) before loading the page, for its behaviour
+    checks too.
+  - Lint reads the layer against the corpus (unknown component, token, fixture or viewport, with
+    did-you-mean; a non-number in a bound; a viewport no environment runs) and lists the style checks
+    in its table. A component the layer doesn't mention is not a finding; a component it constrains
+    counts as read for `unread`.
+  - A design with no style layer behaves as before.
+
+### Patch Changes
+
+- c616a82: `sightkick signals run` and `signals check` accept a relative `--sightmap` path (or `$SIGHTMAP_BIN`), such as `.tools/sightmap`. The driver runs the binary from the app's directory, so a relative path used to fail every check with "fork/exec: no such file or directory"; it is now resolved against the directory the command was run from.
+- c52cf33: Pin how a signal says what an uncaught error is. The browser reports an uncaught exception or an
+  unhandled rejection at level `exception` and a `console.error` at level `error`, so a signal that
+  matched `level == error or level == exception` counted a failure the page had caught and logged as
+  a defect. The fix is in the corpus, not the generator: declare the defect once as a `messages:`
+  entry (`name: UncaughtException`, `level: EXCEPTION`) and let the signal say
+  `match: {message: UncaughtException}`. A test now checks that such a signal trips `without:` on an
+  exception and stays quiet over a handled `console.error`. No change to the generator's behaviour.
+- d053c05: Fix `sightkick signals check` (and `signals run`) flaking under load. A state with no `within:` that followed a response, a click or a key was read once, so on a busy machine the read could beat the app's render (the footer still showed the old count). Every state is now waited for, bounded by the driver's default wait (5 s, `--wait-ms`), and passes the moment it holds; an explicit `within:` still bounds it, `after:` and `hold:` keep their meaning, and a negated state waits for the negation. A state that never holds still fails when the bound runs out. The recognizer gives an untimed state the same 5 s window over the samples instead of judging it on the first sample, and a check's record is now sealed only once the app has stopped talking (no unanswered request the corpus names, 250 ms of quiet) as well as stopped changing, so a drive that ends on a response no longer records the page before the reload that follows it. The rule is in the signals dok (§13, §14).
+
 ## 0.9.1
 
 ### Patch Changes
