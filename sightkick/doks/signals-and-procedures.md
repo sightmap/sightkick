@@ -1184,7 +1184,7 @@ the call, which keeps one rule for both. A check's scenario arming (`?fail=...`)
 
 **Isolation is the point.** The Service Worker gave every browser profile a world of its own for
 free; a server does not, so the instance does it. An instance is a `Map` and a config: measured about
-9 KiB of heap with the `seed` fixture and a row added, 500 live at once. They expire when idle
+2 KiB of heap each after a collection (about 38 KiB resident each with the HTTP traffic and allocator slack), 1000 live at once. They expire when idle
 (30 minutes) and are capped (1000, refused with 503 rather than evicting a live one). Two check sessions
 against one server at the same time (two browsers, 47 checks each) run clean and the server peaks at
 96 live instances: §17's "the checks run one platform at a time" is no longer needed, web and iOS
