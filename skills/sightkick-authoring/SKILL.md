@@ -65,6 +65,17 @@ The singular fields (`version`/`name`/`corpus`) are taken from whichever file
 sets them (a conflict warns); `tools` and `journeys` accumulate. Most apps set
 `version`/`name` in the first file and never touch `corpus`.
 
+**Design anywhere: `sightkick.yaml`.** By default an app directory holds `.sightkick/` and `.sightmap/`
+side by side. An app that keeps its design under visible names puts a `sightkick.yaml` at its root
+instead, and every command that takes the app directory reads it:
+
+```yaml
+sightkick: design/sightkick   # the tool layer (and signals, fixtures, style), relative to this file
+sightmap: design/sightmap     # the corpus; optional. A layer's own `corpus:` key still wins.
+```
+
+`sightmap browser|device` take the corpus directly: pass the same directory as `--sightmap-dir`.
+
 ## Tools
 
 ```yaml

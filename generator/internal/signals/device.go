@@ -30,7 +30,9 @@ import (
 //   - launch arguments (sightmap-69bb): a "page load" is a relaunch, and the URL's query (`fixture`,
 //     `fail`, `latency`, `scenario`) is handed to the app as the value of one UserDefaults key, written
 //     with `simctl spawn defaults` before the relaunch. Nothing is a URL on a device; the query is
-//     the whole of what a load carries.
+//     the whole of what a load carries. The app hands that query to its server as a session start
+//     (`POST /api/__session__?<query>`), which is what a web page does with its own URL's query: a
+//     load, on either backend, starts (or re-arms) a session with the load's query.
 //
 // A session is started by the person, as `sightmap browser start` is: `sightmap device start --app
 // X.app --probe --detach --sightmap-dir <corpus>`. `--probe` matters: only its tree nests the app's
@@ -245,7 +247,8 @@ func (b *DeviceBackend) Live() error {
 func (b *DeviceBackend) Probe() error { return nil }
 
 // ClearStorage implements Backend: forget the launch query. An app's data is not cleared (a
-// simulator has no `reset`, sightmap-69bb); the fixture a load names replaces what the server holds.
+// simulator has no `reset`, sightmap-69bb); every launch starts a fresh server instance, so the data
+// of the previous load is not seen again.
 func (b *DeviceBackend) ClearStorage() error {
 	if _, err := b.status(); err != nil {
 		return err
