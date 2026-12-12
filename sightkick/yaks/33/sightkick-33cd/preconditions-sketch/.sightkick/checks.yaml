@@ -1,0 +1,136 @@
+# Checks: a precondition, a drive, and what must hold. The same check runs as a test (given:
+# established, drive caused) or as a natural experiment over captured sessions (given:
+# recognized, drive recognized). Nothing here names a seed value or an app hook.
+#
+#   given:      a precondition (preconditions.yaml); its captures are in scope below. Omitted: none.
+#   condition:  a fault the drive runs under (preconditions.yaml `conditions:`).
+#   drive:      a signal performed (test) or recognized (capture), with its parameters.
+#   expect:     must match in the record; without: must not.
+version: 1
+
+checks:
+  - name: add-shows-the-new-todo
+    given: OnList
+    drive: {signal: AddTodo, with: {text: Call the plumber}}
+    without: [UncaughtError]
+
+  # Was: the seed's four ids in fixture order. Now relational: add two, the older shows first.
+  # Holds on any list, so it also runs over captured sessions.
+  - name: list-is-oldest-first
+    given: OnList
+    drive:
+      seq:
+        - signal: AddTodo
+          with: {text: Call the plumber}
+          yields: {id: $older}                       # NEW: bind a step's yield for later steps
+        - signal: AddTodo
+          with: {text: Book the dentist}
+          yields: {id: $newer}
+    expect: {signal: OldestFirst, with: {first: $older, second: $newer}}
+
+  - name: add-with-enter
+    given: OnList
+    drive: {signal: AddTodoByEnter, with: {text: Book the dentist}}
+    without: [UncaughtError]
+
+  - name: blank-is-ignored
+    given: OnList
+    drive: {signal: BlankIsIgnored, with: {blank: '   '}}
+
+  # Was: `with: {text: $fixture.seed.0.text}`. Now: whatever open row the page shows.
+  - name: toggle-both-ways
+    given: HasOpenTodo
+    drive:
+      seq:
+        - signal: ToggleTodo
+          with: {id: $id}
+        - signal: ToggleTodo
+          with: {id: $id}
+    expect:
+      seq:
+        - signal: CountFollows
+        - signal: CountFollows
+
+  - name: delete-removes-the-row
+    given: HasOpenTodo
+    drive: {signal: DeleteTodo, with: {id: $id}}
+    expect: {signal: CountFollows}
+    without: [UncaughtError]
+
+  - name: filters
+    given: MixedList
+    drive:
+      seq:
+        - signal: ChooseFilter
+          with: {filter: active}
+        - signal: ChooseFilter
+          with: {filter: completed}
+        - signal: ChooseFilter
+          with: {filter: all}
+
+  - name: clear-then-empty
+    given: MixedList
+    drive:
+      seq:
+        - signal: ChooseFilter
+          with: {filter: completed}
+        - signal: ClearCompleted
+    expect: {signal: EmptyFilter}
+
+  # Was: `fixture: empty`. The starting state is the thing under test, so it is the given.
+  - name: empty-list-says-so
+    given: EmptyList
+    drive: {signal: ChooseFilter, with: {filter: active}}
+    expect: {signal: EmptyFilter}
+
+  # No given: the drive starts with its own navigation.
+  - name: loading-shows-status
+    condition: {latency: {request: ListTodos, ms: 2000}}
+    drive: {signal: LoadList}
+
+  # Was: `scenario: {fail: /api/todos}`, a URL fragment. Now a corpus request.
+  - name: add-fails-keeps-the-text
+    given: OnList
+    condition: {fail: {request: AddTodo}}
+    drive: {signal: AddFails, with: {text: Will fail}}
+    without: [UncaughtError]
+
+  - name: load-fails-says-so
+    condition: {fail: {request: ListTodos}}
+    drive: {signal: LoadFails}
+    without: [UncaughtError]
+
+  - name: toggle-fails-shows-the-server
+    given: HasOpenTodo
+    condition: {fail: {request: UpdateTodo}}
+    drive: {signal: ToggleFails, with: {id: $id}}
+    without: [UncaughtError]
+
+  - name: delete-fails-keeps-the-row
+    given: HasOpenTodo
+    condition: {fail: {request: DeleteTodo}}
+    drive: {signal: DeleteFails, with: {id: $id}}
+    without: [UncaughtError]
+
+  - name: clear-fails-keeps-the-completed
+    given: HasCompletedTodo
+    condition: {fail: {request: ClearCompleted}}
+    drive: {signal: ClearFails}
+    without: [UncaughtError]
+
+  # Gone: unknown-fixture-falls-back-to-seed. It tested potemkin's reset hook, not todo, so it
+  # moves to the server's own tests (server/serve.test.ts).
+
+# What `sightkick signals lint` would report (illustrative):
+#
+#   check                           test-cli   test-web-generic   test-ios   analytics
+#   add-shows-the-new-todo          test       test               test       recognize
+#   list-is-oldest-first            test       test               test       recognize
+#   toggle-both-ways                test       test (procedure)   test       recognize
+#   filters                         test       test (procedure)   test       recognize
+#   empty-list-says-so              test       -  (no binding)    test       recognize
+#   loading-shows-status            test       test (driver)      test       recognize (duration)
+#   add-fails-keeps-the-text        test       test (driver)      test       recognize (a real 500)
+#
+# test: given established and verified, drive caused. recognize: found in captured sessions.
+# "-": neither established nor recognizable there, so the check doesn't run in that environment.

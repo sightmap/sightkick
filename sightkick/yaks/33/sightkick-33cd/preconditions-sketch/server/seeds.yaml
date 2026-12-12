@@ -1,0 +1,17 @@
+# potemkin: the app's data. Was .sightkick/fixtures.yaml. The server loads a seed into a
+# session (`POST /api/__session__?fixture=NAME`, or `/?fixture=NAME` on the page). sightkick never
+# reads this file: checks refer to preconditions, which hold on any data that satisfies them.
+# The name `fixture` in the hook's URL can stay; it is the app's vocabulary now.
+version: 1
+
+seeds:
+  seed:
+    description: The usual starting list, as a first-time visitor finds it.
+    todos:
+      - {id: seed-1, text: Buy oat milk, completed: false}
+      - {id: seed-2, text: Water the ferns, completed: true}
+      - {id: seed-3, text: Draft the trip itinerary, completed: false}
+      - {id: seed-4, text: Ship the Potemkin todo app, completed: false}
+  empty:
+    description: A visitor with nothing on the list.
+    todos: []

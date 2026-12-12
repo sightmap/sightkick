@@ -1,0 +1,64 @@
+# Environments: what each one can cause and observe (as today), plus its bindings: how each
+# precondition is established and how each condition is caused there. The precondition and
+# condition names are sightkick's; everything to the right of them is the app's (or a generic
+# driver's). sightkick treats a binding as an opaque step, then verifies the precondition.
+#
+# Binding kinds:
+#   url:        load this URL (the app reads the query)                  app hook
+#   http:       call this endpoint before loading                        app hook
+#   launch:     relaunch with these parameters                           app hook (native)
+#   procedure:  perform a signal through the app's own UI, from another precondition
+#   driver:     the driver does it without the app (request interception) sightmap, generic
+version: 1
+
+environments:
+  # Captured sessions: nothing is caused. Preconditions and conditions are recognized.
+  analytics:
+    causes: []
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+  # A potemkin app in a browser: every precondition and condition has an app hook.
+  test-cli:
+    viewport: desktop
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+    establish:
+      OnList:           {url: '/?fixture=seed'}
+      EmptyList:        {url: '/?fixture=empty'}
+      HasOpenTodo:      {url: '/?fixture=seed'}      # open question 2: one hook, several preconditions
+      HasCompletedTodo: {url: '/?fixture=seed'}
+      MixedList:        {url: '/?fixture=seed'}
+    condition:
+      fail:    {url: '?fail={{path(request)}}'}      # path(): the request's route, from the corpus
+      latency: {url: '?latency={{ms}}'}
+
+  # Any web app with no test hooks at all, to show what sightkick can still do on its own. Faults
+  # come from the driver, states from the UI. EmptyList has no binding: the app's UI can delete
+  # everything, but "start empty" is exactly the kind of state an app should provide cheaply, so
+  # this environment leaves it out and lint marks empty-list-says-so as not runnable here.
+  test-web-generic:
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+    establish:
+      OnList:           {url: '/'}                    # whatever the account has; verified after
+      HasOpenTodo:      {procedure: AddTodo, from: OnList, with: {text: A row to act on}}
+      HasCompletedTodo: {procedure: [AddTodo, ToggleTodo], from: OnList, with: {text: A done row}}
+      MixedList:        {procedure: [AddTodo, AddTodo, ToggleTodo], from: OnList}
+    condition:
+      fail:    {driver: {intercept: '{{request}}', status: 500}}   # sightmap request interception (not built)
+      latency: {driver: {intercept: '{{request}}', delay: '{{ms}}'}}
+
+  # The iOS client against the same server: the same hooks, carried as launch parameters.
+  test-ios:
+    platform: ios
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, navigate, request, response, message, appear, vanish, end, state]
+    establish:
+      OnList:           {launch: {fixture: seed}}
+      EmptyList:        {launch: {fixture: empty}}
+      HasOpenTodo:      {launch: {fixture: seed}}
+      HasCompletedTodo: {launch: {fixture: seed}}
+      MixedList:        {launch: {fixture: seed}}
+    condition:
+      fail:    {launch: {fail: '{{path(request)}}'}}
+      latency: {launch: {latency: '{{ms}}'}}

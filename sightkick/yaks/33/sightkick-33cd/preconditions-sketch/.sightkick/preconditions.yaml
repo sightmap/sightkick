@@ -1,0 +1,59 @@
+# Preconditions: states that must hold before a check drives, in the signal vocabulary.
+# A precondition says nothing about how the app gets there; each environment's binding does
+# (environments.yaml). In a test, sightkick runs the binding, then verifies `holds:` before
+# driving. In a captured session, it is recognized: the states held where the drive started.
+#
+# A state may capture ($id, $text). Captures flow into the check's drive and expectations, so a
+# check acts on whatever row the page really shows, not a row a data file promised.
+version: 1
+
+preconditions:
+  # The list is loaded and usable: no "Loading…", the footer is up (it appears only after a load).
+  # If todo grew a first-run onboarding dialog, it would be one more line here
+  # (`- {state: OnboardingDialog, negate: true}`), and no check would change.
+  - name: OnList
+    holds:
+      - at: TodoList
+      - state: 'ListStatus[status=loading]'
+        negate: true
+      - state: FilterBar
+
+  - name: EmptyList
+    extends: OnList                                  # NEW: a precondition can build on another
+    holds:
+      - state: TodoItem
+        negate: true
+      - state: 'ListStatus[status=empty]'
+
+  # At least one open row; captures the first one.
+  - name: HasOpenTodo
+    extends: OnList
+    holds:
+      - state: 'TodoItem[completed=false][id=$id][text=$text]'
+    yields: {id: $id, text: $text}
+
+  - name: HasCompletedTodo
+    extends: OnList
+    holds:
+      - state: 'TodoItem[completed=true][id=$id][text=$text]'
+    yields: {id: $id, text: $text}
+
+  # Both kinds on the list: what the filter and clear checks need.
+  - name: MixedList
+    extends: OnList
+    holds:
+      - state: 'TodoItem[completed=false][id=$open]'
+      - state: 'TodoItem[completed=true][id=$done]'
+    yields: {open: $open, done: $done}
+
+# Conditions: faults and slowness a check runs under. Declared by what they look like, so a
+# captured session that met one (a real 500) counts. Parameters name corpus requests, not URL
+# paths: that is the app's business (the binding).
+conditions:
+  - name: fail
+    params: [request]
+    observed: {response: '{{request}}[status>=500]'}
+
+  - name: latency
+    params: [request, ms]
+    observed: {response: '{{request}}[duration>={{ms}}]'}   # `duration` is a reserved request field

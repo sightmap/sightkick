@@ -1,0 +1,253 @@
+# todo's behaviour, as in village/todo/.sightkick/signals.yaml (potemkin), restructured per the
+# sketch's README. Signals are unchanged except OldestFirst (relational) and the fixture-hook
+# signal (gone). Scenarios, environments and checks moved to their own files; there is no
+# `style-file:` (the look is potemkin's, compiled into ordinary checks there) and no `$fixture.`
+# reference anywhere.
+version: 1
+
+signals:
+  # --- loading -------------------------------------------------------------------------
+
+  # The list loads, showing "Loading…" until the server answers. Only visible with latency.
+  - name: LoadList
+    match:
+      seq:
+        - navigate: TodoList
+          as: load
+        - state: 'ListStatus[status=loading]'
+        - state: FilterBar                         # no footer until the list has loaded: its count would be untrue
+          negate: true
+        - response: 'ListTodos[status=200][filter=$filter][active_count=$left]'
+        - state: 'ItemCount[count=$left]'
+          within: 1s
+        - state: 'ListStatus[status=loading]'
+          negate: true
+
+  # --- adding --------------------------------------------------------------------------
+
+  # Type a todo and submit it; the server creates it and the list shows it.
+  - name: AddTodo
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - signal: SubmitTodo
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+        - state: 'TodoItem[id=$id][text=$text][completed=false]'
+          within: 2s
+        - state: 'NewTodoField[value=""]'          # cleared for the next one
+    yields: {id: $id}
+
+  - name: SubmitTodo
+    match:
+      any:
+        - click: AddButton
+        - key: Enter
+          in: NewTodoField
+
+  # The same add, submitted with Enter. SubmitTodo's `any:` is interchangeable and the
+  # policy takes the click, so the Enter path needs a signal that names it.
+  - name: AddTodoByEnter
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - key: Enter
+          in: NewTodoField
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+        - state: 'TodoItem[id=$id][text=$text][completed=false]'
+          within: 2s
+        - state: 'NewTodoField[value=""]'
+    yields: {id: $id}
+
+  # Blank text never reaches the server: the button stays disabled and Enter does nothing.
+  - name: BlankIsIgnored
+    match:
+      seq:
+        - input: NewTodoField
+          value: $blank
+          where: trim($blank) == ''
+        - state: 'AddButton[disabled=true]'
+        - key: Enter
+          in: NewTodoField
+      without: {request: AddTodo}
+      within: 1s
+
+  # --- completing and deleting ---------------------------------------------------------
+
+  # Toggle a todo by its checkbox. $was is a read: what the row showed before the click.
+  - name: ToggleTodo
+    match:
+      seq:
+        - state: 'TodoItem[text=$text][id=$id][completed=$was]'
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+        - response: 'UpdateTodo[status=200][id=$id][completed=$now]'
+          within: 3s
+          where: $now != $was
+        - state: 'TodoItem[id=$id][completed=$now]'
+          within: 2s
+    yields: {id: $id, completed: $now}
+
+  - name: DeleteTodo
+    match:
+      seq:
+        - state: 'TodoItem[text=$text][id=$id]'
+        - click: 'TodoItem[id=$id] TodoDeleteButton'
+        - response: 'DeleteTodo[status=204][id=$id]'
+          within: 3s
+        - vanish: 'TodoItem[id=$id]'
+          within: 2s
+
+  # --- filtering -----------------------------------------------------------------------
+
+  # A filter shows exactly the matching todos, in creation order, and is the pressed one.
+  # Choosing the filter that is already current does nothing (no request), so the button
+  # must not be pressed yet: that is app readiness the target alone doesn't show, a gate.
+  - name: ChooseFilter
+    match:
+      seq:
+        - click: 'FilterButton[filter=$filter]'
+          gate: 'FilterButton[filter=$filter][pressed=false]'
+        - response: 'ListTodos[status=200][filter=$filter]'
+          within: 3s
+        - state: 'FilterButton[filter=$filter][pressed=true]'
+          within: 1s
+        - state: {list: TodoItem, field: completed, as: $flags}
+          where: >
+            $filter == 'all'
+            or ($filter == 'active' and set($flags, ['false']))
+            or ($filter == 'completed' and set($flags, ['true']))
+
+  # The count of items left follows every change, and agrees with the server. (The copy,
+  # "1 item left" / "n items left", is stated by the corpus's ItemCount, not by this rule.)
+  - name: CountFollows
+    match:
+      seq:
+        - response: '*[active_count=$left]'    # any request that reports it
+        - state: 'ItemCount[count=$left]'
+          within: 1s
+
+  # --- clearing ------------------------------------------------------------------------
+
+  - name: ClearCompleted
+    match:
+      seq:
+        - click: ClearCompletedButton
+        - response: 'ClearCompleted[status=200][active_count=$left]'
+          within: 3s
+        - state: 'TodoItem[completed=true]'
+          negate: true
+          within: 2s
+        - state: 'ItemCount[count=$left]'
+
+  # Nothing to show: the status line replaces the list.
+  - name: EmptyFilter
+    match:
+      seq:
+        - state: {list: TodoItem, field: id, as: $ids}
+          where: count($ids) == 0
+        - state: 'ListStatus[status=empty][text="Nothing here yet."]'
+
+  # The list is oldest first: of two todos, the one created first shows first. Was: the seed's four
+  # ids in fixture order. Relational now, so it holds on any list and over captured sessions.
+  - name: OldestFirst
+    params: [first, second]
+    match:
+      state: {list: TodoItem, field: id, as: $ids}
+      where: before($ids, $first, $second)
+
+  # --- failure -------------------------------------------------------------------------
+
+  # A failed add keeps what was typed and says so under the field: no
+  # row appears, the field still holds the text, and the error is shown.
+  - name: AddFails
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - signal: SubmitTodo
+        - response: 'AddTodo[status=500]'
+          within: 3s
+        - state: 'NewTodoField[value=$text]'
+        - state: 'AddError[text="Couldn’t add that todo. Try again."]'
+      without: {appear: 'TodoItem[text=$text]'}
+
+  # A failed load says so in place of the list: no rows, and the status line carries the
+  # third and last ListStatus value, "error". (A builder who isn't told invents one.)
+  - name: LoadFails
+    match:
+      seq:
+        - navigate: TodoList
+        - response: 'ListTodos[status=500]'
+          within: 3s
+        - state: 'ListStatus[status=error][text="Couldn’t load your todos."]'
+          within: 2s
+        - state: FilterBar                         # and none after a failed load either
+          negate: true
+      without: {appear: TodoItem}
+
+  # A toggle, delete or clear the server refuses doesn't stick. The page shows what the server has
+  # (the row as it was, still there), and one inline alert says the change was not saved. The row
+  # may flicker through a reload; the state it settles in is the server's.
+  - name: ToggleFails
+    match:
+      seq:
+        - state: 'TodoItem[text=$text][id=$id][completed=$was]'
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+        - response: 'UpdateTodo[status=500][id=$id]'
+          within: 3s
+        - state: 'ListError[text="Couldn’t save that change. Try again."]'
+          within: 2s
+        - state: 'TodoItem[id=$id][completed=$was]'    # the server's value, not the click's
+          within: 2s
+
+  - name: DeleteFails
+    match:
+      seq:
+        - state: 'TodoItem[text=$text][id=$id]'
+        - click: 'TodoItem[id=$id] TodoDeleteButton'
+        - response: 'DeleteTodo[status=500][id=$id]'
+          within: 3s
+        - state: 'ListError[text="Couldn’t save that change. Try again."]'
+          within: 2s
+        - state: 'TodoItem[id=$id][text=$text]'        # still on the server, so still listed
+          within: 2s
+
+  - name: ClearFails
+    match:
+      seq:
+        - state: 'TodoItem[completed=true]'
+        - click: ClearCompletedButton
+        - response: 'ClearCompleted[status=500]'
+          within: 3s
+        - state: 'ListError[text="Couldn’t save that change. Try again."]'
+          within: 2s
+        - state: 'TodoItem[completed=true]'            # the completed rows are still there
+          within: 2s
+
+  # Gone: UnknownFixtureFallsBack. It described potemkin's reset hook, not todo's behaviour; the
+  # server tests it now.
+
+  # --- invariants ----------------------------------------------------------------------
+
+  # An exception the page didn't catch, or a promise rejection nobody handled: the corpus names
+  # that (messages.yaml, `UncaughtException`, level EXCEPTION: the browser reports both at that
+  # level, and `console.error` is another one). A failure the page handled (it caught it and said
+  # so) logs at `error` or `warn` and is not this: BUILD.md, "What the console may show". Checks
+  # forbid it over their drive (without:); recognized in a session, it is a defect signal.
+  - name: UncaughtError
+    match: {message: UncaughtException}
+
+  # --- composites ----------------------------------------------------------------------
+
+  # A session's whole job: add a few, finish some, tidy up.
+  - name: Tidy
+    match:
+      seq:
+        - rep: {signal: AddTodo}
+          min: 1
+        - rep: {signal: ToggleTodo, with: {completed: 'true'}}
+          min: 1
+        - signal: ClearCompleted
