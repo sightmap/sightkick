@@ -353,7 +353,12 @@ type Scope struct {
 
 // Doc is everything read from a .sightkick/ directory.
 type Doc struct {
-	Corpus       string // the `corpus:` key, if any
+	Corpus string // the `corpus:` key, if any
+	// StyleFile is the `style-file:` key: a style layer (style.go) kept outside the
+	// tool layer, as a path relative to the .sightkick/ directory. Load reads it as
+	// one more file of the layer.
+	StyleFile    string
+	StyleFilePos Pos
 	Signals      []*Signal
 	Scenarios    []*Scenario
 	Environments []*Environment

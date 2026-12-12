@@ -1,4 +1,4 @@
-# What writing todo-next's signals showed (potemkin-16cd)
+# What writing todo's signals showed (potemkin-16cd)
 
 The signals in `signals.yaml` were written against the live app: every component property they read
 was confirmed with `sightmap browser get` on a running copy (seed rows, filters, the count, the
@@ -74,7 +74,7 @@ scores it **caught / falsely blamed / missed**. The six bugs:
 
 ## Checks run (sightkick-2793)
 
-`sightkick signals check village/todo-next` runs the checks. On the clean app all pass except
+`sightkick signals check village/todo` runs the checks. On the clean app all pass except
 `add-fails-keeps-nothing`, which carries `xfail:` for Q5 and is reported as expected. Running them
 changed the layer:
 
@@ -96,7 +96,7 @@ changed the layer:
 
 ## It runs now (sightkick-f700)
 
-`sightkick signals run village/todo-next <Signal> [--param k=v] [--scenario ...] --url http://localhost:6841`
+`sightkick signals run village/todo <Signal> [--param k=v] [--scenario ...] --url http://localhost:6841`
 performs these signals against a live session. Ten runs all behave as the signals say; `AddFails` fails
 on purpose (Q5). Running them changed three things:
 

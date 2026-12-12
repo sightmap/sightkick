@@ -1,4 +1,4 @@
-# Signals that exercise the inverter's policy on todo-next's corpus. Asserted by plan_test.go
+# Signals that exercise the inverter's policy on todo's corpus. Asserted by plan_test.go
 # and run_test.go; nothing here is meant to be a good description of the app.
 version: 1
 

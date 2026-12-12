@@ -76,6 +76,16 @@ sightmap: design/sightmap     # the corpus; optional. A layer's own `corpus:` ke
 
 `sightmap browser|device` take the corpus directly: pass the same directory as `--sightmap-dir`.
 
+**The style layer elsewhere: `style-file:`.** The style layer (tokens, viewports, constraints)
+is read from `.sightkick/*.yaml` like everything else. An app that keeps its look with its other
+design material, not in the tool layer, names the file from any `.sightkick/*.yaml`:
+
+```yaml
+style-file: ../design/style.yaml   # relative to the .sightkick/ directory
+```
+
+It is read as one more file of the layer (an unreadable path is an error, `style.file-missing`).
+
 ## Tools
 
 ```yaml

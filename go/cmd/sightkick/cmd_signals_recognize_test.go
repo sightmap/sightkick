@@ -25,7 +25,7 @@ const captureJSON = `{
  ]
 }`
 
-// TestSignalsRecognizeCapture: a capture is recognized with todo-next's own signals,
+// TestSignalsRecognizeCapture: a capture is recognized with todo's own signals,
 // the text report names the matches, and --json is one object whose refused
 // signals say why.
 func TestSignalsRecognizeCapture(t *testing.T) {
@@ -34,7 +34,7 @@ func TestSignalsRecognizeCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out, errOut bytes.Buffer
-	if err := runSignalsRecognize(&out, &errOut, []string{todoNextDir, "--capture", file, "--json"}); err != nil {
+	if err := runSignalsRecognize(&out, &errOut, []string{todoDir, "--capture", file, "--json"}); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	var rep struct {
@@ -67,7 +67,7 @@ func TestSignalsRecognizeCapture(t *testing.T) {
 	}
 
 	out.Reset()
-	if err := runSignalsRecognize(&out, &errOut, []string{todoNextDir, "--capture", file, "AddTodo", "Tidy"}); err != nil {
+	if err := runSignalsRecognize(&out, &errOut, []string{todoDir, "--capture", file, "AddTodo", "Tidy"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"AddTodo: 1 match(es)", "$id=n1", "Tidy: not recognizable", "`rep:` isn't recognized yet"} {
@@ -81,13 +81,13 @@ func TestSignalsRecognizeCapture(t *testing.T) {
 // unreadable record is an error and --json says so as one object.
 func TestSignalsRecognizeNeedsOneInput(t *testing.T) {
 	var out, errOut bytes.Buffer
-	if err := runSignalsRecognize(&out, &errOut, []string{todoNextDir}); err == nil || !strings.Contains(err.Error(), "exactly one") {
+	if err := runSignalsRecognize(&out, &errOut, []string{todoDir}); err == nil || !strings.Contains(err.Error(), "exactly one") {
 		t.Errorf("want the one-input error, got %v", err)
 	}
 	bad := filepath.Join(t.TempDir(), "bad.json")
 	os.WriteFile(bad, []byte(`{"nothing": true}`), 0o644)
 	out.Reset()
-	if err := runSignalsRecognize(&out, &errOut, []string{todoNextDir, "--record", bad, "--json"}); err != errPrinted {
+	if err := runSignalsRecognize(&out, &errOut, []string{todoDir, "--record", bad, "--json"}); err != errPrinted {
 		t.Fatalf("want errPrinted, got %v", err)
 	}
 	var f jsonFailure
@@ -99,7 +99,7 @@ func TestSignalsRecognizeNeedsOneInput(t *testing.T) {
 // TestSignalsRecognizeWatches: the reads a recorder takes come from the signals themselves.
 func TestSignalsRecognizeWatches(t *testing.T) {
 	var out, errOut bytes.Buffer
-	if err := runSignalsRecognize(&out, &errOut, []string{todoNextDir, "--watches"}); err != nil {
+	if err := runSignalsRecognize(&out, &errOut, []string{todoDir, "--watches"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"TodoItem  (props: ", "ItemCount  (props: count)", "NewTodoField  (props: value)"} {

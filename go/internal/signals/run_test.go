@@ -194,7 +194,7 @@ func TestRunTimeoutReportsTheElementAndTheNetwork(t *testing.T) {
 }
 
 func TestRunReadsPinnedAndRebindsOnCompare(t *testing.T) {
-	l, err := Load(todoNext)
+	l, err := Load(todoApp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestRunReadsPinnedAndRebindsOnCompare(t *testing.T) {
 }
 
 func TestRunWhereOnAResponse(t *testing.T) {
-	l, err := Load(todoNext)
+	l, err := Load(todoApp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestRunRepRebindsPerIterationAndCollectsLists(t *testing.T) {
 }
 
 func TestRunGroupWithoutForbidsAResponse(t *testing.T) {
-	l, err := Load(todoNext)
+	l, err := Load(todoApp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestRunGroupWithoutForbidsAResponse(t *testing.T) {
 }
 
 func TestRunScenarioArmingAndLoad(t *testing.T) {
-	l, err := Load(todoNext)
+	l, err := Load(todoApp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +373,7 @@ func TestParseParamsAndScenarios(t *testing.T) {
 	if _, err := ParseParams([]string{"nokey"}); err == nil {
 		t.Error("k=v required")
 	}
-	l, _ := Load(todoNext)
+	l, _ := Load(todoApp)
 	st, err := l.ParseScenario("fail:/api/todos")
 	if err != nil || st.Arg == nil || st.Arg.Raw != "/api/todos" {
 		t.Errorf("scenario = %+v %v", st, err)
@@ -384,7 +384,7 @@ func TestParseParamsAndScenarios(t *testing.T) {
 }
 
 func TestRouteParamsAndURLProperties(t *testing.T) {
-	l, _ := Load(todoNext)
+	l, _ := Load(todoApp)
 	if v, ok := routeParamValues("/api/todos/:id", "/api/todos/seed-1"); !ok || v["id"] != "seed-1" {
 		t.Errorf("%v %v", v, ok)
 	}

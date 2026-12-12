@@ -1,4 +1,4 @@
-# The environment matrix on todo-next's corpus: what each environment can
+# The environment matrix on todo's corpus: what each environment can
 # recognize and invert, and why not. Asserted by TestMatrix.
 version: 1
 

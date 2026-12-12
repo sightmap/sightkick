@@ -8,7 +8,7 @@ import (
 )
 
 // loadRun loads testdata/run/<name>.yaml as the .sightkick/ layer of an app
-// whose corpus is todo-next's.
+// whose corpus is todo's.
 func loadRun(t *testing.T, name string) *Loaded {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", "run", name+".yaml"))
@@ -16,7 +16,7 @@ func loadRun(t *testing.T, name string) *Loaded {
 		t.Fatal(err)
 	}
 	app := t.TempDir()
-	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNext, ".sightmap"))); err != nil {
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap"))); err != nil {
 		t.Fatal(err)
 	}
 	// A fixture may bring its own `messages:` (testdata/run/NAME.messages.yaml): the frozen corpus has none.

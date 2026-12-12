@@ -1,4 +1,4 @@
-todo-next: 14 signal(s), 2 scenario(s), 2 environment(s), 8 check(s)
+todo: 14 signal(s), 2 scenario(s), 2 environment(s), 8 check(s)
 
 ## Diagnostics
 

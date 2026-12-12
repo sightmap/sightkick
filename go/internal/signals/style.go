@@ -11,7 +11,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// The style layer (dok §16): look as data, keyed by corpus names. `.sightkick/style.yaml`
+// The style layer (dok §16): look as data, keyed by corpus names. A style file (`.sightkick/style.yaml`, or
+// wherever the layer's `style-file:` key points)
 // declares tokens once, the viewports the app is judged at, and constraints on
 // components' computed style that refer to the tokens. Each constraint group
 // becomes a check that reads the page through `sightmap browser expect --prop

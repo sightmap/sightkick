@@ -8,12 +8,12 @@ import (
 	"time"
 )
 
-// loadStyle loads an app whose corpus is todo-next's, with the given
+// loadStyle loads an app whose corpus is todo's, with the given
 // .sightkick files.
 func loadStyle(t *testing.T, files map[string]string) *Loaded {
 	t.Helper()
 	app := t.TempDir()
-	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNext, ".sightmap"))); err != nil {
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap"))); err != nil {
 		t.Fatal(err)
 	}
 	sk := filepath.Join(app, ".sightkick")
@@ -196,5 +196,44 @@ func TestHairlineRule(t *testing.T) {
 		if c.want == StatusFail && (len(res.Problems) != 2 || !strings.Contains(res.Problems[0].Want, "between them")) {
 			t.Errorf("%s: problems %+v", c.name, res.Problems)
 		}
+	}
+}
+
+// `style-file:` reads the style layer from outside .sightkick/ (the look is an
+// app concern), relative to the .sightkick/ directory; a missing file is an error.
+func TestStyleFileOutsideTheLayer(t *testing.T) {
+	app := t.TempDir()
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap"))); err != nil {
+		t.Fatal(err)
+	}
+	sk := filepath.Join(app, ".sightkick")
+	os.MkdirAll(sk, 0o755)
+	os.MkdirAll(filepath.Join(app, "design"), 0o755)
+	os.WriteFile(filepath.Join(sk, "env.yaml"), []byte(styleEnvs+"style-file: ../design/style.yaml\n"), 0o644)
+	os.WriteFile(filepath.Join(app, "design", "style.yaml"), []byte(styleOK), 0o644)
+	l, err := Load(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range l.Diagnostics() {
+		t.Errorf("unexpected: %s", d.Format())
+	}
+	if n := len(l.StyleChecks()); n == 0 {
+		t.Error("the style file outside .sightkick/ produced no style checks")
+	}
+
+	os.Remove(filepath.Join(app, "design", "style.yaml"))
+	l, err = Load(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range l.Diagnostics() {
+		if d.Code == "style.file-missing" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("a missing style-file is not reported")
 	}
 }

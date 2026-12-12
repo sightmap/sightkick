@@ -174,8 +174,8 @@ func TestInvertEachInWrittenOrder(t *testing.T) {
 	}
 }
 
-func TestInvertTodoNextSignals(t *testing.T) {
-	l, err := Load(todoNext)
+func TestInvertTodoSignals(t *testing.T) {
+	l, err := Load(todoApp)
 	if err != nil {
 		t.Fatal(err)
 	}

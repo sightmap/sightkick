@@ -16,7 +16,7 @@ import (
 // are read there and ignored here.
 var (
 	toolManifestKeys = []string{"version", "name", "tools", "journeys"}
-	topKeys          = []string{"corpus", "signals", "scenarios", "environments", "checks", "out-of-scope", "procedures", "fixtures", "tokens", "viewports", "style", "rules"}
+	topKeys          = []string{"corpus", "style-file", "signals", "scenarios", "environments", "checks", "out-of-scope", "procedures", "fixtures", "tokens", "viewports", "style", "rules"}
 )
 
 // headKeys maps a node's head key to its kind.
@@ -146,6 +146,16 @@ func parseFile(file string, data []byte, d *Doc, s *sink) {
 				s.warnf(m.pos("corpus"), "top.corpus-conflict", "corpus %q conflicts with %q set earlier; keeping the first", c, d.Corpus)
 			} else {
 				d.Corpus = c
+			}
+		}
+	}
+	if v, ok := m.take("style-file"); ok {
+		if c, ok := p.str(v, "style-file", "`style-file`"); ok {
+			if d.StyleFile != "" && d.StyleFile != c {
+				s.warnf(m.pos("style-file"), "top.style-file-conflict", "style-file %q conflicts with %q set earlier; keeping the first", c, d.StyleFile)
+			} else {
+				d.StyleFile = c
+				d.StyleFilePos = m.pos("style-file")
 			}
 		}
 	}

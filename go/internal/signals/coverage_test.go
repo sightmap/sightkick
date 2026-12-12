@@ -9,7 +9,7 @@ import (
 )
 
 // coverageFixture lints testdata/coverage/<name>.yaml as the signals file of an
-// app whose corpus is todo-next's, with coverage on.
+// app whose corpus is todo's, with coverage on.
 func coverageFixture(t *testing.T, name string) *Report {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", "coverage", name+".yaml"))
@@ -17,7 +17,7 @@ func coverageFixture(t *testing.T, name string) *Report {
 		t.Fatal(err)
 	}
 	app := t.TempDir()
-	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNext, ".sightmap"))); err != nil {
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap"))); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(app, ".sightkick"), 0o755); err != nil {
@@ -145,7 +145,7 @@ func TestCoverageOutOfScope(t *testing.T) {
 // over a design that doesn't resolve.
 func TestCoverageNeedsAResolvingDesign(t *testing.T) {
 	app := t.TempDir()
-	os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNext, ".sightmap")))
+	os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap")))
 	os.MkdirAll(filepath.Join(app, ".sightkick"), 0o755)
 	os.WriteFile(filepath.Join(app, ".sightkick", "s.yaml"), []byte("signals:\n  - name: P\n    match: {click: AddButon}\n"), 0o644)
 	rep, err := LintWith(app, true)
@@ -160,7 +160,7 @@ func TestCoverageNeedsAResolvingDesign(t *testing.T) {
 // TestCoverageOffByDefault: plain lint reports no coverage, so existing output
 // and exit codes don't change.
 func TestCoverageOffByDefault(t *testing.T) {
-	rep, err := Lint(todoNext)
+	rep, err := Lint(todoApp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,18 +169,18 @@ func TestCoverageOffByDefault(t *testing.T) {
 	}
 }
 
-// TestTodoNextCoverageGolden: testdata/todo-next is todo-next's design before
+// TestTodoCoverageGolden: testdata/todo is todo's design before
 // its rebuild fixes: no check drives DeleteTodo, nothing reads the list's order,
 // and the failure outcomes of load, toggle, delete and clear are unsaid. The
 // report must say so. Regenerate with UPDATE_GOLDEN=1 go test ./internal/signals/
-func TestTodoNextCoverageGolden(t *testing.T) {
-	rep, err := LintWith(todoNext, true)
+func TestTodoCoverageGolden(t *testing.T) {
+	rep, err := LintWith(todoApp, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var buf strings.Builder
 	rep.Coverage.render(&buf)
-	golden := "testdata/todo-next.coverage.txt"
+	golden := "testdata/todo.coverage.txt"
 	if os.Getenv("UPDATE_GOLDEN") != "" {
 		if err := os.WriteFile(golden, []byte(buf.String()), 0o644); err != nil {
 			t.Fatal(err)

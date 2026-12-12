@@ -1,4 +1,4 @@
-# Every kind of coverage finding, once, over todo-next's corpus.
+# Every kind of coverage finding, once, over todo's corpus.
 version: 1
 
 scenarios:

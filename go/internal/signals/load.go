@@ -29,7 +29,8 @@ func (l *Loaded) Diagnostics() []Diagnostic {
 	return l.sink.list
 }
 
-// Load reads target (an app dir or a .sightkick dir): every .sightkick/*.yaml,
+// Load reads target (an app dir or a .sightkick dir): every .sightkick/*.yaml (and
+// the file a `style-file:` key names),
 // the corpus it names, the resolution of every name and the classification of
 // every capture. A non-nil error is only for I/O failures that prevent any
 // result; problems in the signals are diagnostics.
@@ -55,6 +56,17 @@ func Load(target string) (*Loaded, error) {
 			rel = f
 		}
 		parseFile(filepath.ToSlash(rel), data, d, s)
+	}
+
+	// `style-file:` names the style layer when it lives outside .sightkick/ (the look
+	// is an app concern, not a tool-layer one): read it as one more file of the layer.
+	if d.StyleFile != "" {
+		sf := filepath.Join(skDir, d.StyleFile)
+		if data, rerr := os.ReadFile(sf); rerr != nil {
+			s.errorf(d.StyleFilePos, "style.file-missing", "`style-file: %s` can't be read: %v", d.StyleFile, rerr)
+		} else {
+			parseFile(filepath.ToSlash(d.StyleFile), data, d, s)
+		}
 	}
 
 	r := &resolver{d: d, s: s, sigs: map[string]*Signal{}, scens: map[string]*Scenario{}, envs: map[string]*Environment{}, fixes: map[string]*Fixture{}}

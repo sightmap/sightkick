@@ -8,7 +8,7 @@ import (
 )
 
 // loadFixtures loads testdata/fixtures/<name>.yaml as the .sightkick/ layer of
-// an app whose corpus is todo-next's.
+// an app whose corpus is todo's.
 func loadFixtures(t *testing.T, name string) *Loaded {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", "fixtures", name+".yaml"))
@@ -16,7 +16,7 @@ func loadFixtures(t *testing.T, name string) *Loaded {
 		t.Fatal(err)
 	}
 	app := t.TempDir()
-	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNext, ".sightmap"))); err != nil {
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap"))); err != nil {
 		t.Fatal(err)
 	}
 	os.MkdirAll(filepath.Join(app, ".sightkick"), 0o755)
@@ -91,7 +91,7 @@ func TestFixtureDependence(t *testing.T) {
 
 // A design with no fixtures arms none and reports no dependence.
 func TestNoFixturesNoDependence(t *testing.T) {
-	rep, err := Lint(todoNext)
+	rep, err := Lint(todoApp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestNoFixturesNoDependence(t *testing.T) {
 func TestUnusedFixture(t *testing.T) {
 	app := t.TempDir()
 	data, _ := os.ReadFile(filepath.Join("testdata", "fixtures", "ok.yaml"))
-	os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNext, ".sightmap")))
+	os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap")))
 	os.MkdirAll(filepath.Join(app, ".sightkick"), 0o755)
 	file := filepath.Join(app, ".sightkick", "signals.yaml")
 	os.WriteFile(file, data, 0o644)
@@ -158,7 +158,7 @@ func TestResetLoadsTheFixture(t *testing.T) {
 // A design that declares fixtures but no `seed` has no default for a check that names none.
 func TestDefaultFixtureMustExist(t *testing.T) {
 	app := t.TempDir()
-	os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNext, ".sightmap")))
+	os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap")))
 	os.MkdirAll(filepath.Join(app, ".sightkick"), 0o755)
 	src := "fixtures:\n  empty:\n    TodoItem: []\nenvironments:\n  test-cli:\n    causes: [click]\n    observes: [state]\n" +
 		"signals:\n  - name: P\n    match: {click: AddButton}\nchecks:\n  - name: c\n    env: test-cli\n    drive: {signal: P}\n"

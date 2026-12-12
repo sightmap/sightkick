@@ -8,7 +8,7 @@ views:
     components:
       - name: TodoApp
         selector: ".todo-app"
-        source: village/todo-next/src/components/TodoApp.tsx
+        source: village/todo/src/components/TodoApp.tsx
         description: >
           Root card. Header + new-todo input + item list + filter footer. State is
           loaded from and mutated through /api (never IndexedDB directly).

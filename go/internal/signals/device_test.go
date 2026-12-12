@@ -10,8 +10,8 @@ import (
 	sm "github.com/sightmap/sightmap/go/sightmap"
 )
 
-// testdata/device-snapshot.json is a real `sightmap device snapshot --json --probe` of todo-next's
-// SwiftUI build (native/todo-next-ios) over its `seed` fixture, read with the iOS view of todo-next's
+// testdata/device-snapshot.json is a real `sightmap device snapshot --json --probe` of todo's
+// SwiftUI build (native/todo-ios) over its `seed` fixture, read with the iOS view of todo's
 // corpus: four rows, one completed, "3 items left", the All filter pressed.
 func deviceSnap(t *testing.T) *DeviceSnapshot {
 	t.Helper()
@@ -167,7 +167,7 @@ func TestDeviceConsoleIsClassifiedAgainstMessages(t *testing.T) {
 		{Name: "UnknownFixtureWarning", Level: "WARN", Message: "unknown fixture"},
 		{Name: "UncaughtException", Level: "EXCEPTION"},
 	}}}
-	warn := ConsoleEntry{Level: "warn", Text: `[todo-next] unknown fixture "nope"`}
+	warn := ConsoleEntry{Level: "warn", Text: `[todo] unknown fixture "nope"`}
 	b.classify(&warn)
 	if len(warn.Matches) != 1 || warn.Matches[0] != "UnknownFixtureWarning" {
 		t.Errorf("warn classified %v", warn.Matches)
@@ -212,7 +212,7 @@ func TestRunsInSkipsWhatTheEnvironmentCannotCause(t *testing.T) {
 
 func TestIOSEnvironmentRefusesAViewport(t *testing.T) {
 	app := t.TempDir()
-	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNext, ".sightmap"))); err != nil {
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap"))); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(app, ".sightkick"), 0o755); err != nil {

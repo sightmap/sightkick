@@ -9,27 +9,27 @@ import (
 	"testing"
 )
 
-const todoNextDir = "../../internal/signals/testdata/todo-next"
+const todoDir = "../../internal/signals/testdata/todo"
 
-// brokenApp is todo-next's corpus with one signal naming a component the
+// brokenApp is todo's corpus with one signal naming a component the
 // corpus lacks.
 func brokenApp(t *testing.T) string {
 	t.Helper()
 	app := t.TempDir()
-	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNextDir, ".sightmap"))); err != nil {
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoDir, ".sightmap"))); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.CopyFS(filepath.Join(app, ".sightkick"), os.DirFS(filepath.Join(todoNextDir, ".sightkick"))); err != nil {
+	if err := os.CopyFS(filepath.Join(app, ".sightkick"), os.DirFS(filepath.Join(todoDir, ".sightkick"))); err != nil {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(app, ".sightkick", "broken.yaml"), []byte("signals:\n  - name: PressNothing\n    match: {click: AddButon}\n"), 0o644)
 	return app
 }
 
-// TestSignalsLintCleanOnTodoNext: todo-next's signals and checks lint clean.
-func TestSignalsLintCleanOnTodoNext(t *testing.T) {
+// TestSignalsLintCleanOnTodo: todo's signals and checks lint clean.
+func TestSignalsLintCleanOnTodo(t *testing.T) {
 	var out, errOut bytes.Buffer
-	if err := runSignalsLint(&out, &errOut, []string{todoNextDir}); err != nil {
+	if err := runSignalsLint(&out, &errOut, []string{todoDir}); err != nil {
 		t.Fatalf("lint failed: %v\n%s", err, out.String())
 	}
 }
@@ -68,7 +68,7 @@ func TestSignalsLintExitsNonZeroOnErrors(t *testing.T) {
 // clean, where `build` reports "defines no tools".
 func TestSignalsLintNeedsNoTools(t *testing.T) {
 	app := t.TempDir()
-	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNextDir, ".sightmap"))); err != nil {
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoDir, ".sightmap"))); err != nil {
 		t.Fatal(err)
 	}
 	sk := filepath.Join(app, ".sightkick")
@@ -80,12 +80,12 @@ func TestSignalsLintNeedsNoTools(t *testing.T) {
 	}
 }
 
-// coverageApp is todo-next's corpus with a signals file that leaves a signal
+// coverageApp is todo's corpus with a signals file that leaves a signal
 // no check drives.
 func coverageApp(t *testing.T, extra string) string {
 	t.Helper()
 	app := t.TempDir()
-	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNextDir, ".sightmap"))); err != nil {
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoDir, ".sightmap"))); err != nil {
 		t.Fatal(err)
 	}
 	sk := filepath.Join(app, ".sightkick")

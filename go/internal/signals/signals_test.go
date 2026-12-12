@@ -9,10 +9,10 @@ import (
 	"testing"
 )
 
-const todoNext = "testdata/todo-next"
+const todoApp = "testdata/todo"
 
 // lintFixture lints a single negative-fixture YAML file as the whole
-// .sightkick/ layer of an app whose corpus is todo-next's.
+// .sightkick/ layer of an app whose corpus is todo's.
 func lintFixture(t *testing.T, name string) *Report {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", "negative", name))
@@ -20,7 +20,7 @@ func lintFixture(t *testing.T, name string) *Report {
 		t.Fatal(err)
 	}
 	app := t.TempDir()
-	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNext, ".sightmap"))); err != nil {
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap"))); err != nil {
 		t.Fatal(err)
 	}
 	sk := filepath.Join(app, ".sightkick")
@@ -45,17 +45,17 @@ func codes(rep *Report) []string {
 	return out
 }
 
-// TestTodoNextGolden lints todo-next's signals against its corpus and compares
+// TestTodoGolden lints todo's signals against its corpus and compares
 // the report with the committed golden. Regenerate with
 // UPDATE_GOLDEN=1 go test ./internal/signals/
-func TestTodoNextGolden(t *testing.T) {
-	rep, err := Lint(todoNext)
+func TestTodoGolden(t *testing.T) {
+	rep, err := Lint(todoApp)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
 	rep.Render(&buf)
-	golden := "testdata/todo-next.lint.txt"
+	golden := "testdata/todo.lint.txt"
 	if os.Getenv("UPDATE_GOLDEN") != "" {
 		if err := os.WriteFile(golden, buf.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
@@ -191,7 +191,7 @@ func formatAll(rep *Report) string {
 // TestNoToolsNeeded: a directory with signals and no `tools:` lints fine, and
 // the tool manifest's keys beside them are ignored here, not rejected.
 func TestNoToolsNeeded(t *testing.T) {
-	rep, err := Lint(todoNext)
+	rep, err := Lint(todoApp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestNoToolsNeeded(t *testing.T) {
 		t.Fatal("no signals read")
 	}
 	app := t.TempDir()
-	os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNext, ".sightmap")))
+	os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap")))
 	os.MkdirAll(filepath.Join(app, ".sightkick"), 0o755)
 	os.WriteFile(filepath.Join(app, ".sightkick", "a.yaml"), []byte("version: 1\nname: x\ntools:\n  - name: t\n    steps: []\njourneys: []\n"), 0o644)
 	os.WriteFile(filepath.Join(app, ".sightkick", "b.yaml"), []byte("signals:\n  - name: P\n    match: {click: AddButton}\n"), 0o644)
@@ -227,7 +227,7 @@ func TestNeverPanics(t *testing.T) {
 		"signals:\n  - name: A\n    match: {response: 'X[status>=5'}", "signals:\n  - name: A\n    match: {key: Enter, in: 'A B#'}",
 	} {
 		app := t.TempDir()
-		os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNext, ".sightmap")))
+		os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap")))
 		os.MkdirAll(filepath.Join(app, ".sightkick"), 0o755)
 		os.WriteFile(filepath.Join(app, ".sightkick", "s.yaml"), []byte(src), 0o644)
 		if _, err := Lint(app); err != nil {

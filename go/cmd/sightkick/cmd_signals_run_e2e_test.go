@@ -1,13 +1,13 @@
 package main
 
-// End-to-end coverage for `sightkick signals run` and `signals check`: they drive todo-next in a real
+// End-to-end coverage for `sightkick signals run` and `signals check`: they drive todo in a real
 // headless browser through a real `sightmap browser` session. Nothing is stubbed.
 //
 // Gated on SIGHTKICK_SIGNALS_E2E=1 so CI, which has no browser and no served app,
 // stays green. Prerequisites:
 //   - a current sightmap binary:  SIGHTMAP_BIN=/path/to/sightmap (needs `browser expect
 //     --for/--not-before/--prop`, `browser get`; v0.40's is too old)
-//   - potemkin's village/todo-next served:  npx vite --port 6843 --strictPort
+//   - potemkin's village/todo served:  npx vite --port 6843 --strictPort
 //     (override with SIGHTKICK_E2E_URL)
 //
 // Run:  SIGHTKICK_SIGNALS_E2E=1 SIGHTMAP_BIN=... go test -run TestSignalsRunE2E -v .
@@ -26,12 +26,12 @@ import (
 	"sightkick/internal/signals"
 )
 
-// e2eSession starts a headless session on a copy of todo-next's app dir and returns
+// e2eSession starts a headless session on a copy of todo's app dir and returns
 // the app's origin, the sightmap binary and the app dir.
 func e2eSession(t *testing.T) (base, bin, app string) {
 	t.Helper()
 	if os.Getenv("SIGHTKICK_SIGNALS_E2E") == "" {
-		t.Skip("set SIGHTKICK_SIGNALS_E2E=1 to drive todo-next in a browser (see the file header)")
+		t.Skip("set SIGHTKICK_SIGNALS_E2E=1 to drive todo in a browser (see the file header)")
 	}
 	bin = os.Getenv("SIGHTMAP_BIN")
 	if bin == "" {
@@ -42,14 +42,14 @@ func e2eSession(t *testing.T) (base, bin, app string) {
 		base = "http://localhost:6843"
 	}
 	if resp, err := http.Get(base + "/"); err != nil {
-		t.Fatalf("todo-next is not served at %s: %v\n  start it: npx vite --port 6843 --strictPort (in village/todo-next)", base, err)
+		t.Fatalf("todo is not served at %s: %v\n  start it: npx vite --port 6843 --strictPort (in village/todo)", base, err)
 	} else {
 		resp.Body.Close()
 	}
 
 	// The app dir is a copy, so the session file lands in a temp dir.
 	app = t.TempDir()
-	if err := os.CopyFS(app, os.DirFS("../../internal/signals/testdata/todo-next")); err != nil {
+	if err := os.CopyFS(app, os.DirFS("../../internal/signals/testdata/todo")); err != nil {
 		t.Fatal(err)
 	}
 	corpus := filepath.Join(app, ".sightmap")
@@ -151,7 +151,7 @@ func TestSignalsRunE2E(t *testing.T) {
 	})
 }
 
-// TestSignalsCheckE2E runs every check of todo-next with `signals check` on the clean
+// TestSignalsCheckE2E runs every check of todo with `signals check` on the clean
 // app: all pass but add-fails-keeps-nothing, which carries `xfail:` for the real bug
 // (NOTES.md Q5) and so is reported as expected.
 func TestSignalsCheckE2E(t *testing.T) {

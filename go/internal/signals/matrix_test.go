@@ -10,7 +10,7 @@ import (
 // TestMatrix checks the per-environment verdicts and their reasons.
 func TestMatrix(t *testing.T) {
 	app := t.TempDir()
-	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoNext, ".sightmap"))); err != nil {
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap"))); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(app, ".sightkick"), 0o755); err != nil {
