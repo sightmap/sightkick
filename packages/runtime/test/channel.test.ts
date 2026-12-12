@@ -3,7 +3,7 @@ import { boot } from "../src/boot.js";
 import { createClient } from "../src/client.js";
 import { installIrChannel, IR_ATTR, HOST_ATTR, IR_EVENT } from "../src/channel.js";
 import type { IR } from "../src/ir.js";
-import searchIr from "../../../generator/internal/gen/testdata/search.ir.json";
+import searchIr from "../../../go/internal/gen/testdata/search.ir.json";
 
 const ir = searchIr as unknown as IR;
 

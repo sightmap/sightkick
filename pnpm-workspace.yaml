@@ -2,7 +2,7 @@ packages:
   - "packages/*"
   # The published meta package (@sightmap/sightkick). Listed so changesets tracks
   # and versions it; its platform optionalDependencies are generated at release
-  # time by generator/npm/scripts/build-npm-packages.mjs, not pinned here.
-  - "generator/npm"
+  # time by go/npm/scripts/build-npm-packages.mjs, not pinned here.
+  - "go/npm"
 allowBuilds:
   esbuild: true

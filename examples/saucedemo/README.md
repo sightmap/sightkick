@@ -30,9 +30,9 @@ plans/                      compiled, checked-in plans (see docs/scenario-testin
 ## Try it
 
 ```sh
-cd generator
-go run . build ../examples/saucedemo          # compile the manifest against the corpus
-go run . build --verify ../examples/saucedemo # + check returns against captured snapshots
+cd go
+go run ./cmd/sightkick build ../examples/saucedemo          # compile the manifest against the corpus
+go run ./cmd/sightkick build --verify ../examples/saucedemo # + check returns against captured snapshots
 ```
 
 `--verify` needs captured snapshots, which aren't checked in (`.sightmap/snapshots/` is gitignored —
@@ -45,7 +45,7 @@ and `--via cli` (the default `--via webmcp` needs a sightmap release this enviro
 
 ```sh
 sightmap browser start --detach --headless --url https://www.saucedemo.com/
-go run . call ../examples/saucedemo log_in --param username=standard_user --param password=secret_sauce --via cli
+go run ./cmd/sightkick call ../examples/saucedemo log_in --param username=standard_user --param password=secret_sauce --via cli
 ```
 
 ### The password-breach dialog

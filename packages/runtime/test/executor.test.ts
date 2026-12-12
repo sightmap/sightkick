@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 // The runtime consumes the generator's real output: this JSON is the golden IR
 // the Go generator emits for examples/todo. Importing it here tests across the
 // IR firewall end-to-end.
-import todoIr from "../../../generator/internal/gen/testdata/todo.ir.json";
+import todoIr from "../../../go/internal/gen/testdata/todo.ir.json";
 import { boot } from "../src/index.js";
 import { execActions, projectFragments, runTool, scopedFragments } from "../src/executor.js";
 import type { IR, Query, Step, Tool } from "../src/ir.js";

@@ -6,7 +6,7 @@
 import { boot } from "../src/boot.js";
 import { createClient } from "../src/client.js";
 import { mountTodo } from "./todo-app.js";
-import ir from "../../../generator/internal/gen/testdata/todo.ir.json";
+import ir from "../../../go/internal/gen/testdata/todo.ir.json";
 
 mountTodo(document.querySelector("#app"));
 

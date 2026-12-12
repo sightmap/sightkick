@@ -48,16 +48,17 @@ sightkick + sightmap skills to `~/.agents/skills` (`--target DIR` to place
 them elsewhere) so an agent picks up `sightkick-authoring`/`sightkick-debug`
 without any extra setup.
 
-Building from source instead: see **Try the generator** below.
+Building from source instead: see **Try the CLI** below.
 
 ## Layout
 
 ```
-generator/     # Go CLI: .sightkick/ tool layer + .sightmap corpus -> IR (JSON)
+go/            # Go module: the `sightkick` CLI (cmd/sightkick) + the compiler,
+               #   .sightkick/ tool layer + .sightmap corpus -> IR (JSON)
                #   (consumes github.com/sightmap/sightmap/go); embeds + installs the skills
 packages/
   runtime/     # browser: boot + atomic-tool execution + WebMCP registration
-skills/        # canonical agent skills (sightkick-debug); embedded into the generator
+skills/        # canonical agent skills (sightkick-debug); embedded into the CLI
 examples/
   todo/        # single-view example (tools + same-view guidance)
   search/      # two-view example (transition + cross-view guidance + rich returns)
@@ -90,13 +91,13 @@ The compiled IR has exactly one shape; three things can execute it:
 "canonical" than the other — they're peers over the same IR, chosen by what's available on the
 target page (a runtime install) versus what's always available (a running browser session).
 
-## Try the generator
+## Try the CLI
 
 ```sh
-cd generator
-go run . build ../examples/todo
-go run . outline ../examples/todo             # cheaper: journeys + every tool's one-liner
-go run . explain ../examples/todo --json add_todo
+cd go
+go run ./cmd/sightkick build ../examples/todo
+go run ./cmd/sightkick outline ../examples/todo             # cheaper: journeys + every tool's one-liner
+go run ./cmd/sightkick explain ../examples/todo --json add_todo
 ```
 
 This compiles `examples/todo/.sightkick/` against
@@ -174,7 +175,7 @@ rationale live in [`vendor/webmcp-tool/NOTES.md`](vendor/webmcp-tool/NOTES.md).
 
 Early, but end-to-end for the single-page and SPA cases:
 
-- **Generator** (Go) compiles corpus + manifest → IR. `cd generator && go test ./...`
+- **Generator** (Go) compiles corpus + manifest → IR. `cd go && go test ./...`
   (golden-IR check on the todo/search examples).
 - **Runtime** (TS) executes IR tools against the live DOM as real WebMCP tools.
   `cd packages/runtime && pnpm test` drives the fixtures with the generator's
@@ -183,7 +184,7 @@ Early, but end-to-end for the single-page and SPA cases:
 Tools register **per view** (only the current view's tools are offered), and a
 cross-view edge yields `after_navigation` guidance ("read the results there"),
 confirmed end-to-end by the `search` example
-(`generator/.../testdata/search.ir.json` driven by a runtime test across a
+(`go/internal/gen/testdata/search.ir.json` driven by a runtime test across a
 simulated navigation), with rich returns (machine ids + human fields) and
 same-page idempotency guards.
 

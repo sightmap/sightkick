@@ -13,29 +13,30 @@ notes.
 
 | Path | What it is |
 |---|---|
-| `generator/` | Go CLI: `.sightkick/` tool layer + `.sightmap` corpus → IR JSON. Consumes `github.com/sightmap/sightmap/go` (pinned). Also embeds + installs the agent skills (`sightkick skills install`). |
+| `go/` | Go module (`sightkick`): the CLI (`cmd/sightkick/`, builds the `sightkick` binary) and the compiler, `.sightkick/` tool layer + `.sightmap` corpus → IR JSON. Consumes `github.com/sightmap/sightmap/go` (pinned). Also embeds + installs the agent skills (`sightkick skills install`). |
 | `packages/runtime/` | TS: boots the IR, executes atomic tools against the live DOM, registers `document.modelContext`. |
-| `skills/` | Canonical agent skills (`sightkick-debug`). Embedded into the generator (`generator/skills/`, generated) and installable via the CLI. |
+| `skills/` | Canonical agent skills (`sightkick-debug`). Embedded into the CLI (`go/skills/`, generated) and installable via the CLI. |
 | `examples/` | `todo` (single view), `search` (two-view SPA), `saucedemo` (real external site, no app shipped — see `docs/scenario-testing.md`). |
 | `docs/scenario-testing.md` | Scenario → corpus → tools/journeys → plan, worked end to end; states what's built vs. designed. |
 | `scripts/run-plan.mjs` | Replays a stored plan (`examples/saucedemo/plans/*.json`) with no agent; drift-checks it against the scenario file and the compiled manifest first. |
-| `vendor/webmcp-tool/` | WebMCP inspector extension, vendored from upstream (`npm run vendor-inspector`) and embedded into the CLI (`generator/webmcpinspector/`) so `sightkick browser --webmcp` auto-loads it. See its [`NOTES.md`](vendor/webmcp-tool/NOTES.md). |
+| `vendor/webmcp-tool/` | WebMCP inspector extension, vendored from upstream (`npm run vendor-inspector`) and embedded into the CLI (`go/webmcpinspector/`) so `sightkick browser --webmcp` auto-loads it. See its [`NOTES.md`](vendor/webmcp-tool/NOTES.md). |
 
 ## Build / test
 
 ```sh
 pnpm install && pnpm build     # -r across packages; builds the runtime bundle
 pnpm test                      # -r; runtime golden-IR tests
-cd generator && go test ./...  # generator golden-IR check
+cd go && go test ./...  # golden-IR check + CLI tests
+cd go && go build ./cmd/sightkick  # the CLI binary (module `sightkick`; main package is cmd/sightkick/)
 ```
 
-To (re)compile an example's IR: `cd generator && go run . build ../examples/<name>`.
+To (re)compile an example's IR: `cd go && go run ./cmd/sightkick build ../examples/<name>`.
 
 After editing the canonical skills under `skills/`, regenerate the embedded copy
 and confirm no drift (this is the CI "Verify" step):
 
 ```sh
-cd generator
+cd go
 go build ./... && go generate ./skills/... && git diff --exit-code -- skills && go test ./...
 ```
 
@@ -45,7 +46,7 @@ rebuild it and re-sync the embedded copy, then commit both:
 
 ```sh
 pnpm --filter @sightkick/runtime build          # -> packages/runtime/dist/sightkick-runtime.js
-cd generator && go generate ./runtimebundle/... # copies it to generator/runtimebundle/
+cd go && go generate ./runtimebundle/... # copies it to go/runtimebundle/
 ```
 
 CI's runtime job rebuilds the bundle and fails on any drift from the committed
@@ -57,21 +58,21 @@ committed in the first place.
 The **WebMCP inspector** is embedded the same way so `sightkick browser --webmcp`
 can auto-load it. Its canonical copy at `vendor/webmcp-tool/unpacked/` is vendored
 from upstream (built from source — see `vendor/webmcp-tool/NOTES.md`) and the
-embedded copy under `generator/webmcpinspector/` is generated. To bump it:
+embedded copy under `go/webmcpinspector/` is generated. To bump it:
 
 ```sh
 npm run vendor-inspector                          # pull + build a newer upstream pin
-cd generator && go generate ./webmcpinspector/... # sync the embedded copy
+cd go && go generate ./webmcpinspector/... # sync the embedded copy
 ```
 
-Commit both the `vendor/` and `generator/webmcpinspector/` copies; CI fails on
+Commit both the `vendor/` and `go/webmcpinspector/` copies; CI fails on
 drift. Don't hand-edit either.
 
 ### Regenerating the embedded copies
 
 Three committed artifacts are generated, not hand-written — the runtime bundle,
-the skills (`generator/skills/`), and the WebMCP inspector
-(`generator/webmcpinspector/`) — and CI has a drift check for each. `pnpm regen`
+the skills (`go/skills/`), and the WebMCP inspector
+(`go/webmcpinspector/`) — and CI has a drift check for each. `pnpm regen`
 rebuilds all three; the per-artifact `pnpm regen:runtime`, `pnpm regen:skills`,
 and `pnpm regen:inspector` do one at a time.
 
@@ -102,5 +103,5 @@ Chrome-for-Testing flags and their rationale live in
   about sightmap constructs.
 - `examples/*/.sightmap/config.yaml` is force-added — the repo `.gitignore` has a
   broad `config.yaml` rule, so `git add -f` new example configs.
-- Don't hand-edit the generated embedded skills under `generator/skills/` — edit
+- Don't hand-edit the generated embedded skills under `go/skills/` — edit
   the canonical copy in `skills/` and regenerate.

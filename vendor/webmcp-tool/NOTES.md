@@ -8,7 +8,7 @@ so it can be loaded into our Chrome-for-Testing instance alongside the sightmap
 overlay to drive injected sightkick tools with a real WebMCP client.
 
 `sightkick browser <corpus> --webmcp` **auto-loads this inspector** (it's embedded
-in the CLI via `generator/webmcpinspector/`), so day to day you don't touch these
+in the CLI via `go/webmcpinspector/`), so day to day you don't touch these
 files. This directory is the canonical vendored copy that the embed is generated
 from — plus the notes below on how it's produced and the Chrome gotchas.
 
@@ -20,7 +20,7 @@ from upstream with:
 ```sh
 npm run vendor-inspector            # pins the SHA in the script; or:
 node scripts/vendor-webmcp-inspector.mjs <ref>
-cd generator && go generate ./webmcpinspector/...   # sync the embedded copy
+cd go && go generate ./webmcpinspector/...   # sync the embedded copy
 ```
 
 The script (`scripts/vendor-webmcp-inspector.mjs`) pins an upstream commit,

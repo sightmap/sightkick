@@ -1,6 +1,6 @@
 // Vendor the WebMCP inspector extension from its upstream source repo into
 // vendor/webmcp-tool/unpacked/ — the copy `sightkick browser --webmcp`
-// auto-loads (via the embedded copy under generator/webmcpinspector/).
+// auto-loads (via the embedded copy under go/webmcpinspector/).
 //
 // Upstream: https://github.com/beaufortfrancois/model-context-tool-inspector
 // (Apache-2.0). The repo does NOT commit the bundled @google/genai payload;
@@ -15,7 +15,7 @@
 // where <ref> is a commit SHA / tag / branch (default: the pinned SHA below).
 //
 // After running, regenerate the embedded Go copy and commit both:
-//   cd generator && go generate ./webmcpinspector/...
+//   cd go && go generate ./webmcpinspector/...
 //
 // Requires: node >= 20 (global fetch), and `tar` + `npm` on PATH.
 
@@ -71,7 +71,7 @@ async function main() {
       `✓ vendored ${files.length} file(s) (extension v${version}) into ${path.relative(repoRoot, destDir)}`,
     );
     console.log(
-      "  next: cd generator && go generate ./webmcpinspector/...  (then commit both)",
+      "  next: cd go && go generate ./webmcpinspector/...  (then commit both)",
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

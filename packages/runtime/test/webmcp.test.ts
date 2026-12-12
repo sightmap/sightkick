@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import todoIr from "../../../generator/internal/gen/testdata/todo.ir.json";
+import todoIr from "../../../go/internal/gen/testdata/todo.ir.json";
 import { boot } from "../src/boot.js";
 import { createClient } from "../src/client.js";
 import type { ModelContext } from "../src/webmcp.js";

@@ -4,7 +4,7 @@ import { createClient } from "../src/client.js";
 import type { IR } from "../src/ir.js";
 // The generator's real output for examples/search — exercises view-scoped
 // registration, cross-view (after_navigation) guidance, and rich returns.
-import searchIr from "../../../generator/internal/gen/testdata/search.ir.json";
+import searchIr from "../../../go/internal/gen/testdata/search.ir.json";
 
 const ir = searchIr as unknown as IR;
 

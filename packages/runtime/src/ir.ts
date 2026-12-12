@@ -1,6 +1,6 @@
 /**
  * TypeScript mirror of the sightkick IR contract emitted by the Go generator
- * (generator/internal/gen/ir.go). This is the firewall: the runtime consumes
+ * (go/internal/gen/ir.go). This is the firewall: the runtime consumes
  * IR only and never sees a sightmap construct.
  *
  * Keep in sync with the Go structs. (A generated JSON Schema shared by both

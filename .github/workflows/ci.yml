@@ -21,14 +21,14 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.23"
-          cache-dependency-path: generator/go.sum
+          cache-dependency-path: go/go.sum
 
       - name: Build, drift-check, test
-        working-directory: generator
+        working-directory: go
         run: |
           go build ./...
           go generate ./skills/...
-          # go generate rewrites the embedded copy (generator/skills = ./skills here);
+          # go generate rewrites the embedded copy (go/skills = ./skills here);
           # any diff means it drifted from the canonical <repo>/skills source.
           git diff --exit-code -- skills || {
             echo "::error::embedded skills are out of sync — run 'go generate ./skills/...' and commit"; exit 1;
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.23"
-          cache-dependency-path: generator/go.sum
+          cache-dependency-path: go/go.sum
 
       - run: pnpm install --frozen-lockfile
 
@@ -71,9 +71,9 @@ jobs:
           pnpm -r test
 
       # pnpm -r build produced packages/runtime/dist/sightkick-runtime.js; the
-      # copy embedded in the Go binary (generator/runtimebundle) must match it.
+      # copy embedded in the Go binary (go/runtimebundle) must match it.
       - name: Embedded runtime bundle in sync
-        working-directory: generator
+        working-directory: go
         run: |
           go generate ./runtimebundle/...
           git diff --exit-code -- runtimebundle || {

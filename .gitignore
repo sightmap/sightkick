@@ -15,5 +15,5 @@ config.yaml
 **/.sightmap/snapshots/
 
 # release build outputs (goreleaser + npm packaging)
-generator/dist/
+go/dist/
 npm-staging/

@@ -6,7 +6,7 @@
 // side effect doesn't run — we boot explicitly below.
 import { boot } from "../src/boot.js";
 import { createClient } from "../src/client.js";
-import ir from "../../../generator/internal/gen/testdata/search.ir.json";
+import ir from "../../../go/internal/gen/testdata/search.ir.json";
 
 const DATA = [
   { id: "f1", title: "Alpha Air — 8:00am nonstop", price: "$211" },
