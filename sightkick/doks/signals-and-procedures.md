@@ -335,6 +335,13 @@ captures exists for.
 
 ### 5.7 Scenarios and environments
 
+> **Superseded by §19.** `scenarios:` are gone. A fault or delay is now a named *condition*
+> (`conditions:`, a parameterized signal over events the user can't cause), a check says
+> `condition: {fail: {request: AddTodo}}`, and each environment's `condition:` binding says how it
+> causes it (an app hook, or generic request interception). `environments: scenarios: [...]` became
+> those bindings. What follows describes the design as it was first sketched; the effects idea
+> survives as a condition's `observed:`.
+
 A scenario is a fault or data condition a harness can arm, listed with its effects:
 
 ```yaml
@@ -882,6 +889,13 @@ click landing before the app was ready (seen once, not reproduced).
 
 ## 15. Fixtures: the data a check assumes (sightkick-3bb7)
 
+> **Superseded by §19.** sightkick has no `fixtures:` any more: no `$fixture.` reference, no check
+> `fixture:`, no `values` / `setup` / `relational` classification, no `unused` fixture finding. Seed
+> data belongs to the app (in potemkin, `server/seeds.yaml`, loaded by the server). A check says
+> `given:` a precondition, whose captures replace reading rows from a data file, and each
+> environment's `establish:` binding says how to reach it. The section below is the record of what
+> was built and why it was replaced.
+
 Checks used to hard-code seed text and ids ("Buy oat milk", `seed-3`, "four todos, one completed")
 that only a README table stated, so a builder couldn't know what data the checks assumed and a
 check depended on it silently. A **fixture** is a named dataset the app can be reset to; the checks
@@ -1204,3 +1218,164 @@ passes the resolved directory.
 
 **Open.** Instances are not persisted (a restart drops them and a client's next call is a 401). The
 session key is 48 random bits in a cookie: it keeps clients apart, it is not authentication.
+
+## 19. Preconditions, conditions and bindings (sightkick-33cd)
+
+Joel's line: sightkick says **what must hold** and **what the app does**; the app says **how to get
+into that state**. A check no longer names data. It names a *precondition* (a state in the signal
+vocabulary, which may capture values) and, for a fault, a *condition* (a named signal over events the
+user can't cause). Each environment *binds* those names to an app hook, a launch parameter, a
+procedure through the UI, or generic request interception. sightkick runs the binding and then
+**verifies** it did its job, so a hook that stopped working fails as an *error*, not as a mysterious
+failure and never as a pass. This replaces `fixtures:` (§15) and `scenarios:` (§5.7). It was built on
+village/todo, which is its exemplar (potemkin `village/todo/.sightkick/`).
+
+### Where things live
+
+`.sightkick/*.yaml` is still every file merged, and nothing depends on a name. The convention is by
+purpose, signals versus testing:
+
+| File | Holds |
+|---|---|
+| `signals.yaml` | `signals:`, the behaviour vocabulary. Enough for recognition in captured sessions and WebMCP; it names no seed, hook or fault. |
+| `checks.yaml` | `preconditions:`, `conditions:`, `checks:`, `out-of-scope:`. |
+| `environments.yaml` | `environments:` with their bindings. |
+
+(The style layer, `style-file:`, is unchanged.) Seed data is not in this directory at all.
+
+### Preconditions
+
+```yaml
+preconditions:
+  - name: OnList
+    holds:
+      - at: TodoList                       # a view; `at:` and `state:` are the two forms
+      - state: 'ListStatus[status=loading]'
+        negate: true
+      - state: FilterBar
+  - name: HasOpenTodo
+    extends: OnList                        # the parent's states hold first
+    holds:
+      - state: 'TodoItem[completed=false][id=$id][text=$text]'
+    yields: {id: $id, text: $text}
+```
+
+`holds:` is a list of zero-width states in the signal grammar (§2): `state:` takes anything a state
+takes (a component query with predicates, `{list: ..., field: ..., as: $xs}`, `storage`, `history`),
+`at:` a view, and `negate: true` flips either. A capture on a state binds the **first** match, which
+on a known seed is deterministic and in a capture is exactly "some open row". `extends:` chains (a
+cycle is an error). `yields:` names what a check may read.
+
+A check says `given: HasOpenTodo`. The yields are in scope for its `drive:` (`with: {id: $id}`) and
+its `expect:` / `without:`. A drive step may name a result for later steps with
+`yields: {id: $older}` (it is `with: {id: $older}` on a result), which is how
+`list-is-oldest-first` says "the first row I added is before the second".
+
+**In a test:** the environment's `establish:` binding runs, then every state of `holds:` is verified
+against the page, in order, parent first. A state that doesn't hold is an **error**, `precondition not
+met: HasOpenTodo`, with the state and what the page showed. It is never `fail`: an `xfail:` check with
+an unmet precondition is still an error.
+
+**In recognition:** `given:` is recognized at the **start of the drive's span**. The precondition's
+states are the span's leading states, judged on the last sample at or before the span's first event
+(§14's rule for a leading state; `at:` is read from the record's navigations). A record that never
+sampled a state before the span starts says *unobserved*, not *held*.
+
+### Conditions
+
+```yaml
+conditions:
+  - name: fail
+    params: [request]
+    observed: {response: '{{request}}[status>=500]'}
+  - name: latency
+    params: [request, ms]
+    observed: {response: '{{request}}[duration>={{ms}}]'}
+```
+
+`observed:` is any match pattern (a `seq:` can say "answers out of order"). A check instantiates it:
+`condition: {fail: {request: AddTodo}}` (or `{fail: AddTodo}` for a one-parameter condition) makes
+`{response: 'AddTodo[status>=500]'}`. `{{param}}` is substituted in the pattern's strings and the
+range operators survive. Parameters name corpus requests, not URL paths: paths are the app's
+business, and the binding derives them.
+
+**In a test:** the environment's `condition:` binding runs, then the check drives, then the drive's
+record must **recognize** `observed:`. If it doesn't, the result is an **error**, `condition not met`,
+named first (a drive that then failed waiting for the faulted response is explained by it). So a
+`?fail=` that silently stopped working can't make `add-fails-keeps-the-text` pass.
+
+**In recognition:** a span counts only if `observed:` occurs inside it.
+
+Conditions replace scenarios, and the arming code went with them. The planner no longer hoists a
+scenario, and `needScenario` is gone: a fault the signal observes is an ordinary observed response,
+and which environments can cause it is lint's runnability table, not a planner error. `--scenario`
+became `--condition NAME[:k=v,...]` (and `--given NAME`) on `signals run`.
+
+### Bindings
+
+`environments.X.establish: {Precondition: binding}` and `environments.X.condition: {Condition:
+binding}`. One kind per binding:
+
+| Kind | Example | Meaning |
+|---|---|---|
+| `url:` | `'/?fixture=seed'`, `'?fail={{path(request)}}'` | Load the URL. An `establish` URL is a path and query; a `condition` URL is a query added to the page's. Templates: `{{param}}`, `{{path(param)}}` (the corpus route of the request the parameter names, up to a `:id` segment, so `/api/todos/` for `UpdateTodo`), `{{method(param)}}`. |
+| `http:` | `{method: POST, path: '/api/__fixture__?name=empty', body: '...'}` | Call the endpoint from the page (its own cookies), then load (a precondition) or just call (a condition). Method defaults to POST. |
+| `launch:` | `{fixture: seed}` | A device's launch parameters. Maps onto what the device backend already does: the query written to `potemkinParams`, then a relaunch. |
+| `procedure:` | `{procedure: [AddTodo, ToggleTodo], from: OnList, with: {text: A done row}}` | Perform signals through the app's own UI, starting from another precondition (`from:`). `with:` entries apply to every signal that has that parameter; a step may be `{signal: S, with: {...}}`. Fine for the last step, not for bulk state. Only establishes. |
+| `driver:` | `{intercept: '{{request}}', status: 500}` or `{delay: '{{ms}}'}` | Request interception through sightmap's `browser intercept add REQUEST [--status N] [--delay MS] [--abort]`. Only causes a condition. Rules are removed after each check (`intercept clear`). A sightmap without the verb is "not supported by this sightmap", an error. |
+| none | | The check isn't runnable as a test there (lint says `-`). |
+
+A binding for a name that doesn't exist, a template that names no parameter, `launch:` on a web
+environment, `url:` on a device, a procedure cycle, a `from:` that isn't a precondition: each is a lint
+error with a did-you-mean where a name was wrong.
+
+**Order, as built.** Reset (clear storage, resize); establish the precondition on a *healthy* app
+(the hook, then any procedures, which run without the condition so a fault can't break the setup);
+verify `holds:`; then cause the conditions (a `url:` or `launch:` condition is carried by the drive's
+load, or by the reload the runner makes before a drive that doesn't start with a navigation; on a
+device that relaunch keeps the establishing launch parameters, because a relaunch is a new server
+instance); drive; verify `observed:`; judge `expect:` and `without:`.
+
+### `expect:` and `without:` take patterns
+
+Both take a signal name **or any match element**: `state:`, `where:`, `seq:`, `within:`,
+`response:`, ... The recognizer already judges patterns (§14); the parser now accepts them, and there
+is one evaluation path. A pattern earns a signal name when it is worth recognizing alone or is used
+in several places (`OldestFirst` and `EmptyFilter` were predicates one check asserted: they moved
+inline). Inline patterns read the captures the check has in scope.
+
+### Lint
+
+Per check and environment, how it can run:
+
+| Mode | Means |
+|---|---|
+| `test` | `given:` established and verified, condition caused and verified, drive performed |
+| `test (procedure)` | the same, with a precondition reached through the UI |
+| `test (driver)` | the same, with a condition caused by request interception |
+| `recognize` | the environment only observes: the check is found in captured sessions |
+| `-` | neither; the reason is printed under the table |
+
+A check naming an environment where it is `-` is an error (`check.cannot-run`). `--on ENV` skips what
+isn't `test` there. Coverage: a precondition no check is given (and none that extends it), or a
+condition no check runs under, is `unused` (and `out-of-scope: {unused: NAME, why: ...}` excuses it).
+The fixture classification (`values` / `setup` / `relational`) is gone; captures replace it. A check
+that reads a list's order inline counts for the `unordered` finding.
+
+### What the exemplar showed
+
+- **Verification earns its keep.** A bad seed name (`/?fixture=emtpy`; the server falls back to
+  `seed` with one warning) gives `precondition not met: EmptyList: want no TodoItem, saw 4 matches`.
+  A `?fail=` for the wrong path gives `condition not met: fail(request=AddTodo)`, with the responses
+  the drive did see. In neither case does the check pass.
+- **A timer and the log disagree by a millisecond.** A 2000 ms delay is logged as 1999 ms, so
+  `latency` takes `min` (the least that counts as seen) beside `ms` (what the binding asks for).
+  The first run of `loading-shows-status` failed on exactly this, as "condition not met".
+- **A procedure binding needs `with:`.** `MixedList` through the UI is two adds and a toggle, which
+  needs different texts for the rows, so it is three steps with their own `with:`.
+- **Recognition.** A capture's checks are reported by `signals recognize` as natural experiments, each
+  span with its binds, counted or not, and whether `given:` held where it started.
+- **Left open.** Which row a capture picks is "the first match" (no `pick:` yet). One hook that
+  establishes several preconditions is written once per precondition. A potemkin binding set shared
+  by every app would keep `?fixture=` and `?fail=` in one place. Invariants (shared predicates judged
+  over any record, such as `UncaughtError` and `CountFollows`) are deferred (sightkick-985d).
