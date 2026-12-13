@@ -16,9 +16,9 @@ sightkick: it belongs to the app (here, potemkin's server).
 
 | File | Layer | What changed from today |
 |---|---|---|
-| `.sightkick/signals.yaml` | sightkick | unchanged except `OldestFirst` (relational now) and no `$fixture.` references |
+| `.sightkick/signals.yaml` | sightkick | unchanged except the predicates (`OldestFirst`, `EmptyFilter`) move inline into checks, and no `$fixture.` references |
 | `.sightkick/preconditions.yaml` | sightkick | **new**: named states, with captures |
-| `.sightkick/checks.yaml` | sightkick | `fixture:` becomes `given:`; values come from captures, not fixture rows |
+| `.sightkick/checks.yaml` | sightkick | `fixture:` becomes `given:`; values come from captures, not fixture rows; `expect:` takes inline patterns |
 | `.sightkick/environments.yaml` | sightkick (file), app (bindings) | `scenarios: arm:` becomes per-environment `establish:` / `condition:` bindings |
 | `server/seeds.yaml` | potemkin | the old `fixtures.yaml` rows: app data, loaded by the server |
 
@@ -34,6 +34,29 @@ sightkick: it belongs to the app (here, potemkin's server).
 A check runs in an environment only if its `given:` can be established or recognized there and
 its `condition:` (fault) can be caused or recognized there. Lint reports, per check and
 environment, which; see the bottom of `checks.yaml`.
+
+## Vocabulary
+
+- **signals:** named, reusable patterns: behaviour (`AddTodo`), failure behaviour (`AddFails`),
+  defects (`UncaughtError`). A pattern earns a name when it's worth recognizing on its own or is
+  used in several places.
+- **preconditions:** named states that may capture values; can `extend:` another.
+- **conditions:** named signals over events the user can't cause, which some environments cause.
+- **checks:** `given:`, `condition:`, `drive:`, and `expect:` / `without:` as named signals or
+  inline patterns.
+- (Idea, not in the sketch: **invariants**, shared predicates judged over any record. sightkick-985d.)
+
+## Bindings are verified, not trusted
+
+A binding is opaque, so sightkick checks it did its job:
+
+| | Checked when | If it doesn't hold |
+|---|---|---|
+| `given:` | after the binding, before driving | "precondition not met": an error, not a fail |
+| `condition:` | during the drive, by recognizing `observed:` in the record | "condition not met": an error, not a fail |
+
+A `?fail=` hook that silently stopped working can't make `add-fails-keeps-the-text` pass
+vacuously. In capture mode the same tests decide whether a span counts.
 
 ## What each binding kind means
 

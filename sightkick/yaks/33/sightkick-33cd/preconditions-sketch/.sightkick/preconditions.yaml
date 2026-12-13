@@ -46,9 +46,13 @@ preconditions:
       - state: 'TodoItem[completed=true][id=$done]'
     yields: {open: $open, done: $done}
 
-# Conditions: faults and slowness a check runs under. Declared by what they look like, so a
-# captured session that met one (a real 500) counts. Parameters name corpus requests, not URL
-# paths: that is the app's business (the binding).
+# Conditions: named, parameterized signals over events the user can't cause, which some
+# environments can cause anyway (a fault, slowness). observed: is an ordinary match pattern, most
+# often one response, but any pattern in the signal grammar (a seq: for "answers out of order").
+# A check's `condition: {fail: {request: AddTodo}}` instantiates it as {response: 'AddTodo[status>=500]'}:
+# the environment's binding tries to cause it, and sightkick verifies the drive's record shows it.
+# A captured span counts only if it shows it too. Parameters name corpus requests, not URL paths:
+# those are the app's business (the binding).
 conditions:
   - name: fail
     params: [request]

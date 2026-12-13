@@ -1,6 +1,6 @@
 # todo's behaviour, as in village/todo/.sightkick/signals.yaml (potemkin), restructured per the
-# sketch's README. Signals are unchanged except OldestFirst (relational) and the fixture-hook
-# signal (gone). Scenarios, environments and checks moved to their own files; there is no
+# sketch's README. Signals are unchanged except that the two predicates (OldestFirst,
+# EmptyFilter) moved inline into checks and the fixture-hook signal is gone. Scenarios, environments and checks moved to their own files; there is no
 # `style-file:` (the look is potemkin's, compiled into ordinary checks there) and no `$fixture.`
 # reference anywhere.
 version: 1
@@ -142,21 +142,8 @@ signals:
           within: 2s
         - state: 'ItemCount[count=$left]'
 
-  # Nothing to show: the status line replaces the list.
-  - name: EmptyFilter
-    match:
-      seq:
-        - state: {list: TodoItem, field: id, as: $ids}
-          where: count($ids) == 0
-        - state: 'ListStatus[status=empty][text="Nothing here yet."]'
-
-  # The list is oldest first: of two todos, the one created first shows first. Was: the seed's four
-  # ids in fixture order. Relational now, so it holds on any list and over captured sessions.
-  - name: OldestFirst
-    params: [first, second]
-    match:
-      state: {list: TodoItem, field: id, as: $ids}
-      where: before($ids, $first, $second)
+  # Gone: EmptyFilter and OldestFirst. They were predicates a check asserts, not behaviour worth
+  # recognizing on its own; they are inline in checks.yaml's expect: now.
 
   # --- failure -------------------------------------------------------------------------
 

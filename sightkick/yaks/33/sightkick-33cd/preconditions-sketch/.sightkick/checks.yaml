@@ -5,7 +5,14 @@
 #   given:      a precondition (preconditions.yaml); its captures are in scope below. Omitted: none.
 #   condition:  a fault the drive runs under (preconditions.yaml `conditions:`).
 #   drive:      a signal performed (test) or recognized (capture), with its parameters.
-#   expect:     must match in the record; without: must not.
+#   expect:     a pattern that must match in the record: a named signal, or any match element
+#               inline (state:, where:, seq:, within:). without: must not match.
+#
+# Verification. A binding is opaque, so sightkick checks it did its job: given: is verified after
+# setup and before driving ("precondition not met"), and a condition's observed: pattern must be
+# recognized during the drive ("condition not met"). Both are errors, not failures: a hook that
+# stopped working can't make a check pass for the wrong reason. In a capture, the same tests decide
+# whether a span counts.
 version: 1
 
 checks:
@@ -26,7 +33,9 @@ checks:
         - signal: AddTodo
           with: {text: Book the dentist}
           yields: {id: $newer}
-    expect: {signal: OldestFirst, with: {first: $older, second: $newer}}
+    expect:                                          # inline: was the OldestFirst signal
+      state: {list: TodoItem, field: id, as: $ids}
+      where: before($ids, $older, $newer)
 
   - name: add-with-enter
     given: OnList
@@ -75,20 +84,24 @@ checks:
         - signal: ChooseFilter
           with: {filter: completed}
         - signal: ClearCompleted
-    expect: {signal: EmptyFilter}
+    expect:
+      state: 'ListStatus[status=empty][text="Nothing here yet."]'
 
   # Was: `fixture: empty`. The starting state is the thing under test, so it is the given.
   - name: empty-list-says-so
     given: EmptyList
     drive: {signal: ChooseFilter, with: {filter: active}}
-    expect: {signal: EmptyFilter}
+    expect:                                          # inline: was the EmptyFilter signal
+      state: 'ListStatus[status=empty][text="Nothing here yet."]'
 
   # No given: the drive starts with its own navigation.
   - name: loading-shows-status
     condition: {latency: {request: ListTodos, ms: 2000}}
     drive: {signal: LoadList}
 
-  # Was: `scenario: {fail: /api/todos}`, a URL fragment. Now a corpus request.
+  # Was: `scenario: {fail: /api/todos}`, a URL fragment. Now a corpus request. The condition's
+  # observed: becomes {response: 'AddTodo[status>=500]'}; unless the drive's record shows it, the
+  # check is an error ("condition not met"), never a pass.
   - name: add-fails-keeps-the-text
     given: OnList
     condition: {fail: {request: AddTodo}}
