@@ -1379,3 +1379,9 @@ that reads a list's order inline counts for the `unordered` finding.
   establishes several preconditions is written once per precondition. A potemkin binding set shared
   by every app would keep `?fixture=` and `?fail=` in one place. Invariants (shared predicates judged
   over any record, such as `UncaughtError` and `CountFollows`) are deferred (sightkick-985d).
+
+#### 2026-12-13T21:10:20Z
+
+*signals-design*
+
+§19 Preconditions, conditions and bindings added; §5.7 (scenarios) and §15 (fixtures) marked superseded. Built in sightkick 5b1d25f and 5f48a0d, exemplified by potemkin village/todo (24f5f1fa).
