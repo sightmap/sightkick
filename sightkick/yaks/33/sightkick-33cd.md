@@ -1,7 +1,7 @@
 ---
 id: sightkick-33cd
 title: Preconditions and bindings in place of fixtures (design sketch)
-status: shaving
+status: shorn
 type: feature
 priority: 3
 created: '2026-12-12T23:43:43Z'
@@ -37,3 +37,15 @@ potemkin (main, 24f5f1fa): village/todo migrated. .sightkick/ split into signals
 Differences from the sketch: latency takes a min parameter beside ms (a 2000 ms delay is logged as 1999); a procedure binding needs its own with: per step for MixedList; sightkick lists 15 behaviour checks (the sketch said 16; unknown-fixture-falls-back-to-seed moved to server/serve.test.ts). A check with no env: defaults to test-cli when that environment exists.
 
 Proof: sightkick gate green; lint --strict --coverage clean on todo; judge.sh passed 4 times (15/15, 31/31 style, gallery, typecheck); --on test-ios 15/15 on iOS 26.2; planted bugs: web 14/14, gallery 3/3, server 3/3 on web and on iOS, iOS-only 5/5, no false blame; test-web-generic 14 pass + 1 skip (EmptyList unbound by design) on a sightmap with browser intercept; error paths shown (precondition not met: EmptyList with a bad seed name; condition not met: fail(AddTodo) with a wrong path); npm test 445/445, typecheck clean.
+
+#### 2026-12-13T21:10:24Z
+
+*signals-design · kind: move · from: shaving · to: shorn · thread: ksQQANpW1ROXRWmVe1i-j6eRDJLOALFeC5IBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: shaving -> shorn
+
+#### 2026-12-13T21:10:24Z
+
+*signals-design · kind: change*
+
+Preconditions, conditions and per-environment bindings replace fixtures and scenarios in signals checks; village/todo is the exemplar.
