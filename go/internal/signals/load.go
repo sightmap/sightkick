@@ -69,7 +69,7 @@ func Load(target string) (*Loaded, error) {
 		}
 	}
 
-	r := &resolver{d: d, s: s, sigs: map[string]*Signal{}, scens: map[string]*Scenario{}, envs: map[string]*Environment{}, fixes: map[string]*Fixture{}}
+	r := &resolver{d: d, s: s, sigs: map[string]*Signal{}, envs: map[string]*Environment{}, preconds: map[string]*Precondition{}, conds: map[string]*Condition{}}
 	for _, sg := range d.Signals {
 		if sg.Name == "" {
 			continue
@@ -80,15 +80,25 @@ func Load(target string) (*Loaded, error) {
 		}
 		r.sigs[sg.Name] = sg
 	}
-	for _, sc := range d.Scenarios {
-		if sc.Name == "" {
+	for _, pc := range d.Preconditions {
+		if pc.Name == "" {
 			continue
 		}
-		if _, dup := r.scens[sc.Name]; dup {
-			s.errorf(sc.Pos, "decl.duplicate", "duplicate scenario name %q", sc.Name)
+		if prev, dup := r.preconds[pc.Name]; dup {
+			s.errorf(pc.Pos, "decl.duplicate", "duplicate precondition name %q (first at %s:%d)", pc.Name, prev.Pos.File, prev.Pos.Line)
 			continue
 		}
-		r.scens[sc.Name] = sc
+		r.preconds[pc.Name] = pc
+	}
+	for _, c := range d.Conditions {
+		if c.Name == "" {
+			continue
+		}
+		if prev, dup := r.conds[c.Name]; dup {
+			s.errorf(c.Pos, "decl.duplicate", "duplicate condition name %q (first at %s:%d)", c.Name, prev.Pos.File, prev.Pos.Line)
+			continue
+		}
+		r.conds[c.Name] = c
 	}
 	for _, e := range d.Environments {
 		r.envs[e.Name] = e
@@ -111,14 +121,17 @@ func Load(target string) (*Loaded, error) {
 	} else {
 		l.Corpus = c
 		r.x = newIndex(c)
+		r.corpusRoutes, r.corpusMethods = map[string]string{}, map[string]string{}
+		for _, rd := range corpusRequests(c) {
+			r.corpusRoutes[rd.Name], r.corpusMethods[rd.Name] = rd.Route, rd.Method
+		}
 	}
 
 	// Names, then captures and cycles, then the checks that need both.
-	r.infos = analyzeAll(d, r.sigs, s)
-	r.fixtureDecls()
-	r.fixtureRefs()
+	r.infos, r.an = analyzeAll(d, r.sigs, s)
 	r.signals()
-	r.scenarios()
+	r.preconditions()
+	r.conditions()
 	r.environments()
 	r.style()
 	r.checks()

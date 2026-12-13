@@ -247,8 +247,6 @@ func (l *Loaded) unsupported(n *Node) string {
 	switch n.Kind {
 	case KRep:
 		return "`rep:` isn't recognized yet"
-	case KScenario:
-		return "`scenario:` is arming, not something a trace shows"
 	case KSubmit, KEnd:
 		return fmt.Sprintf("`%s:` isn't recorded by the CLI driver", n.Kind)
 	case KAppear, KVanish:
@@ -258,8 +256,11 @@ func (l *Loaded) unsupported(n *Node) string {
 			return "a state with no form"
 		}
 		switch n.State.Form {
-		case SAt, SStorage, SHistory:
+		case SStorage, SHistory:
 			return fmt.Sprintf("%s isn't sampled from the page yet", n.State.Describe())
+		case SAt:
+			// Read from the record's navigations (state() below), not sampled.
+			return ""
 		}
 		if _, ok := stateWatch(n.State); !ok {
 			return fmt.Sprintf("state %s can't be sampled: it needs a capture or an index on a component above the last, which can't be read before it is bound", n.State.Describe())
@@ -306,6 +307,11 @@ func yieldCapture(sg *Signal, in *info, key string) (string, bool) {
 			if y.Name == key && y.Single != "" {
 				return y.Single, true
 			}
+		}
+		// A parameter or read pins what the drive did (`with: {text: milk}`): the
+		// recognizer matches the occurrence that did exactly that.
+		if c, ok := in.byName[key]; ok && (c.Kind == CParam || c.Kind == CRead) {
+			return key, true
 		}
 		return "", false
 	}
@@ -385,6 +391,10 @@ type Recognition struct {
 // RecognizeSignal recognizes a named signal.
 // Its yields are the match's Binds.
 func (l *Loaded) RecognizeSignal(rec *Record, name string) *Recognition {
+	return l.recognizeSignalWith(rec, name, nil)
+}
+
+func (l *Loaded) recognizeSignalWith(rec *Record, name string, scope map[string]Value) *Recognition {
 	n := &Node{Kind: KSignal, Name: name}
 	if sg, in := l.r.sigs[name], l.r.infos[name]; sg != nil && in != nil {
 		for _, y := range in.yields {
@@ -393,13 +403,19 @@ func (l *Loaded) RecognizeSignal(rec *Record, name string) *Recognition {
 			}
 		}
 	}
-	return l.Recognize(rec, n)
+	return l.RecognizeWith(rec, n, scope)
 }
 
 // Recognize finds the matches of a pattern in a record. Each event may start a
 // match, and from a start the pattern takes its earliest completion. A pattern
 // with no events is evaluated once, on the settled page.
 func (l *Loaded) Recognize(rec *Record, root *Node) *Recognition {
+	return l.RecognizeWith(rec, root, nil)
+}
+
+// RecognizeWith is Recognize with captures already bound: what a check's
+// `given:` yielded and its drive bound, which its `expect:` reads.
+func (l *Loaded) RecognizeWith(rec *Record, root *Node, scope map[string]Value) *Recognition {
 	m := &matcher{l: l, rec: rec, hi: len(rec.Events), start: -1}
 	out := &Recognition{}
 	if why := l.CanJudge(root); len(why) > 0 {
@@ -407,12 +423,18 @@ func (l *Loaded) Recognize(rec *Record, root *Node) *Recognition {
 		return out
 	}
 	m.settled = !l.hasEvents(root, map[string]bool{})
-	newCtx := func() *mctx { return &mctx{f: newFrame("", nil)} }
+	newCtx := func() *mctx {
+		f := newFrame("", nil)
+		for k, v := range scope {
+			f.Vars[k] = v
+		}
+		return &mctx{f: f}
+	}
 	done := func(first int, startAt time.Time) kont {
 		return func(c *mctx, p pos) bool {
 			mt := Match{StartAt: startAt, EndAt: p.t, First: first, Last: p.idx - 1, Binds: map[string]string{}}
 			for k, v := range c.f.Vars {
-				if !v.List {
+				if _, given := scope[k]; !v.List && !given {
 					mt.Binds[k] = v.S
 				}
 			}
@@ -845,8 +867,34 @@ func bindLiteral(v *Val, got string, binds map[string]string, c *mctx) (map[stri
 // ---------------------------------------------------------------------------
 // states
 
+// atView judges `at: VIEW`: the page is at the view the latest navigation at or
+// before the point names. A record with no navigation says nothing about it.
+func (m *matcher) atView(n *Node, c *mctx, p pos, k kont) bool {
+	st := n.State
+	var last *Event
+	for _, e := range m.rec.Events {
+		if e.Kind == KNavigate && !e.At.After(p.t) && e.Target != nil {
+			last = e
+		}
+	}
+	if last == nil || len(last.Target.Parts) == 0 {
+		m.note(&m.unseen, fmt.Sprintf("%s: the record has no navigation before this point to say where the page was", st.Describe()))
+		return m.fail(p, "%s: no navigation to judge it by", st.Describe())
+	}
+	at := last.Target.Parts[0].Name == st.Query.Parts[0].Name
+	if at == st.Negate {
+		return m.fail(p, "%s: the page was at %s", st.Describe(), last.Target.Parts[0].Name)
+	}
+	p2 := p
+	p2.n++
+	return k(c, p2)
+}
+
 func (m *matcher) state(n *Node, c *mctx, p pos, k kont) bool {
 	st := n.State
+	if st.Form == SAt {
+		return m.atView(n, c, p, k)
+	}
 	w, _ := stateWatch(st)
 	var samples []*Obs
 	when := "after the previous element"

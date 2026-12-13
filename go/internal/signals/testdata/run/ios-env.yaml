@@ -2,22 +2,13 @@
 # one. `test-ios` can't cause `submit` (a key does it on a device), so a check driving one is skipped there.
 version: 1
 
-scenarios:
-  - name: fail
-    params: [path]
-    arm: {url: '?fail={{path}}', when: load}
-    effects:
-      - response: '*[path*={{path}}][status=500]'
-
 environments:
   test-cli:
     causes: [click, input, key, submit, navigate, reload, end]
-    scenarios: [fail]
     observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
   test-ios:
     platform: ios
     causes: [click, input, key, navigate, reload, end]
-    scenarios: [fail]
     observes: [click, input, key, navigate, request, response, message, appear, vanish, end, state]
 
 signals:

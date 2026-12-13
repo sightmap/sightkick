@@ -3,6 +3,7 @@ package signals
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -30,12 +31,15 @@ type Runner struct {
 	OnAct func(*Event)
 	// Viewport, when set, is the size the app is reset at (the environment's).
 	Viewport *Size
-	Now      func() time.Time
-	Sleep    func(time.Duration)
+	// Carry is the query the conditions in effect put on the page's URL (a
+	// hook's `?fail=...`). A navigation or reload carries it, so a load doesn't
+	// drop what the app was told. It is set per check, by the checker.
+	Carry url.Values
+	Now   func() time.Time
+	Sleep func(time.Duration)
 
 	trace   *Trace
 	t0      time.Time
-	armed   []ScenStep
 	netCur  int // a response must have an index at or past this
 	conCur  int
 	prev    time.Time            // when the previous element happened
@@ -84,7 +88,7 @@ func (r *Runner) Run(p *Plan) *Trace {
 	r.defaults()
 	r.t0 = r.Now()
 	r.sig = p.Signal
-	r.armed, r.depth, r.noted = nil, 0, map[string]bool{}
+	r.depth, r.noted = 0, map[string]bool{}
 	r.anchors = map[string]time.Time{}
 	r.prev = r.t0
 	t := &Trace{Signal: p.Signal, Env: p.Env, Policy: PolicyFirst, Base: r.Base, OK: true, Steps: []*TraceStep{}, Notes: append([]string(nil), p.Notes...)}
@@ -97,14 +101,10 @@ func (r *Runner) Run(p *Plan) *Trace {
 		}
 		return t
 	}
-	for _, st := range p.Hoisted {
-		r.applyStep(st)
-		t.Scenarios = append(t.Scenarios, describeStep(st))
-	}
 	if err := r.resetCursors(); err != nil {
 		return finish(err)
 	}
-	if len(r.armed) > 0 && !p.LoadFirst {
+	if len(r.Carry) > 0 && !p.LoadFirst {
 		if err := r.armNow(p); err != nil {
 			return finish(err)
 		}
@@ -116,37 +116,23 @@ func (r *Runner) Run(p *Plan) *Trace {
 	return finish(nil)
 }
 
-// armNow reloads the current page with the hoisted scenarios armed: a
-// scenario takes effect at the next load, and the procedure doesn't start with
-// one.
+// armNow reloads the current page with the conditions' query: the hook is read
+// at load, and the procedure doesn't start with a navigation that would carry it.
 func (r *Runner) armNow(p *Plan) error {
-	ts := r.begin("arm", OpArm, "scenario "+strings.Join(r.trace.Scenarios, ", "), "")
+	ts := r.begin("arm", OpGroup, "carry the conditions' query "+r.Carry.Encode(), "")
 	page, err := r.B.Page()
 	if err != nil {
 		return r.fin(ts, err)
 	}
-	target, err := r.applyArmed(page.URL)
+	target, err := r.carryQuery(page.URL)
 	if err != nil {
 		return r.fin(ts, err)
 	}
 	if err := r.load(target); err != nil {
 		return r.fin(ts, err)
 	}
-	ts.Did = "reloaded " + target + " with the scenario armed"
+	ts.Did = "reloaded " + target
 	return r.fin(ts, nil)
-}
-
-func (r *Runner) applyStep(st ScenStep) {
-	out := r.armed[:0:0]
-	for _, a := range r.armed {
-		if a.Name != st.Name {
-			out = append(out, a)
-		}
-	}
-	if !st.Clear {
-		out = append(out, st)
-	}
-	r.armed = out
 }
 
 // ---------------------------------------------------------------------------
@@ -302,13 +288,6 @@ func (r *Runner) exec(s *Step) error {
 		return r.group(s)
 	case OpRace:
 		return r.race(s)
-	case OpArm:
-		ts := r.begin(s.Path, OpArm, "scenario: "+describeScenSteps(s.Arm), "")
-		for _, st := range s.Arm {
-			r.applyStep(st)
-		}
-		ts.Did = "armed; takes effect at the next load"
-		return r.fin(ts, nil)
 	case OpCollect:
 		r.collect(s)
 		return nil
@@ -327,14 +306,6 @@ func (r *Runner) exec(s *Step) error {
 		r.anchors[s.Node.As] = r.prev
 	}
 	return r.fin(ts, err)
-}
-
-func describeScenSteps(steps []ScenStep) string {
-	var parts []string
-	for _, st := range steps {
-		parts = append(parts, describeStep(st))
-	}
-	return strings.Join(parts, ", ")
 }
 
 // desc renders an element with the captures that have values substituted.
@@ -536,7 +507,7 @@ func units(steps []*Step) [][]*Step {
 
 func hasAct(steps []*Step) bool {
 	for _, s := range steps {
-		if s.Op == OpAct || s.Op == OpArm || hasAct(s.Children) {
+		if s.Op == OpAct || hasAct(s.Children) {
 			return true
 		}
 		for _, b := range s.Branches {

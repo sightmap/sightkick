@@ -30,7 +30,6 @@ type info struct {
 // analyzer classifies captures for every signal, in dependency order.
 type analyzer struct {
 	sigs  map[string]*Signal
-	scens map[string]*Scenario
 	s     *sink
 	infos map[string]*info
 	state map[string]int // 1 visiting, 2 done
@@ -38,14 +37,14 @@ type analyzer struct {
 	cyc   map[string]bool
 }
 
-func analyzeAll(d *Doc, sigs map[string]*Signal, s *sink) map[string]*info {
+func analyzeAll(d *Doc, sigs map[string]*Signal, s *sink) (map[string]*info, *analyzer) {
 	a := &analyzer{sigs: sigs, s: s, infos: map[string]*info{}, state: map[string]int{}, cyc: map[string]bool{}}
 	for _, sg := range d.Signals {
 		if sigs[sg.Name] == sg {
 			a.analyze(sg.Name)
 		}
 	}
-	return a.infos
+	return a.infos, a
 }
 
 // analyze returns the info for a signal, analysing it first if needed. It
@@ -558,4 +557,21 @@ func (w *walker) checkExpr(n *Node, st *wstate, without bool) {
 		}
 	}
 	rec(ex.Root)
+}
+
+// analyzeNode classifies the captures of a pattern that is not a declared
+// signal: a check's drive, expect or without, or a precondition's holds. The
+// names in pre are already bound (what a precondition yields, or the captures
+// it inherits), so the pattern may read them.
+func (a *analyzer) analyzeNode(label string, root *Node, pre []string) *info {
+	sg := &Signal{Name: label, Match: root}
+	in := &info{sig: sg, byName: map[string]*Capture{}}
+	w := &walker{a: a, in: in}
+	st := &wstate{bound: map[string]*Capture{}}
+	for _, n := range pre {
+		st.bound[n] = &Capture{Name: n, Kind: CRead, Source: "the precondition the check is given"}
+	}
+	w.walk(root, st, false)
+	w.finish()
+	return in
 }

@@ -25,8 +25,8 @@ func cellText(c *Cell) string {
 // Render writes the report for a terminal or a golden file: diagnostics, each
 // signal's captures and yields, the environment matrix, and why not.
 func (r *Report) Render(w io.Writer) {
-	fmt.Fprintf(w, "%s: %d signal(s), %d scenario(s), %d environment(s), %d check(s)\n", r.App,
-		r.Counts["signals"], r.Counts["scenarios"], r.Counts["environments"], r.Counts["checks"])
+	fmt.Fprintf(w, "%s: %d signal(s), %d precondition(s), %d condition(s), %d environment(s), %d check(s)\n", r.App,
+		r.Counts["signals"], r.Counts["preconditions"], r.Counts["conditions"], r.Counts["environments"], r.Counts["checks"])
 
 	fmt.Fprintf(w, "\n## Diagnostics\n\n")
 	if len(r.Diagnostics) == 0 {
@@ -93,39 +93,59 @@ func (r *Report) Render(w io.Writer) {
 		}
 	}
 
-	if len(r.Fixtures) > 0 {
-		fmt.Fprintf(w, "\n## Fixtures\n\n")
-		rows := [][]string{{"Fixture", "holds", "armed by", "read by"}}
-		for _, f := range r.Fixtures {
-			var holds []string
-			for _, k := range sortedIntKeys(f.Holds) {
-				holds = append(holds, fmt.Sprintf("%d %s", f.Holds[k], k))
+	if len(r.Preconditions)+len(r.Conditions) > 0 {
+		fmt.Fprintf(w, "\n## Preconditions and conditions\n\n")
+		rows := [][]string{{"Name", "kind", "detail", "used by"}}
+		for _, p := range r.Preconditions {
+			detail := ""
+			if p.Extends != "" {
+				detail = "extends " + p.Extends
 			}
-			rows = append(rows, []string{f.Name, dash(strings.Join(holds, ", ")), nameList(f.Checks), nameList(f.ReadBy)})
+			if len(p.Yields) > 0 {
+				if detail != "" {
+					detail += "; "
+				}
+				detail += "yields " + strings.Join(p.Yields, ", ")
+			}
+			rows = append(rows, []string{p.Name, "precondition", dash(detail), nameList(p.Checks)})
+		}
+		for _, c := range r.Conditions {
+			rows = append(rows, []string{c.Name, "condition", dash("params " + strings.Join(c.Params, ", ")), nameList(c.Checks)})
 		}
 		writeTable(w, rows)
 	}
 
 	if len(r.Checks) > 0 {
 		fmt.Fprintf(w, "\n## Checks\n\n")
-		withFix := len(r.Fixtures) > 0
-		header := []string{"Check", "env", "drive", "expect", "runs"}
-		if withFix {
-			header = append(header, "fixture", "depends on it")
-		}
+		fmt.Fprintf(w, "How each environment can run each check: test (given established and verified, condition caused and\nverified; by `procedure` or `driver` where noted), recognize (found in captured sessions), or - (neither).\n\n")
+		header := []string{"Check", "given", "condition"}
+		header = append(header, r.Environments...)
 		rows := [][]string{header}
 		for _, c := range r.Checks {
-			runs := "yes"
-			if !c.Runs {
-				runs = "no"
+			if c.Style {
+				continue
 			}
-			row := []string{c.Name, c.Env, dash(c.Drive), dash(c.Expect), runs}
-			if withFix {
-				row = append(row, dash(c.Fixture), dash(string(c.Depends)))
+			row := []string{c.Name, dash(c.Given), dash(c.Condition)}
+			for _, e := range r.Environments {
+				row = append(row, dash(c.Runs[e]))
 			}
 			rows = append(rows, row)
 		}
 		writeTable(w, rows)
+		if n := r.Counts["style-checks"]; n > 0 {
+			fmt.Fprintf(w, "\n%d style check(s), compiled from the style layer, run at the viewport their environment names.\n", n)
+		}
+		var why []string
+		for _, c := range r.Checks {
+			for _, e := range r.Environments {
+				if rs := c.Why[e]; len(rs) > 0 {
+					why = append(why, fmt.Sprintf("- %s in %s: %s", c.Name, e, strings.Join(rs, "; ")))
+				}
+			}
+		}
+		if len(why) > 0 {
+			fmt.Fprintf(w, "\n### Why a check doesn't run\n\n%s\n", strings.Join(why, "\n"))
+		}
 	}
 	if r.Coverage != nil {
 		r.Coverage.render(w)

@@ -1,0 +1,145 @@
+# Preconditions, conditions and bindings on todo's corpus, in one file (nothing depends on
+# file names): asserted by precond_test.go and the lint table test.
+version: 1
+
+signals:
+  - name: AddOne
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+    yields: {id: $id}
+
+  # The same add, expected to be refused: what a fault check drives.
+  - name: AddRefused
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - response: 'AddTodo[status>=500]'
+          within: 3s
+
+  - name: UncaughtError
+    match: {message: '*', where: level == error or level == exception}
+
+preconditions:
+  - name: OnList
+    description: the list is showing
+    holds:
+      - at: TodoList
+      - state: 'ListStatus[status=loading]'
+        negate: true
+      - state: FilterBar
+
+  - name: HasOpenTodo
+    extends: OnList
+    holds:
+      - state: 'TodoItem[completed=false][id=$id][text=$text]'
+    yields: {id: $id, text: $text}
+
+  - name: EmptyList
+    extends: OnList
+    holds:
+      - state: TodoItem
+        negate: true
+      - state: 'ListStatus[status=empty]'
+
+  # Unused on purpose: coverage reports it.
+  - name: Spare
+    holds:
+      - state: FilterBar
+
+conditions:
+  - name: fail
+    params: [request]
+    observed: {response: '{{request}}[status>=500]'}
+  - name: latency
+    params: [request, ms]
+    observed: {response: '{{request}}[duration>={{ms}}]'}
+
+environments:
+  analytics:
+    causes: []
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+  # App hooks for everything.
+  test-url:
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+    establish:
+      OnList:      {url: '/?fixture=seed'}
+      HasOpenTodo: {url: '/?fixture=seed'}
+      EmptyList:   {url: '/?fixture=empty'}
+    condition:
+      fail:    {url: '?fail={{path(request)}}'}
+      latency: {url: '?latency={{ms}}'}
+
+  # No test hooks: procedures and the driver.
+  test-generic:
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+    establish:
+      OnList:      {url: '/'}
+      HasOpenTodo: {procedure: AddOne, from: OnList, with: {text: A row to act on}}
+    condition:
+      fail:    {driver: {intercept: '{{request}}', status: 500}}
+      latency: {driver: {intercept: '{{request}}', delay: '{{ms}}'}}
+
+  # An endpoint reaches the state; the fault is an endpoint too.
+  test-http:
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+    establish:
+      OnList:    {url: '/'}
+      EmptyList: {http: {method: POST, path: '/api/__fixture__?name=empty'}}
+    condition:
+      fail: {http: {method: POST, path: '/api/__fault__?path={{path(request)}}&method={{method(request)}}', body: '{"status":500}'}}
+
+  # Binds nothing: every check that needs a given or a condition is `-` here.
+  test-bare:
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+  test-phone:
+    platform: ios
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, navigate, request, response, message, appear, vanish, end, state]
+    establish:
+      OnList:    {launch: {fixture: seed}}
+      EmptyList: {launch: {fixture: empty}}
+    condition:
+      fail: {launch: {fail: '{{path(request)}}'}}
+
+checks:
+  - name: add-works
+    given: OnList
+    drive: {signal: AddOne, with: {text: Call the plumber}}
+    without: [UncaughtError]
+
+  - name: add-fails
+    given: OnList
+    condition: {fail: {request: AddTodo}}
+    drive: {signal: AddRefused, with: {text: Will fail}}
+    without: [UncaughtError]
+
+  # The row is whatever open row the page shows; $id comes from the precondition.
+  - name: row-stays
+    given: HasOpenTodo
+    drive: {signal: AddOne, with: {text: Another}}
+    expect: {state: 'TodoItem[id=$id]'}
+
+  - name: empty-says-so
+    given: EmptyList
+    drive: {signal: AddOne, with: {text: First}}
+    expect: {state: 'ItemCount[count="1"]'}
+
+  - name: no-given
+    drive: {signal: AddOne, with: {text: Free}}
+
+  - name: slow-list
+    condition: {latency: {request: ListTodos, ms: 2000}}
+    drive: {signal: AddOne, with: {text: Slow}}

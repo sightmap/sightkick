@@ -2,8 +2,6 @@ package signals
 
 import (
 	"fmt"
-	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -35,7 +33,6 @@ func newEnvEval(r *resolver, e *Environment) *envEval {
 
 func (e *envEval) observes(tok string) bool { return contains(e.env.Observes, tok) }
 func (e *envEval) causes(tok string) bool   { return contains(e.env.Causes, tok) }
-func (e *envEval) arms(sc string) bool      { return contains(e.env.Scenarios, sc) }
 
 // cell evaluates a declared signal.
 func (e *envEval) cell(name string) *Cell {
@@ -77,7 +74,7 @@ func observeToken(n *Node) (tok, what string, ok bool) {
 			return "history", "history state", true
 		}
 		return "state", "state", true
-	case KScenario, KSignal:
+	case KSignal:
 		return "", "", false
 	}
 	if n.Kind.isComposite() {
@@ -145,7 +142,7 @@ func (a *inv) merge(b inv) {
 // caused event is causable, every response a fault produces can be armed, and
 // something is actually done.
 func (e *envEval) invert(root *Node) Verdict {
-	if len(e.env.Causes) == 0 && len(e.env.Scenarios) == 0 {
+	if len(e.env.Causes) == 0 {
 		return no("causes nothing")
 	}
 	r, _ := e.inv(root, false, false)
@@ -260,24 +257,10 @@ func (e *envEval) inv(n *Node, caused, optional bool) (inv, bool) {
 			out.notes = append(out.notes, c.Invert.Notes...)
 			caused = true
 		}
-	case KScenario:
-		out.acts = true
-		for _, st := range n.Scen {
-			if !st.Clear && !e.arms(st.Name) {
-				out.ok = false
-				out.reasons = append(out.reasons, fmt.Sprintf("scenario %s not armable in %s", st.Name, e.env.Name))
-			}
-		}
 	default:
 		out = e.leaf(n, caused, optional)
 		if out.acts && out.ok {
 			caused = true
-		}
-	}
-	for _, st := range n.Arm {
-		if !st.Clear && !e.arms(st.Name) {
-			out.ok = false
-			out.reasons = append(out.reasons, fmt.Sprintf("scenario %s not armable in %s", st.Name, e.env.Name))
 		}
 	}
 	// `without:` over observed events is an assertion, over caused events a
@@ -326,30 +309,6 @@ func (e *envEval) leaf(n *Node, caused, optional bool) inv {
 		}
 		out.notes = append(out.notes, msg)
 	}
-	if n.Kind == KResponse || n.Kind == KRequest {
-		if status, fault := faultStatus(n.Query); fault {
-			scs := e.r.covering(n)
-			var armable, other []string
-			for _, sc := range scs {
-				if e.arms(sc) {
-					armable = append(armable, sc)
-				} else {
-					other = append(other, sc)
-				}
-			}
-			switch {
-			case len(armable) > 0:
-				out.acts = true
-				out.notes = append(out.notes, fmt.Sprintf("`%s` causable only via scenario %s", n.Describe(), "`"+strings.Join(armable, "` or `")+"`"))
-			case len(other) > 0:
-				out.ok = false
-				out.reasons = append(out.reasons, fmt.Sprintf("`%s` causable only via scenario %s, which %s can't arm", n.Describe(), "`"+strings.Join(other, "` or `")+"`", e.env.Name))
-			default:
-				out.ok = false
-				out.reasons = append(out.reasons, fmt.Sprintf("%s (status %s): no declared scenario can cause it", n.Describe(), status))
-			}
-		}
-	}
 	return out
 }
 
@@ -369,113 +328,5 @@ func capturesOf(n *Node) []string {
 		}
 	}
 	visit(n.Query)
-	return out
-}
-
-// faultStatus reports whether a request query asks for an error status (400
-// and up): the responses an app doesn't produce on its own.
-func faultStatus(q *Query) (string, bool) {
-	if q == nil {
-		return "", false
-	}
-	for _, p := range q.Parts {
-		for _, pr := range p.Preds {
-			if pr.Prop != "status" || pr.Val == nil || pr.Val.Capture != "" {
-				continue
-			}
-			switch pr.Op {
-			case "=", ">=", ">":
-				if n, err := strconv.Atoi(pr.Val.Raw); err == nil && n >= 400 {
-					return pr.Op + pr.Val.Raw, true
-				}
-			case "^=":
-				if strings.HasPrefix(pr.Val.Raw, "4") || strings.HasPrefix(pr.Val.Raw, "5") {
-					return pr.Op + pr.Val.Raw, true
-				}
-			}
-		}
-	}
-	return "", false
-}
-
-// statusOf returns the literal status a scenario's response effect fixes.
-func statusOf(q *Query) (int, bool) {
-	if q == nil {
-		return 0, false
-	}
-	for _, p := range q.Parts {
-		for _, pr := range p.Preds {
-			if pr.Prop == "status" && pr.Op == "=" && pr.Val != nil && pr.Val.Capture == "" {
-				if n, err := strconv.Atoi(pr.Val.Raw); err == nil {
-					return n, true
-				}
-			}
-		}
-	}
-	return 0, false
-}
-
-// satisfiesStatus reports whether a response with status n matches the
-// `status` predicates of q.
-func satisfiesStatus(q *Query, n int) bool {
-	for _, p := range q.Parts {
-		for _, pr := range p.Preds {
-			if pr.Prop != "status" || pr.Val == nil || pr.Val.Capture != "" {
-				continue
-			}
-			v, err := strconv.Atoi(pr.Val.Raw)
-			switch pr.Op {
-			case "=":
-				if err != nil || n != v {
-					return false
-				}
-			case ">=":
-				if err != nil || n < v {
-					return false
-				}
-			case ">":
-				if err != nil || n <= v {
-					return false
-				}
-			case "<":
-				if err != nil || n >= v {
-					return false
-				}
-			case "<=":
-				if err != nil || n > v {
-					return false
-				}
-			case "^=":
-				if !strings.HasPrefix(strconv.Itoa(n), pr.Val.Raw) {
-					return false
-				}
-			}
-		}
-	}
-	return true
-}
-
-// covering lists the scenarios whose effects produce a response element: the
-// effect is a response for the same request (or any request) with a status the
-// element accepts. A wildcard effect (`*[path*={{path}}]`) covers any request:
-// its parameter says which, at arming time.
-func (r *resolver) covering(n *Node) []string {
-	var out []string
-	for _, sc := range r.d.Scenarios {
-		for _, ef := range sc.Effects {
-			if ef.Kind != KResponse || ef.Query == nil || n.Query == nil {
-				continue
-			}
-			if !(ef.Query.Wild || n.Query.Wild || ef.Query.Parts[0].Name == n.Query.Parts[0].Name) {
-				continue
-			}
-			st, ok := statusOf(ef.Query)
-			if !ok || !satisfiesStatus(n.Query, st) {
-				continue
-			}
-			out = appendUnique(out, sc.Name)
-		}
-	}
-	sort.Strings(out)
 	return out
 }

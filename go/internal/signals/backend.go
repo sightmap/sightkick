@@ -63,6 +63,32 @@ type Backend interface {
 // the app. The runner asks it instead of writing a probe line and waiting for it (Backend.Probe).
 type LiveChecker interface{ Live() error }
 
+// Fetcher is a Backend that can call an endpoint from the page, with the page's
+// own session (cookies): what an `http:` binding does.
+type Fetcher interface {
+	Fetch(method, path, body string) (status int, err error)
+}
+
+// InterceptRule is one request the driver answers or delays itself: a corpus
+// request, and what happens to it (a `driver:` binding).
+type InterceptRule struct {
+	Request string
+	Status  int
+	DelayMs int
+	Abort   bool
+}
+
+// Interceptor is a Backend that can intercept requests (sightmap's
+// `browser intercept`). Clear removes every rule this session added.
+type Interceptor interface {
+	Intercept(r InterceptRule) (id string, err error)
+	InterceptClear() error
+}
+
+// ErrNoIntercept is what a driver binding reports when the sightmap binary has
+// no `browser intercept` verb.
+var ErrNoIntercept = errors.New("not supported by this sightmap: it has no `browser intercept` verb")
+
 // ExpectOpts are the flags of `browser expect` that a state translates to.
 type ExpectOpts struct {
 	Props     []string // NAME=VALUE (also NAME!=VALUE; NAME= means absent)
@@ -261,6 +287,74 @@ const probeText = "sightkick-probe"
 // Probe implements Backend.
 func (b *CLIBackend) Probe() error {
 	return b.act("browser", "eval", "console.debug('"+probeText+"'); 'ok'")
+}
+
+// Fetch implements Fetcher: the call is made by the page, so it carries the
+// page's cookies (an instance of the app's server).
+func (b *CLIBackend) Fetch(method, path, body string) (int, error) {
+	m, _ := json.Marshal(method)
+	pth, _ := json.Marshal(path)
+	init := "{method:" + string(m) + ",credentials:'same-origin'"
+	if body != "" {
+		bj, _ := json.Marshal(body)
+		init += ",headers:{'content-type':'application/json'},body:" + string(bj)
+	}
+	init += "}"
+	so, se, code, err := b.run(cmdLimit, "browser", "eval", "--timeout-ms", "10000", "(async()=>{const r=await fetch("+string(pth)+","+init+");return r.status})()")
+	if err != nil {
+		return 0, err
+	}
+	if code != 0 {
+		return 0, errors.New(se)
+	}
+	n, perr := strconv.Atoi(strings.TrimSpace(lastLine(so)))
+	if perr != nil {
+		return 0, fmt.Errorf("fetch %s %s: no status in %q", method, path, strings.TrimSpace(so))
+	}
+	return n, nil
+}
+
+// Intercept implements Interceptor over `sightmap browser intercept add`.
+func (b *CLIBackend) Intercept(r InterceptRule) (string, error) {
+	args := []string{"browser", "intercept", "add", r.Request}
+	if r.Status > 0 {
+		args = append(args, "--status", strconv.Itoa(r.Status))
+	}
+	if r.DelayMs > 0 {
+		args = append(args, "--delay", strconv.Itoa(r.DelayMs))
+	}
+	if r.Abort {
+		args = append(args, "--abort")
+	}
+	so, se, code, err := b.run(cmdLimit, args...)
+	if err != nil {
+		return "", err
+	}
+	// An older sightmap prints "unknown subcommand" and exits 0, so stderr is
+	// read whatever the status; and a rule that was added prints its id.
+	if strings.Contains(se, `unknown subcommand "intercept"`) {
+		return "", ErrNoIntercept
+	}
+	if code != 0 {
+		return "", errors.New(se)
+	}
+	id := strings.TrimSpace(so)
+	if id == "" {
+		return "", fmt.Errorf("sightmap added no rule (it printed no id): %s", firstLine(se))
+	}
+	return id, nil
+}
+
+// InterceptClear implements Interceptor.
+func (b *CLIBackend) InterceptClear() error {
+	_, se, code, err := b.run(cmdLimit, "browser", "intercept", "clear")
+	if err != nil {
+		return err
+	}
+	if code != 0 || strings.Contains(se, "unknown subcommand") {
+		return errors.New(se)
+	}
+	return nil
 }
 
 // Navigate implements Backend.

@@ -63,7 +63,7 @@ func TestInvertOneOverCausedBranchesIsAnEnum(t *testing.T) {
 
 func TestInvertOneOverObservedBranches(t *testing.T) {
 	l := loadRun(t, "policy")
-	// No parameter: a race; the app decides, no scenario is armed.
+	// No parameter: a race; the app decides.
 	p := mustInvert(t, l, "Add", Options{Params: map[string]any{"text": "x"}})
 	eq(t, dump(p.Root), []string{
 		"act input: NewTodoField",
@@ -77,11 +77,9 @@ func TestInvertOneOverObservedBranches(t *testing.T) {
 		"  arm rejected",
 		"    observe response: AddTodo[status=422]",
 	})
-	if len(p.Hoisted) != 0 {
-		t.Errorf("a race arms nothing: %v", p.Hoisted)
-	}
 
-	// The caller names the arm: a scenario causes it, and only that arm runs.
+	// The caller names the arm, and only that arm runs. (What causes a 422 is the
+	// environment's business: a check's `condition:`.)
 	p = mustInvert(t, l, "Add", Options{Params: map[string]any{"text": "x", "outcome": "rejected"}})
 	eq(t, dump(p.Root), []string{
 		"act input: NewTodoField",
@@ -90,49 +88,33 @@ func TestInvertOneOverObservedBranches(t *testing.T) {
 		"leave Submit",
 		"observe response: AddTodo[status=422]",
 	})
-	if len(p.Hoisted) != 1 || p.Hoisted[0].Name != "reject" {
-		t.Errorf("the 422 arm needs scenario reject, hoisted: %v", p.Hoisted)
-	}
 	p = mustInvert(t, l, "Add", Options{Params: map[string]any{"text": "x", "outcome": "placed"}})
-	if len(p.Hoisted) != 0 {
-		t.Errorf("the 201 arm needs no scenario: %v", p.Hoisted)
-	}
 	if p.Frame.Branch != "placed" {
 		t.Errorf("branch = %q", p.Frame.Branch)
 	}
 	has(t, invertErr(t, l, "Add", Options{Params: map[string]any{"text": "x", "outcome": "lost"}}), `outcome="lost" is not an arm`)
 }
 
-func TestInvertScenarios(t *testing.T) {
+// A fault a signal observes is a plain observed response now: nothing in the
+// plan arms it. The check that wants the fault says `condition:`, and the
+// environment's binding causes it (setup_test.go).
+func TestInvertObservedFaultNeedsNoArming(t *testing.T) {
 	l := loadRun(t, "policy")
-	// A fault with no scenario armed: one that takes no arguments is armed for
-	// the caller; one that does is the caller's to name.
-	p := mustInvert(t, l, "Rejected", Options{Params: map[string]any{"text": "x"}})
-	if len(p.Hoisted) != 1 || p.Hoisted[0].Name != "reject" {
-		t.Errorf("hoisted = %v", p.Hoisted)
-	}
+	p := mustInvert(t, l, "ServerFault", Options{Params: map[string]any{"text": "x"}})
+	eq(t, dump(p.Root), []string{
+		"act input: NewTodoField",
+		"act click: AddButton",
+		"observe response: AddTodo[status=500]",
+	})
 	if p.LoadFirst {
-		t.Error("it doesn't start with a navigation, so the driver reloads to arm")
+		t.Error("it doesn't start with a navigation")
 	}
-	msg := invertErr(t, l, "ServerFault", Options{Params: map[string]any{"text": "x"}})
-	has(t, msg, "needs a scenario to cause it: pass --scenario fail")
-
-	fail, err := l.ParseScenario("fail:/api/todos")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p = mustInvert(t, l, "ServerFault", Options{Params: map[string]any{"text": "x"}, Scenarios: []ScenStep{fail}})
-	if len(p.Hoisted) != 1 || p.Hoisted[0].Arg.Raw != "/api/todos" {
-		t.Errorf("hoisted = %v", p.Hoisted)
-	}
-
-	// A scenario the environment can't arm is refused.
-	_, err = Invert(l, "Rejected", Options{Env: "analytics", Params: map[string]any{"text": "x"}})
-	if err == nil {
+	// An environment that causes nothing can't perform a signal.
+	if _, err := Invert(l, "Rejected", Options{Env: "analytics", Params: map[string]any{"text": "x"}}); err == nil {
 		t.Error("analytics causes nothing: it can't perform a signal")
 	}
-	if _, err := l.ParseScenario("nope"); err == nil {
-		t.Error("an undeclared scenario is an error")
+	if _, err := l.ParseCondition("nope"); err == nil {
+		t.Error("an undeclared condition is an error")
 	}
 }
 
@@ -203,11 +185,10 @@ func TestInvertTodoSignals(t *testing.T) {
 		"observe response: UpdateTodo[status=200][id=$id][completed=$now]",
 		"state state: TodoItem[id=$id][completed=$now]",
 	})
-	// LoadList starts with a navigation, which applies a hoisted scenario by itself.
-	lat, _ := l.ParseScenario("latency:800")
-	p = mustInvert(t, l, "LoadList", Options{Scenarios: []ScenStep{lat}})
+	// LoadList starts with a navigation, which carries the conditions' query by itself.
+	p = mustInvert(t, l, "LoadList", Options{})
 	if !p.LoadFirst {
-		t.Error("LoadList starts with navigate: the load arms the scenario")
+		t.Error("LoadList starts with navigate: the load carries the query")
 	}
 	// A signal with only observed elements has no procedure.
 	has(t, invertErr(t, l, "CountFollows", Options{}), "can't be performed in test-cli")

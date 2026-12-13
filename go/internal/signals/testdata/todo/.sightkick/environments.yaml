@@ -1,0 +1,16 @@
+# Where checks run, and how each environment reaches a precondition and causes a condition.
+version: 1
+
+environments:
+  analytics:
+    causes: []
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+  test-cli:
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+    establish:
+      OnList:           {url: '/?fixture=seed'}
+      HasOpenTodo:      {url: '/?fixture=seed'}
+    condition:
+      fail:    {url: '?fail={{path(request)}}'}
+      latency: {url: '?latency={{ms}}'}

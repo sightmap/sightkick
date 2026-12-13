@@ -244,7 +244,7 @@ func TestCantJudge(t *testing.T) {
 		t.Fatalf("%+v", j.Problems)
 	}
 	// A `without:` signal that can't be recognized is "can't judge", not "none happened".
-	chk = &Check{Name: "w", Drive: &Node{}, Without: []NameRef{{Name: "Reps"}}}
+	chk = &Check{Name: "w", Drive: &Node{}, Without: []*Node{{Kind: KSignal, Name: "Reps"}}}
 	if j := judge(t, l, chk, rec(addTrace(t))); len(j.Problems) != 1 || !j.Problems[0].Unjudged {
 		t.Fatalf("%+v", j)
 	}

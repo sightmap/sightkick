@@ -29,7 +29,9 @@ const (
 
 // Problem is one element of a check that didn't hold.
 type Problem struct {
-	// Phase is where: setup, drive, expect or without.
+	// Phase is where: setup, precondition, condition, drive, expect or without.
+	// A setup, precondition or condition problem is an error: the check wasn't
+	// driven under what it says (dok §19).
 	Phase   string `json:"phase"`
 	Element string `json:"element"`
 	Want    string `json:"want,omitempty"`
@@ -50,6 +52,8 @@ type CheckResult struct {
 	Drive *Trace `json:"drive,omitempty"`
 	// Matches counts the matches of the check's `expect:` in the record.
 	Matches int `json:"matches,omitempty"`
+	// Setup says what the bindings did before the drive.
+	Setup []string `json:"setup,omitempty"`
 	// Record is what the drive did and the page showed, as it was judged. It can
 	// be recognized again later (`sightkick signals recognize --record`).
 	Record *Record `json:"record,omitempty"`
@@ -83,6 +87,9 @@ func (p Problem) Format() string {
 		return fmt.Sprintf("can't judge %s: %s", p.Element, p.Want)
 	}
 	s := p.Phase + ": " + p.Element
+	if p.Phase == "precondition" || p.Phase == "condition" {
+		s = p.Phase + " not met: " + p.Element
+	}
 	if p.Want != "" {
 		s += "\n      want: " + strings.ReplaceAll(p.Want, "\n", "\n            ")
 	}
@@ -98,7 +105,7 @@ func (p Problem) Format() string {
 func checkStatus(problems []Problem, xfail string) string {
 	st := StatusPass
 	for i, p := range problems {
-		if p.Unjudged || p.Phase == "setup" {
+		if p.Unjudged || p.Phase == "setup" || p.Phase == "precondition" || p.Phase == "condition" {
 			return StatusError
 		}
 		if i == 0 {
@@ -116,26 +123,19 @@ func checkStatus(problems []Problem, xfail string) string {
 	return st
 }
 
-// RunsIn is the environment lint's verdict on a check in an environment (the one `signals lint`
-// reports as `check.cannot-run`): whether the environment can cause what the drive performs and arm
-// the scenarios it names.
+// RunsIn is the runnability verdict for a check in an environment (the table
+// `signals lint` prints): whether the check can be run there as a test, with
+// the reasons when it can't. A `--on` run skips a check that can't be tested.
 func (l *Loaded) RunsIn(c *Check, env string) Verdict {
 	e := l.r.envs[env]
 	if e == nil {
 		return no("no environment " + env)
 	}
-	if c.Drive == nil {
-		return no("the check drives nothing")
+	run := l.r.runnability(c, e)
+	if run.Test() {
+		return Verdict{OK: true, Notes: run.Notes}
 	}
-	v := newEnvEval(l.r, e).invert(c.Drive)
-	arm := append(append([]ScenStep(nil), c.Arm...), c.Drive.Arm...)
-	for _, st := range arm {
-		if _, declared := l.r.scens[st.Name]; declared && !st.Clear && !contains(e.Scenarios, st.Name) {
-			v.OK = false
-			v.Reasons = append(v.Reasons, fmt.Sprintf("scenario %s not armable in %s", st.Name, e.Name))
-		}
-	}
-	return v
+	return Verdict{Reasons: run.TestReasons}
 }
 
 // EnvPlatform is what an environment drives: "web" unless it says "ios".
@@ -155,11 +155,29 @@ type Judgement struct {
 // Judge applies a check's `expect:` and `without:` to a record. It does not
 // know whether the record came from a drive. A check that can't be judged says
 // so, as a problem marked Unjudged, rather than passing.
-func (l *Loaded) Judge(chk *Check, rec *Record) *Judgement {
+func (l *Loaded) Judge(chk *Check, rec *Record) *Judgement { return l.JudgeWith(chk, rec, nil) }
+
+// JudgeWith is Judge with captures already in scope: what the check's `given:`
+// yielded and what its drive bound. They are the values `expect:` and
+// `without:` read.
+func (l *Loaded) JudgeWith(chk *Check, rec *Record, scope map[string]Value) *Judgement {
 	j := &Judgement{}
+	for _, cu := range chk.Condition {
+		if cu.Observed == nil {
+			continue
+		}
+		res := l.RecognizeWith(rec, cu.Observed, scope)
+		switch {
+		case len(res.Matches) > 0:
+		case len(res.Unjudged) > 0:
+			j.Problems = append(j.Problems, Problem{Phase: "condition", Element: cu.Describe(), Want: "observed: " + describeObserved(cu.Observed) + " to be recognizable", Saw: strings.Join(res.Unjudged, "; ")})
+		default:
+			j.Problems = append(j.Problems, Problem{Phase: "condition", Element: cu.Describe(), Want: "observed: " + describeObserved(cu.Observed) + " in what the drive did", Saw: res.Why + ": the environment's binding did not cause it"})
+		}
+	}
 	if chk.Expect != nil {
 		desc := describeExpect(chk.Expect)
-		res := l.Recognize(rec, chk.Expect)
+		res := l.RecognizeWith(rec, chk.Expect, scope)
 		switch {
 		case len(res.Matches) > 0:
 			j.Matches = len(res.Matches)
@@ -170,7 +188,13 @@ func (l *Loaded) Judge(chk *Check, rec *Record) *Judgement {
 		}
 	}
 	for _, w := range chk.Without {
-		res := l.RecognizeSignal(rec, w.Name)
+		name := describeExpect(w)
+		var res *Recognition
+		if w.Kind == KSignal {
+			res = l.recognizeSignalWith(rec, w.Name, scope)
+		} else {
+			res = l.RecognizeWith(rec, w, scope)
+		}
 		switch {
 		case len(res.Matches) > 0:
 			mt := res.Matches[0]
@@ -185,11 +209,11 @@ func (l *Loaded) Judge(chk *Check, rec *Record) *Judgement {
 			if n := len(res.Matches); n > 1 {
 				saw += fmt.Sprintf(" (and %d more)", n-1)
 			}
-			j.Problems = append(j.Problems, Problem{Phase: "without", Element: w.Name, Want: "no match of " + w.Name + " during the drive", Saw: saw})
+			j.Problems = append(j.Problems, Problem{Phase: "without", Element: name, Want: "no match of " + name + " during the drive", Saw: saw})
 		case len(res.Unjudged) > 0:
 			// Absence can't be shown by a trace that didn't observe what the
 			// signal is about.
-			j.Problems = append(j.Problems, Problem{Phase: "without", Element: w.Name, Want: strings.Join(res.Unjudged, "; "), Unjudged: true})
+			j.Problems = append(j.Problems, Problem{Phase: "without", Element: name, Want: strings.Join(res.Unjudged, "; "), Unjudged: true})
 		}
 	}
 	return j
@@ -199,7 +223,23 @@ func describeExpect(n *Node) string {
 	if n.Kind == KSignal {
 		return n.Name
 	}
-	return n.Describe()
+	return describeObserved(n)
+}
+
+// describeObserved renders an inline pattern for reports: its head and, for a
+// composite, what it is made of.
+func describeObserved(n *Node) string {
+	if n == nil {
+		return ""
+	}
+	if !n.Kind.isComposite() {
+		return n.Describe()
+	}
+	var parts []string
+	for _, c := range n.Children {
+		parts = append(parts, describeObserved(c))
+	}
+	return string(n.Kind) + " [" + strings.Join(parts, ", ") + "]"
 }
 
 // CheckWatches are the reads a check needs while it drives, so that the states
@@ -211,7 +251,12 @@ func (l *Loaded) CheckWatches(chk *Check) []Watch {
 		roots = append(roots, chk.Expect)
 	}
 	for _, w := range chk.Without {
-		roots = append(roots, &Node{Kind: KSignal, Name: w.Name})
+		roots = append(roots, w)
+	}
+	for _, cu := range chk.Condition {
+		if cu.Observed != nil {
+			roots = append(roots, cu.Observed)
+		}
 	}
 	return l.Watches(roots...)
 }
@@ -237,7 +282,7 @@ func (c *Checker) envOf(chk *Check) string {
 	if c.On != "" {
 		return c.On
 	}
-	return chk.Env
+	return c.R.L.EnvOf(chk)
 }
 
 // CheckNamed finds a check by name.
@@ -250,7 +295,8 @@ func (l *Loaded) CheckNamed(name string) *Check {
 	return nil
 }
 
-// Run resets the app, drives the check, and judges what happened.
+// Run sets the app up (the environment's bindings, then verification), drives
+// the check, and judges what happened.
 func (c *Checker) Run(chk *Check) *CheckResult {
 	r := c.R
 	r.defaults()
@@ -267,8 +313,8 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 		return finish(Problem{Phase: "setup", Element: chk.Name, Want: err.Error()})
 	}
 
-	// The environment lint's answer comes first: a check the environment can't perform is
-	// skipped, whatever else it would have said.
+	// The environment lint's answer comes first: a check the environment can't
+	// perform is skipped, whatever else it would have said.
 	if c.On != "" {
 		if v := l.RunsIn(chk, c.On); !v.OK {
 			res.Status = StatusSkip
@@ -279,38 +325,43 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 	}
 
 	// What can't be judged is said before anything is driven.
+	var unj []Problem
 	if chk.Expect != nil {
 		if why := l.CanJudge(chk.Expect); len(why) > 0 {
-			return finish(Problem{Phase: "expect", Element: describeExpect(chk.Expect), Want: strings.Join(why, "; "), Unjudged: true})
+			unj = append(unj, Problem{Phase: "expect", Element: describeExpect(chk.Expect), Want: strings.Join(why, "; "), Unjudged: true})
 		}
 	}
-	var unj []Problem
 	for _, w := range chk.Without {
-		if why := l.CanJudge(&Node{Kind: KSignal, Name: w.Name}); len(why) > 0 {
-			unj = append(unj, Problem{Phase: "without", Element: w.Name, Want: strings.Join(why, "; "), Unjudged: true})
+		if why := l.CanJudge(w); len(why) > 0 {
+			unj = append(unj, Problem{Phase: "without", Element: describeExpect(w), Want: strings.Join(why, "; "), Unjudged: true})
+		}
+	}
+	for _, cu := range chk.Condition {
+		if cu.Observed != nil {
+			if why := l.CanJudge(cu.Observed); len(why) > 0 {
+				unj = append(unj, Problem{Phase: "condition", Element: cu.Describe(), Want: strings.Join(why, "; "), Unjudged: true})
+			}
 		}
 	}
 	if len(unj) > 0 {
 		return finish(unj...)
 	}
 
-	// The drive: a scenario armed at the check, or on the drive's own head, is
-	// armed before it starts.
-	drive := *chk.Drive
-	opts := Options{Env: c.envOf(chk)}
-	opts.Scenarios = append(opts.Scenarios, chk.Arm...)
-	opts.Scenarios = append(opts.Scenarios, drive.Arm...)
-	drive.Arm = nil
-	plan, err := InvertDrive(l, "check "+chk.Name, &drive, opts)
-	if err != nil {
-		return setup(err)
+	// Set up: reset, establish the precondition, cause the conditions, and
+	// verify what the precondition holds. Not meeting it is an error, not a fail.
+	env := c.envOf(chk)
+	r.Viewport = l.EnvViewport(env)
+	su := r.Setup(env, chk.Given, chk.Condition)
+	defer r.Teardown(su)
+	res.Setup = su.Notes
+	if len(su.Problems) > 0 {
+		return finish(su.Problems...)
 	}
 
-	// The environment's viewport, if it names one, is the size it runs at.
-	r.Viewport = l.EnvViewport(c.envOf(chk))
-	// Each check starts from the fixture it names (the default `seed`).
-	if err := r.Reset(chk.Fixture); err != nil {
-		return setup(fmt.Errorf("reset the app: %v", err))
+	drive := *chk.Drive
+	plan, err := InvertDrive(l, "check "+chk.Name, &drive, Options{Env: env, Captures: su.Captures})
+	if err != nil {
+		return setup(err)
 	}
 
 	rec := NewRecord(r.Now())
@@ -346,6 +397,27 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 	rec.Seal()
 	res.Record = rec
 
+	// What the check's patterns read: what the precondition yielded and what
+	// its drive bound.
+	scope := map[string]Value{}
+	for k, v := range su.Captures {
+		scope[k] = v
+	}
+	for k, v := range plan.Frame.Vars {
+		scope[k] = v
+	}
+	j := l.JudgeWith(chk, rec, scope)
+	res.Matches = j.Matches
+	// A condition that didn't happen is the root cause of a drive that then
+	// failed waiting for it: say it first.
+	var conds, rest []Problem
+	for _, p := range j.Problems {
+		if p.Phase == "condition" {
+			conds = append(conds, p)
+		} else {
+			rest = append(rest, p)
+		}
+	}
 	if !tr.OK {
 		f := tr.Failure
 		p := Problem{Phase: "drive", Element: tr.Signal}
@@ -355,11 +427,9 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 				p.Want = f.Message
 			}
 		}
-		return finish(p)
+		return finish(append(conds, p)...)
 	}
-	j := l.Judge(chk, rec)
-	res.Matches = j.Matches
-	return finish(j.Problems...)
+	return finish(append(conds, rest...)...)
 }
 
 // ---------------------------------------------------------------------------

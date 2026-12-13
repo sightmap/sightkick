@@ -37,14 +37,13 @@ const (
 	KBack     Kind = "back"
 	KForward  Kind = "forward"
 	KEnd      Kind = "end"
-	KScenario Kind = "scenario"
 	// KState is a zero-width assertion.
 	KState Kind = "state"
 )
 
 var (
 	operatorKinds = []Kind{KSeq, KNext, KEach, KOne, KAny, KOpt, KRep}
-	eventKinds    = []Kind{KClick, KInput, KKey, KSubmit, KNavigate, KRequest, KResponse, KMessage, KAppear, KVanish, KReload, KBack, KForward, KEnd, KScenario}
+	eventKinds    = []Kind{KClick, KInput, KKey, KSubmit, KNavigate, KRequest, KResponse, KMessage, KAppear, KVanish, KReload, KBack, KForward, KEnd}
 )
 
 // causableKinds are the events a driver can perform. Everything else is only
@@ -52,7 +51,7 @@ var (
 // environment's `causes:`.
 var causableKinds = map[Kind]bool{
 	KClick: true, KInput: true, KKey: true, KSubmit: true, KNavigate: true,
-	KReload: true, KBack: true, KForward: true, KEnd: true, KScenario: true,
+	KReload: true, KBack: true, KForward: true, KEnd: true,
 }
 
 func (k Kind) isComposite() bool {
@@ -74,11 +73,10 @@ func (k Kind) isComposite() bool {
 //	navigate               Query (a view, or *)
 //	request response       Query (a request, or *)
 //	message                Query (a message, or *)
-//	scenario               Scen
 //	state                  State
 //
 // The modifiers (As, Within, After, Hold, Where, Gate, Without) may sit on any
-// node they make sense for. Drive nodes of a check also carry Arm.
+// node they make sense for.
 type Node struct {
 	Pos  Pos
 	Kind Kind
@@ -92,8 +90,6 @@ type Node struct {
 	Value *Val
 	With  []Bind
 	State *State
-	Scen  []ScenStep
-	Arm   []ScenStep
 
 	As      string
 	Within  *Timing
@@ -115,8 +111,6 @@ func (n *Node) Describe() string {
 		return "key: " + n.Name
 	case n.Kind == KState && n.State != nil:
 		return "state: " + n.State.Describe()
-	case n.Kind == KScenario:
-		return "scenario: " + describeScen(n.Scen)
 	case n.Query != nil:
 		return string(n.Kind) + ": " + n.Query.Raw
 	}
@@ -159,17 +153,14 @@ type QPred struct {
 }
 
 // Val is a value written in a pattern: a literal, a capture (`$x`), a string
-// with captures inside it, or (in scenarios) one with `{{param}}` templates.
+// with captures inside it, or (in conditions and bindings) one with `{{param}}`
+// templates.
 type Val struct {
 	Raw        string
 	Capture    string   // the whole value is `$name`
 	Interp     []string // `$name`s inside a longer string: uses, never bindings
 	Templates  []string // `{{name}}`s
 	Structured bool     // a list or mapping literal (a list parameter's value)
-	// Fixtures are the `$fixture.NAME.ENTITY.N.FIELD` references written in the
-	// value. Load resolves them and writes the fixture's value into Raw, so
-	// everything downstream (plans, runs, recognition) sees a literal.
-	Fixtures []*FixtureRef
 }
 
 // Bind is one `k: v` of a `with:`.
@@ -229,30 +220,6 @@ func (s *State) Describe() string {
 	return string(s.Form)
 }
 
-// ScenStep arms or clears a scenario.
-type ScenStep struct {
-	Pos   Pos
-	Name  string
-	Clear bool
-	Arg   *Val            // `fail: /api/x`: the single parameter
-	Args  map[string]*Val // `{path: /api/x, ms: 5}`
-}
-
-func describeScen(steps []ScenStep) string {
-	var s string
-	for i, st := range steps {
-		if i > 0 {
-			s += ", "
-		}
-		if st.Clear {
-			s += "clear " + st.Name
-		} else {
-			s += st.Name
-		}
-	}
-	return s
-}
-
 // Timing is `within:`, `after:` or `hold:`.
 type Timing struct {
 	Dur  time.Duration
@@ -286,29 +253,26 @@ type Signal struct {
 	Cyclic   bool
 }
 
-// Scenario is a fault or data condition a harness can arm.
-type Scenario struct {
-	Pos     Pos
-	Name    string
-	Params  []string
-	ArmURL  string
-	ArmWhen string
-	Effects []*Node
-}
-
 // Platforms an environment can drive (SEP-0014's `platform`, the values sightkick can run).
 const (
 	PlatformWeb = "web"
 	PlatformIOS = "ios"
 )
 
-// Environment says what can be caused and observed, and which scenarios can be armed.
+// Environment says what can be caused and observed, and how each precondition
+// is established and each condition caused there (its bindings).
 type Environment struct {
-	Pos       Pos
-	Name      string
-	Causes    []string
-	Observes  []string
-	Scenarios []string
+	Pos      Pos
+	Name     string
+	Causes   []string
+	Observes []string
+	// Establish binds a precondition name to how this environment reaches it;
+	// Condition binds a condition name to how it is caused here (precond.go).
+	Establish map[string]*Binding
+	Condition map[string]*Binding
+	// Order lists the names in written order, for reports.
+	EstablishOrder []string
+	ConditionOrder []string
 	// Viewport names the size (style.yaml's `viewports:`) the environment runs at.
 	Viewport string
 	// Platform is what the environment drives: "" or "web" is `sightmap browser`, "ios" is
@@ -318,21 +282,21 @@ type Environment struct {
 
 // Check is drive plus judge.
 type Check struct {
-	Pos     Pos
-	Name    string
-	Env     string
-	Drive   *Node
-	Expect  *Node
-	Without []NameRef
-	Arm     []ScenStep // `scenario:` on the check: armed before driving
+	Pos    Pos
+	Name   string
+	Env    string
+	Drive  *Node
+	Expect *Node
+	// Given is the precondition the drive starts from; Condition the
+	// conditions it runs under (precond.go).
+	Given     string
+	GivenPos  Pos
+	Condition []*CondUse
+	Without   []*Node
 	// XFail says the check is expected to fail today, and why. A check that
 	// fails as expected is reported `xfail` and doesn't fail the run; one that
 	// passes is `xpass`, which does (the marker is stale).
 	XFail string
-	// Fixture names the dataset the check assumes: the app is reset to it
-	// before the drive. Empty means the default (`seed`, fixtures.go).
-	Fixture    string
-	FixturePos Pos
 }
 
 // NameRef is a name with a place.
@@ -357,15 +321,14 @@ type Doc struct {
 	// StyleFile is the `style-file:` key: a style layer (style.go) kept outside the
 	// tool layer, as a path relative to the .sightkick/ directory. Load reads it as
 	// one more file of the layer.
-	StyleFile    string
-	StyleFilePos Pos
-	Signals      []*Signal
-	Scenarios    []*Scenario
-	Environments []*Environment
-	Checks       []*Check
-	OutOfScope   []*Scope
-	// Fixtures are the named datasets of fixtures.go.
-	Fixtures []*Fixture
+	StyleFile     string
+	StyleFilePos  Pos
+	Signals       []*Signal
+	Preconditions []*Precondition
+	Conditions    []*Condition
+	Environments  []*Environment
+	Checks        []*Check
+	OutOfScope    []*Scope
 	// Style is the style layer (style.go); nil when the app declares none.
 	Style *StyleDoc
 }

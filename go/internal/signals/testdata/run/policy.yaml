@@ -2,25 +2,9 @@
 # and run_test.go; nothing here is meant to be a good description of the app.
 version: 1
 
-scenarios:
-  - name: fail
-    params: [path]
-    arm: {url: '?fail={{path}}', when: load}
-    effects:
-      - response: '*[path*={{path}}][status=500]'
-  - name: latency
-    params: [ms]
-    arm: {url: '?latency={{ms}}', when: load}
-    effects: []
-  - name: reject
-    arm: {url: '?scenario=reject', when: load}
-    effects:
-      - response: 'AddTodo[status=422]'
-
 environments:
   test-cli:
     causes: [click, input, key, navigate, reload, end]
-    scenarios: [fail, latency, reject]
     observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
   analytics:
     causes: []

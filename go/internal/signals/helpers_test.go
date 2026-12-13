@@ -55,8 +55,6 @@ func dump(steps []*Step) []string {
 			switch {
 			case s.Op == OpEnter || s.Op == OpLeave:
 				line += " " + s.CallName
-			case s.Op == OpArm:
-				line += " " + describeScenSteps(s.Arm)
 			case s.Op == OpGroup:
 				line += " " + string(s.Node.Kind)
 			case s.Node != nil:
@@ -104,4 +102,28 @@ func has(t *testing.T, s, frag string) {
 	if !strings.Contains(s, frag) {
 		t.Errorf("%q does not contain %q", s, frag)
 	}
+}
+
+// lintFiles lints files (name -> YAML) as the .sightkick/ layer of an app whose
+// corpus is todo's, with coverage.
+func lintFiles(t *testing.T, files map[string]string) *Report {
+	t.Helper()
+	app := t.TempDir()
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap"))); err != nil {
+		t.Fatal(err)
+	}
+	sk := filepath.Join(app, ".sightkick")
+	if err := os.MkdirAll(sk, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range files {
+		if err := os.WriteFile(filepath.Join(sk, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rep, err := LintWith(app, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rep
 }

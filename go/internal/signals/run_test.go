@@ -2,6 +2,7 @@ package signals
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -301,49 +302,40 @@ func TestRunGroupWithoutForbidsAResponse(t *testing.T) {
 	has(t, tr.Failure.Saw, "POST /api/todos → 422")
 }
 
-func TestRunScenarioArmingAndLoad(t *testing.T) {
+// A navigation that starts a signal carries the query the conditions in effect
+// put on the URL; a procedure that doesn't start with one reloads the page to
+// carry it (the hook is read at load).
+func TestRunCarriesTheConditionsQuery(t *testing.T) {
 	l, err := Load(todoApp)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeBackend{}
-	lat, _ := l.ParseScenario("latency:800")
-	tr := runSignal(t, l, f, "LoadList", Options{Scenarios: []ScenStep{lat}})
-	_ = tr
-	var loads []string
-	for _, s := range tr.Steps {
-		for _, c := range s.Commands {
-			if strings.HasPrefix(c, "load ") {
-				loads = append(loads, c)
+	loadsOf := func(tr *Trace) (loads []string) {
+		for _, s := range tr.Steps {
+			for _, c := range s.Commands {
+				if strings.HasPrefix(c, "load ") {
+					loads = append(loads, c)
+				}
 			}
 		}
+		return
 	}
-	// The navigation is the first act, so it carries the armed scenario; there is no extra reload.
-	if len(loads) != 1 || loads[0] != "load http://app/?latency=800" {
+	f := &fakeBackend{}
+	r := newRunner(l, f)
+	r.Carry = url.Values{"latency": {"800"}}
+	tr := r.Run(mustInvert(t, l, "LoadList", Options{}))
+	// The navigation is the first act, so it carries the query; no extra reload.
+	if loads := loadsOf(tr); len(loads) != 1 || loads[0] != "load http://app/?latency=800" {
 		t.Errorf("loads = %v", loads)
-	}
-	if len(tr.Scenarios) != 1 || tr.Scenarios[0] != "latency:800" {
-		t.Errorf("scenarios = %v", tr.Scenarios)
 	}
 
-	// A procedure that doesn't begin with a load reloads the page to arm.
 	f = &fakeBackend{}
 	f.onClick = func(f *fakeBackend, q string) { f.add("POST", "/api/todos", 500, "AddTodo", "text", f.filled) }
-	fail, _ := l.ParseScenario("fail:/api/todos")
-	tr = runSignal(t, l, f, "AddFails", Options{Params: map[string]any{"text": "x"}, Scenarios: []ScenStep{fail}})
-	loads = nil
-	for _, s := range tr.Steps {
-		for _, c := range s.Commands {
-			if strings.HasPrefix(c, "load ") {
-				loads = append(loads, c)
-			}
-		}
-	}
-	if len(loads) != 1 || loads[0] != "load http://app/?fail=%2Fapi%2Ftodos" {
+	r = newRunner(l, f)
+	r.Carry = url.Values{"fail": {"/api/todos"}}
+	tr = r.Run(mustInvert(t, l, "AddFails", Options{Params: map[string]any{"text": "x"}}))
+	if loads := loadsOf(tr); len(loads) != 1 || loads[0] != "load http://app/?fail=%2Fapi%2Ftodos" {
 		t.Errorf("loads = %v", loads)
-	}
-	if tr.Steps[0].Op != OpArm {
-		t.Errorf("the first step arms: %+v", tr.Steps[0])
 	}
 }
 
@@ -362,7 +354,7 @@ type deadConsole struct{ *fakeBackend }
 
 func (d *deadConsole) Probe() error { return nil }
 
-func TestParseParamsAndScenarios(t *testing.T) {
+func TestParseParamsAndConditions(t *testing.T) {
 	got, err := ParseParams([]string{"a=1", "b=x", "b=y", `c=["p","q"]`})
 	if err != nil {
 		t.Fatal(err)
@@ -374,12 +366,12 @@ func TestParseParamsAndScenarios(t *testing.T) {
 		t.Error("k=v required")
 	}
 	l, _ := Load(todoApp)
-	st, err := l.ParseScenario("fail:/api/todos")
-	if err != nil || st.Arg == nil || st.Arg.Raw != "/api/todos" {
-		t.Errorf("scenario = %+v %v", st, err)
+	cu, err := l.ParseCondition("fail:AddTodo")
+	if err != nil || cu.Values["request"] != "AddTodo" {
+		t.Errorf("condition = %+v %v", cu, err)
 	}
-	if st, _ := l.ParseScenario("clear:fail"); !st.Clear || st.Name != "fail" {
-		t.Errorf("clear = %+v", st)
+	if _, err := l.ParseCondition("latency:request=ListTodos"); err == nil {
+		t.Error("latency needs ms")
 	}
 }
 

@@ -435,11 +435,6 @@ func (r *resolver) style() {
 	entries := func(es []*StyleEntry, vps []*Viewport) {
 		for _, e := range es {
 			checkQuery(e.Query)
-			if e.Fixture != "" {
-				if _, ok := r.fixes[e.Fixture]; !ok {
-					r.s.unknown(e.Pos, "fixture.unknown", "fixture", e.Fixture, r.fixtureNames(), "in the style of %s (declare it under `fixtures:`)", e.Query.Raw)
-				}
-			}
 			for _, pr := range e.Props {
 				if !boxFields[pr.Name] && !cssNameRe.MatchString(pr.Name) {
 					r.s.errorf(pr.Pos, "style.property", "%q is not a CSS property name (kebab-case, like border-radius)", pr.Name)

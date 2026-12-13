@@ -17,16 +17,16 @@ import (
 // cli`, which needs the same session). It exits non-zero when the run fails.
 func runSignalsRun(out, errOut io.Writer, args []string) error {
 	fset := flag.NewFlagSet("signals run", flag.ContinueOnError)
-	var params, scenarios stringList
+	var params, conditions stringList
 	fset.Var(&params, "param", "A parameter, k=v (repeatable). A repeated key, or a JSON array, is a list parameter. A read may be pinned the same way.")
-	fset.Var(&scenarios, "scenario", "A scenario to arm before driving, NAME[:args] (repeatable): fail:/api/todos, latency:800")
+	fset.Var(&conditions, "condition", "A condition to cause before driving, NAME[:args] (repeatable), through the environment's binding: fail:AddTodo, latency:request=ListTodos,ms=800")
+	given := fset.String("given", "", "A precondition to establish (the environment's binding) and verify before driving.")
 	envName := fset.String("env", "test-cli", "The environment to perform the signal in.")
 	base := fset.String("url", "", "The app's origin (default: the corpus's home view URL).")
 	bin := fset.String("sightmap", "", "The sightmap binary (default: $SIGHTMAP_BIN, else `sightmap` on PATH).")
 	waitMs := fset.Int("wait-ms", 5000, "How long the driver waits for a target or an untimed event.")
 	asJSON := fset.Bool("json", false, "Print the trace as one JSON object instead of text.")
-	reset := fset.Bool("reset", false, "Clear storage and reload the app's home page before driving, reset to --fixture.")
-	fixture := fset.String("fixture", "", "With --reset, the fixture to reset the app to (default: `seed` when the design declares fixtures).")
+	reset := fset.Bool("reset", false, "Clear storage and reload the app's home page before driving (implied by --given and --condition).")
 	fset.Usage = func() {
 		fmt.Fprintln(errOut, "usage: sightkick signals run <app-dir> <signal> [flags]")
 		fmt.Fprintln(errOut, "\nderive the procedure that performs a signal (parameters from --param, policy first)")
@@ -65,15 +65,19 @@ func runSignalsRun(out, errOut io.Writer, args []string) error {
 	if opts.Params, err = signals.ParseParams(params); err != nil {
 		return fail(err)
 	}
-	for _, sp := range scenarios {
-		st, err := l.ParseScenario(sp)
+	var uses []*signals.CondUse
+	for _, sp := range conditions {
+		cu, err := l.ParseCondition(sp)
 		if err != nil {
 			return fail(err)
 		}
-		opts.Scenarios = append(opts.Scenarios, st)
+		uses = append(uses, cu)
 	}
-	plan, err := signals.Invert(l, name, opts)
-	if err != nil {
+	if *given != "" && !l.HasPrecondition(*given) {
+		return fail(fmt.Errorf("no precondition %q%s", *given, l.HintFor(*given, l.PreconditionNames())))
+	}
+	// Planning is pure: refuse what can't be performed before touching a browser.
+	if _, err := signals.Invert(l, name, opts); err != nil {
 		return fail(err)
 	}
 
@@ -90,10 +94,24 @@ func runSignalsRun(out, errOut io.Writer, args []string) error {
 		return fail(err)
 	}
 	run := &signals.Runner{L: l, B: mk(), Base: url, Wait: time.Duration(*waitMs) * time.Millisecond}
-	if *reset {
-		if err := run.Reset(*fixture); err != nil {
+	if *given != "" || len(uses) > 0 {
+		su := run.Setup(*envName, *given, uses)
+		defer run.Teardown(su)
+		if len(su.Problems) > 0 {
+			for _, p := range su.Problems {
+				fmt.Fprintln(errOut, p.Format())
+			}
+			return fail(errors.New("the setup did not hold: " + su.Problems[0].Element))
+		}
+		opts.Captures = su.Captures
+	} else if *reset {
+		if err := run.Reset(""); err != nil {
 			return fail(err)
 		}
+	}
+	plan, err := signals.Invert(l, name, opts)
+	if err != nil {
+		return fail(err)
 	}
 	tr := run.Run(plan)
 	tr.Params = opts.Params

@@ -166,87 +166,23 @@ func (r *Runner) viewURL(q *Query, f *Frame) (string, error) {
 	return strings.TrimRight(r.Base, "/") + out, nil
 }
 
-// armValues renders a scenario step's arm template (`?latency={{ms}}`) as the
-// query parameters it sets.
-func (r *Runner) armValues(st ScenStep) (url.Values, error) {
-	sc := r.L.r.scens[st.Name]
-	if sc == nil {
-		return nil, fmt.Errorf("no scenario %q", st.Name)
+// carryQuery rewrites a page URL's query so it carries what the conditions in
+// effect put there (a hook's `?fail=...`): a navigation or reload would
+// otherwise drop it. Keys the conditions own are replaced; the rest is kept.
+func (r *Runner) carryQuery(raw string) (string, error) {
+	if len(r.Carry) == 0 {
+		return raw, nil
 	}
-	if sc.ArmWhen != "" && sc.ArmWhen != "load" {
-		return nil, fmt.Errorf("scenario %s arms `when: %s`; the CLI driver arms at load only", sc.Name, sc.ArmWhen)
-	}
-	args := map[string]string{}
-	if st.Arg != nil && len(sc.Params) == 1 {
-		args[sc.Params[0]] = st.Arg.Raw
-	}
-	for k, v := range st.Args {
-		args[k] = v.Raw
-	}
-	raw := templateRe.ReplaceAllStringFunc(sc.ArmURL, func(m string) string {
-		name := templateRe.FindStringSubmatch(m)[1]
-		return url.QueryEscape(args[name])
-	})
-	if !strings.HasPrefix(raw, "?") {
-		return nil, fmt.Errorf("scenario %s arms with %q; the CLI driver takes a `?query` only", sc.Name, sc.ArmURL)
-	}
-	return url.ParseQuery(strings.TrimPrefix(raw, "?"))
-}
-
-// armKeys are the query parameters a scenario owns, whatever its arguments.
-func (r *Runner) armKeys(sc *Scenario) []string {
-	raw := strings.TrimPrefix(templateRe.ReplaceAllString(sc.ArmURL, ""), "?")
-	var out []string
-	for _, kv := range strings.Split(raw, "&") {
-		if k, _, _ := strings.Cut(kv, "="); k != "" {
-			out = append(out, k)
-		}
-	}
-	return out
-}
-
-// applyArmed rewrites a page URL's query so exactly the armed scenarios are in
-// it: the keys every declared scenario owns are removed, then the armed ones
-// set.
-func (r *Runner) applyArmed(raw string) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return "", err
 	}
 	q := u.Query()
-	for _, sc := range r.L.Doc.Scenarios {
-		for _, k := range r.armKeys(sc) {
-			q.Del(k)
-		}
-	}
-	for _, st := range r.armed {
-		vals, err := r.armValues(st)
-		if err != nil {
-			return "", err
-		}
-		for k, vs := range vals {
-			q[k] = vs
-		}
+	for k, vs := range r.Carry {
+		q[k] = vs
 	}
 	u.RawQuery = q.Encode()
 	return u.String(), nil
-}
-
-// describeScen renders an armed scenario for the trace.
-func describeStep(st ScenStep) string {
-	switch {
-	case st.Clear:
-		return "clear " + st.Name
-	case st.Arg != nil:
-		return st.Name + ":" + st.Arg.Raw
-	case len(st.Args) > 0:
-		var kv []string
-		for k, v := range st.Args {
-			kv = append(kv, k+"="+v.Raw)
-		}
-		return st.Name + ":" + strings.Join(kv, ",")
-	}
-	return st.Name
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }

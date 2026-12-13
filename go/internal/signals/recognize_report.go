@@ -64,16 +64,30 @@ type RecReport struct {
 	Events   []RecEvent   `json:"events"`
 	Samples  int          `json:"samples"`
 	Signals  []*RecSignal `json:"signals"`
+	// Checks are the app's checks found in the record as natural experiments.
+	Checks []*RecCheck `json:"checks,omitempty"`
 }
 
 // RecognizeAll recognizes the named signals (default: every signal) over a
 // record. A signal the matcher refuses is reported as such; the others are
 // judged by Loaded.RecognizeSignal, with their yields as the match's binds.
 func (l *Loaded) RecognizeAll(rec *Record, names ...string) (*RecReport, error) {
+	var checkNames []string
 	if len(names) == 0 {
 		for _, sg := range l.Doc.Signals {
 			names = append(names, sg.Name)
 		}
+	} else {
+		// A name may be a check's: it is recognized as a natural experiment.
+		var sigs []string
+		for _, n := range names {
+			if l.r.sigs[n] == nil && l.CheckNamed(n) != nil {
+				checkNames = append(checkNames, n)
+			} else {
+				sigs = append(sigs, n)
+			}
+		}
+		names = sigs
 	}
 	rep := &RecReport{Duration: rec.End.Sub(rec.Start).Milliseconds(), Samples: len(rec.Obs), Events: []RecEvent{}}
 	idx := map[*Event]int{}
@@ -108,6 +122,13 @@ func (l *Loaded) RecognizeAll(rec *Record, names ...string) (*RecReport, error) 
 			rs.Status, rs.Why = RecNone, res.Why
 		}
 	}
+	if len(checkNames) > 0 || len(l.Doc.Checks) > 0 && len(names) == len(l.Doc.Signals) {
+		cs, err := l.RecognizeChecks(rec, checkNames...)
+		if err != nil {
+			return nil, err
+		}
+		rep.Checks = cs
+	}
 	return rep, nil
 }
 
@@ -122,6 +143,7 @@ func (l *Loaded) RecognizeWatches() []Watch {
 			roots = append(roots, n)
 		}
 	}
+	roots = append(roots, l.checkRoots()...)
 	ws := l.Watches(roots...)
 	sort.Slice(ws, func(i, j int) bool { return ws[i].Key < ws[j].Key })
 	return ws
@@ -159,6 +181,12 @@ func (r *RecReport) Render(w io.Writer) {
 			if s.Why != "" {
 				p("  %s\n", s.Why)
 			}
+		}
+	}
+	if len(r.Checks) > 0 {
+		p("\n## Checks as natural experiments\n")
+		for _, c := range r.Checks {
+			c.Render(p)
 		}
 	}
 }

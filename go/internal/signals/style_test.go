@@ -98,7 +98,6 @@ func TestStyleDiagnostics(t *testing.T) {
 		{"viewport without size", "viewports: {desktop: {width: 1}, mobile: {width: 1, height: 1}}", "style.viewport", "no `height`"},
 		{"unused viewport", "viewports: {desktop: {width: 1, height: 1}, mobile: {width: 1, height: 1}, tablet: {width: 1, height: 1}}", "style.environment", `no environment runs viewport "tablet"`},
 		{"short rule", vps + "rules: {r: {between: [TodoApp], width: 1px, color: red}}", "style.rule", "at least two"},
-		{"unknown fixture", vps + "style: {TodoApp: {fixture: nope, width: 1}}", "fixture.unknown", "nope"},
 	}
 	for _, c := range cases {
 		l := loadStyle(t, map[string]string{"env.yaml": styleEnvs, "style.yaml": "version: 1\n" + c.style})

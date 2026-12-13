@@ -2,31 +2,18 @@
 # recognize and invert, and why not. Asserted by TestMatrix.
 version: 1
 
-scenarios:
-  - name: fail
-    params: [path]
-    arm: {url: '?fail={{path}}', when: load}
-    effects:
-      - response: '*[path*={{path}}][status=500]'
-  - name: reject
-    arm: {url: '?scenario=reject', when: load}
-    effects:
-      - response: 'AddTodo[status=422]'
-
 environments:
   analytics:
     causes: []
     observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
   test-cli:
     causes: [click, input, key, submit, navigate, reload, end]
-    scenarios: [fail]
     observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state, storage, history]
   webmcp:
     causes: [click, input, submit]
     observes: [appear, vanish, state]
   bare-driver:
     causes: [click, input, key, submit]
-    scenarios: []
     observes: [click, input, key, submit, state]
 
 signals:

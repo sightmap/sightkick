@@ -35,7 +35,8 @@ const (
 	// CovUnread: a corpus entity (component, request, view, message) or one of
 	// its properties that no signal reads. Subject: `Name` or `Name.property`.
 	CovUnread = "unread"
-	// CovUnused: a fixture no check is armed with. Subject: the fixture.
+	// CovUnused: a precondition no check is given (and none extends), or a
+	// condition no check runs under. Subject: its name.
 	CovUnused = "unused"
 	// CovStaleScope isn't a key: it reports an `out-of-scope:` entry that excuses
 	// nothing, because the gap it named has been closed (or never existed).
@@ -207,7 +208,19 @@ func (c *coverage) reach() {
 			})
 		}
 		for _, w := range chk.Without {
-			c.closure(c.judged, w.Name)
+			walkNodes(w, func(n *Node, _ bool) {
+				if n.Kind == KSignal {
+					c.closure(c.judged, n.Name)
+				}
+			})
+		}
+		// A condition's `observed:` is judged too, through the signals it names.
+		for _, cu := range chk.Condition {
+			walkNodes(cu.Observed, func(n *Node, _ bool) {
+				if n.Kind == KSignal {
+					c.closure(c.judged, n.Name)
+				}
+			})
 		}
 	}
 	for _, chk := range c.d.Checks {
@@ -257,7 +270,7 @@ func (c *coverage) pin(n *Node) {
 func (c *coverage) perform(root *Node) {
 	leaves := c.flatten(root, "", 0, nil)
 	for i, lf := range leaves {
-		if lf.inWithout || !causableKinds[lf.n.Kind] || lf.n.Kind == KScenario {
+		if lf.inWithout || !causableKinds[lf.n.Kind] {
 			continue
 		}
 		for _, later := range leaves[i+1:] {
@@ -338,7 +351,7 @@ func branchHead(n *Node) *Node {
 		if any == nil {
 			any = x
 		}
-		if act == nil && (x.Kind == KSignal || causableKinds[x.Kind] && x.Kind != KScenario) {
+		if act == nil && (x.Kind == KSignal || causableKinds[x.Kind]) {
 			act = x
 		}
 	})
@@ -513,17 +526,14 @@ func (c *coverage) unordered() []Finding {
 	}
 	uses := map[string]*use{}
 	var order []string
-	for _, sg := range c.declaredSignals() {
-		if !c.reached(sg.Name) {
-			continue
-		}
+	scan := func(label string, root *Node) {
 		ordering := map[string]bool{} // list captures an order predicate reads
-		walkNodes(sg.Match, func(n *Node, _ bool) {
+		walkNodes(root, func(n *Node, _ bool) {
 			if n.Where != nil {
 				orderedCaps(n.Where.Root, ordering)
 			}
 		})
-		walkNodes(sg.Match, func(n *Node, _ bool) {
+		walkNodes(root, func(n *Node, _ bool) {
 			if n.Kind != KState || n.State == nil || n.State.Form != SList || n.State.Query == nil || len(n.State.Query.Parts) == 0 {
 				return
 			}
@@ -534,11 +544,21 @@ func (c *coverage) unordered() []Finding {
 				uses[comp] = u
 				order = append(order, comp)
 			}
-			u.sigs = appendUnique(u.sigs, sg.Name)
+			u.sigs = appendUnique(u.sigs, label)
 			if ordering[n.State.As] {
 				u.ordered = true
 			}
 		})
+	}
+	for _, sg := range c.declaredSignals() {
+		if c.reached(sg.Name) {
+			scan(sg.Name, sg.Match)
+		}
+	}
+	// A check's inline `expect:` may read a list's order too (the oldest-first
+	// check), with the captures its drive bound.
+	for _, chk := range c.d.Checks {
+		scan("check "+chk.Name, chk.Expect)
 	}
 	var out []Finding
 	for _, comp := range order {
@@ -737,6 +757,17 @@ func (c *coverage) unread() []Finding {
 	for _, chk := range c.d.Checks {
 		walkNodes(chk.Drive, visit)
 		walkNodes(chk.Expect, visit)
+		for _, w := range chk.Without {
+			walkNodes(w, visit)
+		}
+		for _, cu := range chk.Condition {
+			walkNodes(cu.Observed, visit)
+		}
+	}
+	for _, pc := range c.d.Preconditions {
+		for _, h := range pc.Holds {
+			walkNodes(h, visit)
+		}
 	}
 	// The style layer reads the components it constrains (their computed style,
 	// not their corpus properties, so only the component is marked).
@@ -776,6 +807,50 @@ func (c *coverage) unread() []Finding {
 				out = append(out, Finding{Kind: CovUnread, Subject: e.name + "." + p, Pos: Pos{},
 					Detail: e.kind + " property that no signal reads"})
 			}
+		}
+	}
+	return out
+}
+
+// ---------------------------------------------------------------------------
+// 5. preconditions and conditions nothing uses
+
+// unused reports a precondition no check is given (and none extends, directly
+// or through another) and a condition no check runs under.
+func (c *coverage) unused() []Finding {
+	givenUse := map[string]bool{}
+	for _, chk := range c.d.Checks {
+		for _, pc := range c.r.pcChain(chk.Given) {
+			givenUse[pc.Name] = true
+		}
+	}
+	// A precondition a procedure binding starts from is used by the binding.
+	for _, e := range c.d.Environments {
+		for _, name := range e.EstablishOrder {
+			if b := e.Establish[name]; b != nil && b.Kind == BProcedure && givenUse[name] {
+				for _, pc := range c.r.pcChain(b.From) {
+					givenUse[pc.Name] = true
+				}
+			}
+		}
+	}
+	var out []Finding
+	for _, pc := range c.d.Preconditions {
+		if c.r.preconds[pc.Name] == pc && !givenUse[pc.Name] {
+			out = append(out, Finding{Kind: CovUnused, Subject: pc.Name, Pos: pc.Pos,
+				Detail: "no check is given this precondition, and none that is extends it; remove it or add a check that starts from it"})
+		}
+	}
+	condUse := map[string]bool{}
+	for _, chk := range c.d.Checks {
+		for _, cu := range chk.Condition {
+			condUse[cu.Name] = true
+		}
+	}
+	for _, cd := range c.d.Conditions {
+		if c.r.conds[cd.Name] == cd && !condUse[cd.Name] {
+			out = append(out, Finding{Kind: CovUnused, Subject: cd.Name, Pos: cd.Pos,
+				Detail: "no check runs under this condition; remove it or add a check that does"})
 		}
 	}
 	return out

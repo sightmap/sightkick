@@ -16,7 +16,12 @@ import (
 // are read there and ignored here.
 var (
 	toolManifestKeys = []string{"version", "name", "tools", "journeys"}
-	topKeys          = []string{"corpus", "style-file", "signals", "scenarios", "environments", "checks", "out-of-scope", "procedures", "fixtures", "tokens", "viewports", "style", "rules"}
+	topKeys          = []string{"corpus", "style-file", "signals", "preconditions", "conditions", "environments", "checks", "out-of-scope", "procedures", "tokens", "viewports", "style", "rules"}
+	// removedKeys are keys of earlier designs, reported with what replaced them.
+	removedKeys = map[string]string{
+		"scenarios": "`scenarios:` are replaced by `conditions:` (a named, parameterized signal over events the user can't cause) and an environment's `condition:` bindings (dok §19)",
+		"fixtures":  "`fixtures:` are gone: seed data is the app's. A check says `given:` a precondition (`preconditions:`) and each environment's `establish:` binding says how to reach it (dok §19)",
+	}
 )
 
 // headKeys maps a node's head key to its kind.
@@ -31,7 +36,7 @@ var headKeys = func() map[string]Kind {
 	return m
 }()
 
-var modifierKeys = []string{"as", "within", "after", "hold", "from", "where", "gate", "without", "value", "in", "with", "min", "max", "negate"}
+var modifierKeys = []string{"as", "within", "after", "hold", "from", "where", "gate", "without", "value", "in", "with", "min", "max", "negate", "yields"}
 
 func nodeKeys() []string {
 	var ks []string
@@ -55,19 +60,10 @@ var (
 // parseVal reads a value written in a pattern.
 func parseVal(raw string) *Val {
 	v := &Val{Raw: raw}
-	// `$fixture.NAME...` reads a fixture's value (fixtures.go): it is not a
-	// capture, so it is taken out before captures are looked for.
-	scan := raw
-	for _, m := range fixtureRe.FindAllString(raw, -1) {
-		v.Fixtures = append(v.Fixtures, parseFixtureRef(m))
-	}
-	if len(v.Fixtures) > 0 {
-		scan = fixtureRe.ReplaceAllString(raw, "")
-	}
-	if wholeCapRe.MatchString(scan) {
-		v.Capture = scan[1:]
+	if wholeCapRe.MatchString(raw) {
+		v.Capture = raw[1:]
 	} else {
-		for _, m := range captureRe.FindAllString(scan, -1) {
+		for _, m := range captureRe.FindAllString(raw, -1) {
 			v.Interp = append(v.Interp, m[1:])
 		}
 	}
@@ -103,7 +99,6 @@ func (p *parser) val(n *yaml.Node, path string) *Val {
 				}
 				v.Interp = append(v.Interp, sub.Interp...)
 				v.Templates = append(v.Templates, sub.Templates...)
-				v.Fixtures = append(v.Fixtures, sub.Fixtures...)
 			default:
 				for _, c := range x.Content {
 					walk(c)
@@ -137,6 +132,12 @@ func parseFile(file string, data []byte, d *Doc, s *sink) {
 	if m == nil {
 		return
 	}
+	for _, k := range sortedMapKeys(removedKeys) {
+		if m.has(k) {
+			m.take(k)
+			s.errorf(m.pos(k), "top.removed", "%s", removedKeys[k])
+		}
+	}
 	for _, k := range toolManifestKeys {
 		m.take(k)
 	}
@@ -166,12 +167,11 @@ func parseFile(file string, data []byte, d *Doc, s *sink) {
 			}
 		}
 	}
-	if v, ok := m.take("scenarios"); ok {
-		for i, it := range p.seq(v, "scenarios", "`scenarios`") {
-			if sc := p.scenario(it, fmt.Sprintf("scenarios[%d]", i), i); sc != nil {
-				d.Scenarios = append(d.Scenarios, sc)
-			}
-		}
+	if v, ok := m.take("preconditions"); ok {
+		p.preconditions(v, d)
+	}
+	if v, ok := m.take("conditions"); ok {
+		p.conditions(v, d)
 	}
 	if v, ok := m.take("environments"); ok {
 		p.environments(v, d)
@@ -182,9 +182,6 @@ func parseFile(file string, data []byte, d *Doc, s *sink) {
 				d.Checks = append(d.Checks, c)
 			}
 		}
-	}
-	if v, ok := m.take("fixtures"); ok {
-		p.fixtures(v, d)
 	}
 	if v, ok := m.take("tokens"); ok {
 		p.tokens(v, d)
@@ -207,7 +204,7 @@ func parseFile(file string, data []byte, d *Doc, s *sink) {
 	}
 	p.in = ""
 	if _, ok := m.take("procedures"); ok {
-		s.warnf(m.pos("procedures"), "top.procedures-unread", "`procedures:` are not read yet; only signals, scenarios, environments and checks are")
+		s.warnf(m.pos("procedures"), "top.procedures-unread", "`procedures:` are not read yet; only signals, preconditions, conditions, environments and checks are")
 	}
 	m.finish()
 }
@@ -361,64 +358,6 @@ func (p *parser) yields(n *yaml.Node, path string) []Yield {
 	return out
 }
 
-func (p *parser) scenario(n *yaml.Node, path string, idx int) *Scenario {
-	p.in = fmt.Sprintf("scenario #%d", idx+1)
-	m := p.mapping(n, path, "a scenario", "name", "description", "params", "arm", "effects")
-	if m == nil {
-		return nil
-	}
-	sc := &Scenario{Pos: p.pos(n, path)}
-	sc.Name = p.name(m, "a scenario", idx)
-	if sc.Name != "" {
-		p.in = "scenario " + sc.Name
-		sc.Pos.In = p.in
-	}
-	m.take("description")
-	if v, ok := m.take("params"); ok {
-		sc.Params, _ = p.strList(v, join(path, "params"), "`params`")
-		for _, pn := range sc.Params {
-			if !identOnlyRe.MatchString(pn) {
-				p.sink.errorf(m.pos("params"), "scenario.param", "parameter %q is not a plain name", pn)
-			}
-		}
-	}
-	if v, ok := m.take("arm"); ok {
-		am := p.mapping(v, join(path, "arm"), "`arm`", "url", "when")
-		if am != nil {
-			if u, ok := am.take("url"); ok {
-				sc.ArmURL, _ = p.str(u, join(path, "arm.url"), "`arm.url`")
-			} else {
-				p.sink.errorf(m.pos("arm"), "scenario.arm", "`arm` needs a `url`")
-			}
-			if w, ok := am.take("when"); ok {
-				sc.ArmWhen, _ = p.str(w, join(path, "arm.when"), "`arm.when`")
-				if sc.ArmWhen != "load" {
-					p.sink.hinted(am.pos("when"), "scenario.arm", "the only arming time is `load`", "unknown arming time %q", sc.ArmWhen)
-				}
-			} else {
-				p.sink.errorf(m.pos("arm"), "scenario.arm", "`arm` needs a `when`")
-			}
-			am.finish()
-		}
-	} else {
-		p.sink.errorf(p.pos(n, path), "scenario.arm", "scenario has no `arm:`, so nothing can arm it")
-	}
-	if v, ok := m.take("effects"); ok {
-		for i, it := range p.seq(v, join(path, "effects"), "`effects`") {
-			ep := fmt.Sprintf("%s[%d]", join(path, "effects"), i)
-			if e := p.node(it, ep); e != nil {
-				if e.Kind.isComposite() || e.Kind == KSignal || e.Kind == KScenario {
-					p.sink.errorf(e.Pos, "scenario.effect", "an effect is a response or a state, not `%s`", e.Kind)
-					continue
-				}
-				sc.Effects = append(sc.Effects, e)
-			}
-		}
-	}
-	m.finish()
-	return sc
-}
-
 func (p *parser) environments(n *yaml.Node, d *Doc) {
 	n = resolveAlias(n)
 	if n == nil || n.Kind != yaml.MappingNode {
@@ -430,7 +369,7 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 		v, _ := m.take(name)
 		p.in = "environment " + name
 		path := join("environments", name)
-		em := p.mapping(v, path, "an environment", "description", "causes", "observes", "scenarios", "viewport", "platform")
+		em := p.mapping(v, path, "an environment", "description", "causes", "observes", "establish", "condition", "viewport", "platform")
 		if em == nil {
 			continue
 		}
@@ -443,7 +382,16 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 		}
 		list("causes", &e.Causes)
 		list("observes", &e.Observes)
-		list("scenarios", &e.Scenarios)
+		if em.has("scenarios") {
+			em.take("scenarios")
+			p.sink.errorf(em.pos("scenarios"), "top.removed", "an environment no longer lists `scenarios:`: it binds each `condition:` it can cause (dok §19)")
+		}
+		if bv, ok := em.take("establish"); ok {
+			e.Establish, e.EstablishOrder = p.bindings(bv, join(path, "establish"), "establish")
+		}
+		if bv, ok := em.take("condition"); ok {
+			e.Condition, e.ConditionOrder = p.bindings(bv, join(path, "condition"), "condition")
+		}
 		if vv, ok := em.take("viewport"); ok {
 			e.Viewport, _ = p.str(vv, join(path, "viewport"), "`viewport`")
 		}
@@ -457,7 +405,7 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 
 func (p *parser) check(n *yaml.Node, path string, idx int) *Check {
 	p.in = fmt.Sprintf("check #%d", idx+1)
-	m := p.mapping(n, path, "a check", "name", "description", "env", "drive", "expect", "without", "scenario", "xfail", "fixture")
+	m := p.mapping(n, path, "a check", "name", "description", "env", "given", "condition", "drive", "expect", "without", "xfail")
 	if m == nil {
 		return nil
 	}
@@ -477,9 +425,22 @@ func (p *parser) check(n *yaml.Node, path string, idx int) *Check {
 	if v, ok := m.take("env"); ok {
 		c.Env, _ = p.str(v, join(path, "env"), "`env`")
 	}
-	if v, ok := m.take("fixture"); ok {
-		c.Fixture, _ = p.str(v, join(path, "fixture"), "`fixture`")
-		c.FixturePos = p.pos(v, join(path, "fixture"))
+	for _, k := range []string{"fixture", "scenario"} {
+		if m.has(k) {
+			m.take(k)
+			what := "`fixture:` is gone: say `given:` a precondition, which each environment establishes (dok §19)"
+			if k == "scenario" {
+				what = "`scenario:` is gone: say `condition:` (a named condition with parameters), which each environment causes (dok §19)"
+			}
+			p.sink.errorf(m.pos(k), "check.removed", "%s", what)
+		}
+	}
+	if v, ok := m.take("given"); ok {
+		c.Given, _ = p.str(v, join(path, "given"), "`given`")
+		c.GivenPos = p.pos(v, join(path, "given"))
+	}
+	if v, ok := m.take("condition"); ok {
+		c.Condition = p.condUses(v, join(path, "condition"))
 	}
 	if v, ok := m.take("drive"); ok {
 		c.Drive = p.node(v, join(path, "drive"))
@@ -488,15 +449,7 @@ func (p *parser) check(n *yaml.Node, path string, idx int) *Check {
 		c.Expect = p.node(v, join(path, "expect"))
 	}
 	if v, ok := m.take("without"); ok {
-		wp := join(path, "without")
-		for i, it := range p.seq(v, wp, "`without`") {
-			if s, ok := p.str(it, fmt.Sprintf("%s[%d]", wp, i), "a `without` entry"); ok {
-				c.Without = append(c.Without, NameRef{Pos: p.pos(it, fmt.Sprintf("%s[%d]", wp, i)), Name: s})
-			}
-		}
-	}
-	if v, ok := m.take("scenario"); ok {
-		c.Arm = p.scenSteps(v, join(path, "scenario"))
+		c.Without = p.checkWithout(v, join(path, "without"))
 	}
 	if c.Drive == nil && !m.has("drive") {
 		p.sink.errorf(c.Pos, "check.drive-missing", "check has no `drive:`")
@@ -564,16 +517,6 @@ func (p *parser) node(n *yaml.Node, path string) *Node {
 			heads = append(heads, k)
 		}
 	}
-	// `scenario:` beside another head arms a scenario before that element.
-	armed := false
-	if len(heads) == 2 && (heads[0] == "scenario" || heads[1] == "scenario") {
-		armed = true
-		if heads[0] == "scenario" {
-			heads = heads[1:]
-		} else {
-			heads = heads[:1]
-		}
-	}
 	switch {
 	case len(heads) == 0:
 		m.useKnown()
@@ -588,9 +531,6 @@ func (p *parser) node(n *yaml.Node, path string) *Node {
 	}
 	kind := headKeys[heads[0]]
 	nd := &Node{Pos: p.pos(n, path), Kind: kind}
-	if v, ok := m.take("scenario"); ok && armed {
-		nd.Arm = p.scenSteps(v, join(path, "scenario"))
-	}
 	hv, _ := m.take(heads[0])
 	hp := join(path, heads[0])
 
@@ -624,8 +564,6 @@ func (p *parser) node(n *yaml.Node, path string) *Node {
 		if s, ok := p.str(hv, hp, "`end`"); ok && s != "session" {
 			p.sink.hinted(p.pos(hv, hp), "node.value", "write `end: session`", "unknown end %q", s)
 		}
-	case KScenario:
-		nd.Scen = p.scenSteps(hv, hp)
 	case KState:
 		nd.State = p.state(hv, hp)
 	}
@@ -649,6 +587,22 @@ func (p *parser) node(n *yaml.Node, path string) *Node {
 	}
 	if v, ok := only("in", KKey); ok {
 		nd.In = p.queryFrom(v, join(path, "in"), QComponent)
+	}
+	if m.has("yields") {
+		v, _ := m.take("yields")
+		if kind != KSignal {
+			p.sink.errorf(m.pos("yields"), "key.misplaced", "`yields:` on an element names what a signal's result is called for the steps after it; it belongs on `signal:`, not `%s:`", heads[0])
+		} else {
+			// `yields: {id: $older}` is `with: {id: $older}` for a result: the
+			// capture holds what the step produced.
+			ym := p.mapping(v, join(path, "yields"), "`yields`")
+			if ym != nil {
+				for _, key := range ym.order {
+					yv, _ := ym.take(key)
+					nd.With = append(nd.With, Bind{Pos: ym.pos(key), Key: key, Val: p.val(yv, join(path, "yields", key))})
+				}
+			}
+		}
 	}
 	if m.has("with") && kind != KSignal {
 		m.take("with")
@@ -717,7 +671,7 @@ func (p *parser) node(n *yaml.Node, path string) *Node {
 		}
 	}
 	if v, ok := m.take("gate"); ok {
-		if !causableKinds[kind] || kind == KScenario {
+		if !causableKinds[kind] {
 			p.sink.errorf(m.pos("gate"), "key.misplaced", "`gate:` is checked before a caused event; `%s:` is not one", heads[0])
 		} else {
 			nd.Gate = p.state(v, join(path, "gate"))
@@ -770,50 +724,6 @@ func (p *parser) with(n *yaml.Node, path string) []Bind {
 	for _, key := range m.order {
 		v, _ := m.take(key)
 		out = append(out, Bind{Pos: m.pos(key), Key: key, Val: p.val(v, join(path, key))})
-	}
-	return out
-}
-
-func (p *parser) scenSteps(n *yaml.Node, path string) []ScenStep {
-	m := p.mapping(n, path, "a scenario step")
-	if m == nil {
-		return nil
-	}
-	var out []ScenStep
-	for _, key := range m.order {
-		v, _ := m.take(key)
-		v = resolveAlias(v)
-		pos := m.pos(key)
-		if key == "clear" {
-			var names []string
-			if v != nil && v.Kind == yaml.SequenceNode {
-				names, _ = p.strList(v, join(path, key), "`clear`")
-			} else if s, ok := p.str(v, join(path, key), "`clear`"); ok {
-				names = []string{s}
-			}
-			for _, nm := range names {
-				out = append(out, ScenStep{Pos: pos, Name: nm, Clear: true})
-			}
-			continue
-		}
-		st := ScenStep{Pos: pos, Name: key}
-		switch {
-		case isNull(v):
-		case v != nil && v.Kind == yaml.ScalarNode:
-			st.Arg = parseVal(v.Value)
-		case v != nil && v.Kind == yaml.MappingNode:
-			am := p.mapping(v, join(path, key), "scenario arguments")
-			if am != nil {
-				st.Args = map[string]*Val{}
-				for _, k := range am.order {
-					av, _ := am.take(k)
-					st.Args[k] = p.val(av, join(path, key, k))
-				}
-			}
-		default:
-			p.sink.errorf(pos, "shape.expected", "arguments of scenario %q must be a value or a mapping of parameters", key)
-		}
-		out = append(out, st)
 	}
 	return out
 }

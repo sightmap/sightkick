@@ -2,6 +2,7 @@ package signals
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -47,44 +48,50 @@ func ParseParams(args []string) (map[string]any, error) {
 	return out, nil
 }
 
-// ParseScenario reads `--scenario NAME[:args]`. A scenario with one parameter
-// takes its value after the first colon (`fail:/api/todos`, `latency:800`); one
-// with several takes `k=v,k=v`. `clear:NAME` clears.
-func (l *Loaded) ParseScenario(spec string) (ScenStep, error) {
+// ParseCondition reads `--condition NAME[:k=v,...]` for `signals run`. A
+// condition with one parameter takes its value after the colon
+// (`fail:AddTodo`); one with several takes `k=v,k=v`.
+func (l *Loaded) ParseCondition(spec string) (*CondUse, error) {
 	name, arg, hasArg := strings.Cut(spec, ":")
-	if name == "clear" && hasArg {
-		return ScenStep{Name: arg, Clear: true}, nil
+	cd := l.r.conds[name]
+	if cd == nil {
+		return nil, fmt.Errorf("no condition %q%s", name, hintSuffix(name, l.r.conditionNames()))
 	}
-	sc := l.r.scens[name]
-	if sc == nil {
-		return ScenStep{}, fmt.Errorf("no scenario %q%s", name, hintSuffix(name, l.r.scenarioNames()))
-	}
-	st := ScenStep{Name: name}
+	cu := &CondUse{Name: name, Args: map[string]*Val{}}
 	switch {
 	case !hasArg:
-	case len(sc.Params) == 1:
-		st.Arg = parseVal(arg)
-		st.Arg.Raw = arg
+	case len(cd.Params) == 1 && !strings.Contains(arg, "="):
+		cu.Args[cd.Params[0]] = &Val{Raw: arg}
 	default:
-		st.Args = map[string]*Val{}
 		for _, kv := range strings.Split(arg, ",") {
 			k, v, ok := strings.Cut(kv, "=")
 			if !ok {
-				return ScenStep{}, fmt.Errorf("--scenario %s: arguments are k=v,k=v (parameters: %s)", spec, strings.Join(sc.Params, ", "))
+				return nil, fmt.Errorf("--condition %s: arguments are k=v,k=v (parameters: %s)", spec, strings.Join(cd.Params, ", "))
 			}
-			val := parseVal(v)
-			val.Raw = v
-			st.Args[k] = val
+			cu.Args[k] = &Val{Raw: v}
 		}
 	}
-	return st, nil
+	if err := l.r.resolveUse(cu); err != nil {
+		return nil, err
+	}
+	return cu, nil
+}
+
+// FixtureParam is the query parameter the style layer's `fixture:` key loads
+// (`/?fixture=empty`): the app's own seed hook. sightkick doesn't know what it
+// means; the style layer names a value and the page is loaded with it.
+const FixtureParam = "fixture"
+
+// FixtureQuery is the query that loads the app with the named seed.
+func FixtureQuery(name string) string {
+	return "?" + FixtureParam + "=" + url.QueryEscape(name)
 }
 
 // Reset puts the app in its first state: storage cleared and the page loaded
-// from scratch, with no scenario armed, reset to the named fixture (dok §15).
-// An empty name means the design's default fixture; a design that declares no
-// fixtures is loaded as it is.
-func (r *Runner) Reset(fixture string) error {
+// from scratch, with nothing caused. seed, when set, is added to the load as the
+// app's `?fixture=` hook (the style layer's `fixture:` key); a check's data
+// comes from its precondition's binding instead (Setup).
+func (r *Runner) Reset(seed string) error {
 	r.defaults()
 	if err := r.B.ClearStorage(); err != nil {
 		return err
@@ -94,12 +101,21 @@ func (r *Runner) Reset(fixture string) error {
 			return err
 		}
 	}
-	if fixture == "" && len(r.L.Doc.Fixtures) > 0 {
-		fixture = DefaultFixture
+	r.Carry = nil
+	target := strings.TrimRight(r.Base, "/") + "/"
+	if seed != "" {
+		target += FixtureQuery(seed)
 	}
-	url := strings.TrimRight(r.Base, "/") + "/"
-	if fixture != "" {
-		url += FixtureQuery(fixture)
-	}
-	return r.B.Navigate(url)
+	return r.B.Navigate(target)
+}
+
+// HasPrecondition says whether a precondition is declared.
+func (l *Loaded) HasPrecondition(name string) bool { return l.r.preconds[name] != nil }
+
+// PreconditionNames lists the declared preconditions, sorted.
+func (l *Loaded) PreconditionNames() []string { return l.r.preconditionNames() }
+
+// HintFor is a did-you-mean suffix for name among candidates, or "".
+func (l *Loaded) HintFor(name string, candidates []string) string {
+	return hintSuffix(name, candidates)
 }

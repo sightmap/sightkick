@@ -61,12 +61,12 @@ func TestMatrix(t *testing.T) {
 		{"Draft", "analytics", false, false, "storage state not observable in analytics", "causes nothing"},
 		{"Draft", "test-cli", true, true, "", ""},
 		{"Replaced", "analytics", false, false, "history state not observable in analytics", ""},
-		// An error response can't be caused without a scenario that produces it.
-		{"ServerError", "test-cli", true, true, "", "`response: AddTodo[status>=500]` causable only via scenario `fail`"},
-		{"ServerError", "bare-driver", false, false, "response not observable in bare-driver", "causable only via scenario `fail`, which bare-driver can't arm"},
-		{"Rejected", "test-cli", true, false, "", "causable only via scenario `reject`, which test-cli can't arm"},
-		// A branch that can't be caused is a note when another branch can.
-		{"Either", "test-cli", true, true, "", "branch unavailable"},
+		// A fault is a check's `condition:`, caused by the environment's binding; a
+		// signal that observes one is as invertible as any other.
+		{"ServerError", "test-cli", true, true, "", ""},
+		{"ServerError", "bare-driver", false, true, "response not observable in bare-driver", "no response check"},
+		{"Rejected", "test-cli", true, true, "", ""},
+		{"Either", "test-cli", true, true, "", ""},
 		// webmcp can't see responses: the signal can't be recognized there, and
 		// inverting it loses the response check, which is said, not dropped.
 		{"Created", "webmcp", false, true, "response not observable in webmcp", "no response check"},

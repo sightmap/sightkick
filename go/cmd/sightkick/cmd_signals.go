@@ -14,7 +14,7 @@ import (
 func runSignals(args []string) error {
 	if len(args) < 1 || args[0] == "-h" || args[0] == "--help" {
 		fmt.Fprintln(os.Stderr, "usage: sightkick signals lint <app-dir> [--coverage] [--strict] [--json]")
-		fmt.Fprintln(os.Stderr, "       sightkick signals run <app-dir> <signal> [--param k=v ...] [--env test-cli] [--url BASE] [--scenario NAME[:args]] [--sightmap BIN] [--json]")
+		fmt.Fprintln(os.Stderr, "       sightkick signals run <app-dir> <signal> [--param k=v ...] [--env test-cli] [--url BASE] [--given PRECONDITION] [--condition NAME[:args]] [--sightmap BIN] [--json]")
 		fmt.Fprintln(os.Stderr, "       sightkick signals recognize <app-dir> (--record FILE | --capture FILE) [signals...] [--json]")
 		fmt.Fprintln(os.Stderr, "       sightkick signals check <app-dir> [names...] [--url BASE] [--sightmap BIN] [--json] [--keep-going]")
 		if len(args) < 1 {
@@ -35,7 +35,7 @@ func runSignals(args []string) error {
 	return fmt.Errorf("unknown signals subcommand %q (have: lint, run, check, recognize)", args[0])
 }
 
-// runSignalsLint parses and resolves every signal, scenario, environment and
+// runSignalsLint parses and resolves every signal, precondition, condition, environment and
 // check under <app-dir>/.sightkick and prints the diagnostics and the
 // per-signal table. It needs no `tools:`. It exits non-zero on errors; with
 // --json the report is the one object on stdout, as for outline and explain.
@@ -46,7 +46,7 @@ func runSignalsLint(out, errOut io.Writer, args []string) error {
 	strict := fset.Bool("strict", false, "Imply --coverage, and exit non-zero while any coverage finding is open.")
 	fset.Usage = func() {
 		fmt.Fprintln(errOut, "usage: sightkick signals lint <app-dir> [--coverage] [--strict] [--json]")
-		fmt.Fprintln(errOut, "\nread the signals, scenarios, environments and checks in .sightkick/*.yaml,")
+		fmt.Fprintln(errOut, "\nread the signals, preconditions, conditions, environments and checks in .sightkick/*.yaml,")
 		fmt.Fprintln(errOut, "resolve every name against the corpus, and report each signal's captures")
 		fmt.Fprintln(errOut, "and what each environment can do with it. Exits non-zero on errors.\n\nFlags:")
 		fset.PrintDefaults()

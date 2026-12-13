@@ -10,18 +10,17 @@ import (
 // Trace is what a run did and saw, step by step. It is the structured output
 // of `sightkick signals run --json`.
 type Trace struct {
-	Signal    string         `json:"signal"`
-	Env       string         `json:"env"`
-	Policy    string         `json:"policy"`
-	Base      string         `json:"base,omitempty"`
-	Params    map[string]any `json:"params,omitempty"`
-	Scenarios []string       `json:"scenarios,omitempty"`
-	OK        bool           `json:"ok"`
-	Ms        int64          `json:"ms"`
-	Steps     []*TraceStep   `json:"steps"`
-	Results   map[string]any `json:"results,omitempty"`
-	Notes     []string       `json:"notes,omitempty"`
-	Failure   *Failure       `json:"failure,omitempty"`
+	Signal  string         `json:"signal"`
+	Env     string         `json:"env"`
+	Policy  string         `json:"policy"`
+	Base    string         `json:"base,omitempty"`
+	Params  map[string]any `json:"params,omitempty"`
+	OK      bool           `json:"ok"`
+	Ms      int64          `json:"ms"`
+	Steps   []*TraceStep   `json:"steps"`
+	Results map[string]any `json:"results,omitempty"`
+	Notes   []string       `json:"notes,omitempty"`
+	Failure *Failure       `json:"failure,omitempty"`
 }
 
 // TraceStep is one element of the derived procedure, as run.
@@ -67,9 +66,6 @@ func (t *Trace) Render(w io.Writer) {
 			ps = append(ps, fmt.Sprintf("%s=%v", k, t.Params[k]))
 		}
 		fmt.Fprintf(w, " with %s", strings.Join(ps, " "))
-	}
-	if len(t.Scenarios) > 0 {
-		fmt.Fprintf(w, ", scenario %s", strings.Join(t.Scenarios, ", "))
 	}
 	fmt.Fprintln(w)
 	for _, s := range t.Steps {

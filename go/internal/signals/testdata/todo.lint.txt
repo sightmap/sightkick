@@ -1,4 +1,4 @@
-todo: 14 signal(s), 2 scenario(s), 2 environment(s), 8 check(s)
+todo: 14 signal(s), 2 precondition(s), 2 condition(s), 2 environment(s), 8 check(s)
 
 ## Diagnostics
 
@@ -91,20 +91,31 @@ Tidy(AddTodo.text: list)
 - EmptyFilter in analytics: not invertible: causes nothing
 - EmptyFilter in test-cli: not invertible: nothing to cause: the pattern has no event the driver performs
 - AddFails in analytics: not invertible: causes nothing
-- AddFails in test-cli: invertible, but `response: AddTodo[status=500]` causable only via scenario `fail`
 - UncaughtError in analytics: not invertible: causes nothing
 - UncaughtError in test-cli: not invertible: nothing to cause: the pattern has no event the driver performs
 - Tidy in analytics: not invertible: causes nothing
 
+## Preconditions and conditions
+
+| Name        | kind         | detail                          | used by                 |
+|-------------|--------------|---------------------------------|-------------------------|
+| OnList      | precondition | —                               | 7 checks                |
+| HasOpenTodo | precondition | extends OnList; yields id, text | toggle-both-ways        |
+| fail        | condition    | params request                  | add-fails-keeps-nothing |
+| latency     | condition    | params request, ms              | loading-shows-status    |
+
 ## Checks
 
-| Check                   | env      | drive                                    | expect                     | runs |
-|-------------------------|----------|------------------------------------------|----------------------------|------|
-| add-shows-the-new-todo  | test-cli | AddTodo                                  | —                          | yes  |
-| add-with-enter          | test-cli | AddTodoByEnter                           | —                          | yes  |
-| blank-is-ignored        | test-cli | BlankIsIgnored                           | —                          | yes  |
-| toggle-both-ways        | test-cli | ToggleTodo, ToggleTodo                   | CountFollows, CountFollows | yes  |
-| filters                 | test-cli | ChooseFilter, ChooseFilter, ChooseFilter | —                          | yes  |
-| clear-then-empty        | test-cli | ChooseFilter, ClearCompleted             | EmptyFilter                | yes  |
-| loading-shows-status    | test-cli | LoadList                                 | —                          | yes  |
-| add-fails-keeps-nothing | test-cli | AddFails                                 | —                          | yes  |
+How each environment can run each check: test (given established and verified, condition caused and
+verified; by `procedure` or `driver` where noted), recognize (found in captured sessions), or - (neither).
+
+| Check                   | given       | condition                           | analytics | test-cli |
+|-------------------------|-------------|-------------------------------------|-----------|----------|
+| add-shows-the-new-todo  | OnList      | —                                   | recognize | test     |
+| add-with-enter          | OnList      | —                                   | recognize | test     |
+| blank-is-ignored        | OnList      | —                                   | recognize | test     |
+| toggle-both-ways        | HasOpenTodo | —                                   | recognize | test     |
+| filters                 | OnList      | —                                   | recognize | test     |
+| clear-then-empty        | OnList      | —                                   | recognize | test     |
+| loading-shows-status    | —           | latency(ms=2000, request=ListTodos) | recognize | test     |
+| add-fails-keeps-nothing | OnList      | fail(request=AddTodo)               | recognize | test     |

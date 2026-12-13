@@ -1,19 +1,19 @@
 package signals
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
 )
 
 // Report is the result of linting a .sightkick/ directory.
 type Report struct {
-	App          string          `json:"app"`
-	Diagnostics  []Diagnostic    `json:"diagnostics"`
-	Environments []string        `json:"environments"`
-	Signals      []SignalReport  `json:"signals"`
-	Checks       []CheckReport   `json:"checks,omitempty"`
-	Fixtures     []FixtureReport `json:"fixtures,omitempty"`
+	App           string               `json:"app"`
+	Diagnostics   []Diagnostic         `json:"diagnostics"`
+	Environments  []string             `json:"environments"`
+	Signals       []SignalReport       `json:"signals"`
+	Checks        []CheckReport        `json:"checks,omitempty"`
+	Preconditions []PreconditionReport `json:"preconditions,omitempty"`
+	Conditions    []ConditionReport    `json:"conditions,omitempty"`
 	// Coverage is set when lint ran with coverage on.
 	Coverage *CoverageReport `json:"coverage,omitempty"`
 	Counts   map[string]int  `json:"counts"`
@@ -49,29 +49,38 @@ type YieldReport struct {
 	Explicit bool   `json:"explicit,omitempty"`
 }
 
-// FixtureReport is one fixture: what it holds and which checks are armed with
-// it.
-type FixtureReport struct {
-	Name   string         `json:"name"`
-	Holds  map[string]int `json:"holds"`
-	Checks []string       `json:"checks"`
-	ReadBy []string       `json:"readBy,omitempty"`
-	File   string         `json:"file,omitempty"`
-	Line   int            `json:"line,omitempty"`
+// CheckReport is one check, with how each environment can run it (`runs`: the
+// mode, as the table prints it) and why not.
+type CheckReport struct {
+	Name      string            `json:"name"`
+	Env       string            `json:"env"`
+	Given     string            `json:"given,omitempty"`
+	Condition string            `json:"condition,omitempty"`
+	Drive     string            `json:"drive,omitempty"`
+	Expect    string            `json:"expect,omitempty"`
+	Runs      map[string]string `json:"runs"`
+	Style     bool              `json:"style,omitempty"`
+	// Why says, per environment, what keeps the check from running there.
+	Why map[string][]string `json:"why,omitempty"`
 }
 
-// CheckReport is one check and whether its environment can run it. Fixture
-// and Depends say which dataset the check assumes and whether what it judges
-// reads that dataset's values (FixtureUse).
-type CheckReport struct {
-	Name    string     `json:"name"`
-	Env     string     `json:"env"`
-	Drive   string     `json:"drive,omitempty"`
-	Expect  string     `json:"expect,omitempty"`
-	Runs    bool       `json:"runs"`
-	Fixture string     `json:"fixture,omitempty"`
-	Depends Dependence `json:"depends,omitempty"`
-	Reads   []string   `json:"reads,omitempty"`
+// PreconditionReport is one precondition and who uses it.
+type PreconditionReport struct {
+	Name    string   `json:"name"`
+	Extends string   `json:"extends,omitempty"`
+	Yields  []string `json:"yields,omitempty"`
+	Checks  []string `json:"checks,omitempty"`
+	File    string   `json:"file,omitempty"`
+	Line    int      `json:"line,omitempty"`
+}
+
+// ConditionReport is one condition and who uses it.
+type ConditionReport struct {
+	Name   string   `json:"name"`
+	Params []string `json:"params,omitempty"`
+	Checks []string `json:"checks,omitempty"`
+	File   string   `json:"file,omitempty"`
+	Line   int      `json:"line,omitempty"`
 }
 
 // Lint reads target (an app dir or a .sightkick dir), parses every
@@ -122,31 +131,33 @@ func LintWith(target string, coverage bool) (*Report, error) {
 		rep.Signals = append(rep.Signals, sr)
 	}
 	for _, c := range d.Checks {
-		cr := CheckReport{Name: c.Name, Env: c.Env}
-		if c.Drive != nil {
-			u := r.fixtureUse(c)
-			cr.Fixture, cr.Depends = u.Fixture, u.Depends
-			cr.Reads = append(append([]string(nil), u.Judged...), u.Driven...)
+		cr := CheckReport{Name: c.Name, Env: c.Env, Given: c.Given, Runs: map[string]string{}}
+		var conds []string
+		for _, cu := range c.Condition {
+			conds = append(conds, cu.Describe())
 		}
+		cr.Condition = strings.Join(conds, ", ")
 		if c.Drive != nil {
 			cr.Drive = describeDrive(c.Drive)
 		}
 		if c.Expect != nil {
-			cr.Expect = describeDrive(c.Expect)
+			cr.Expect = describeExpect(c.Expect)
 		}
-		// A drive naming an unknown signal or scenario already has its
-		// diagnostic; saying it "can't run" as well would only echo it.
-		if e, ok := r.envs[c.Env]; ok && c.Drive != nil && r.refsResolve(c.Drive, c.Arm) {
-			v := newEnvEval(r, e).invert(c.Drive)
-			for _, st := range c.Arm {
-				if _, declared := r.scens[st.Name]; declared && !st.Clear && !contains(e.Scenarios, st.Name) {
-					v.OK = false
-					v.Reasons = append(v.Reasons, fmt.Sprintf("scenario %s not armable in %s", st.Name, e.Name))
+		// A check naming something that doesn't exist already has its
+		// diagnostic; "can't run" as well would only echo it.
+		if c.Drive != nil && r.refsResolve(c) {
+			for _, e := range d.Environments {
+				run := r.runnability(c, e)
+				cr.Runs[e.Name] = run.Mode
+				if run.Mode == ModeNone {
+					if cr.Why == nil {
+						cr.Why = map[string][]string{}
+					}
+					cr.Why[e.Name] = run.Reasons()
 				}
 			}
-			cr.Runs = v.OK
-			if !v.OK {
-				s.errorf(c.Pos, "check.cannot-run", "check can't run in %s: %s", e.Name, strings.Join(v.Reasons, "; "))
+			if e, ok := r.envs[c.Env]; ok && cr.Runs[e.Name] == ModeNone {
+				s.errorf(c.Pos, "check.cannot-run", "check can't run in %s: %s", e.Name, strings.Join(cr.Why[e.Name], "; "))
 			}
 		}
 		rep.Checks = append(rep.Checks, cr)
@@ -155,20 +166,20 @@ func LintWith(target string, coverage bool) (*Report, error) {
 	// Style checks compiled from the style layer run in the environment that
 	// names their viewport; they judge computed style, so they always "run" there.
 	for _, sc := range l.StyleChecks() {
-		rep.Checks = append(rep.Checks, CheckReport{Name: sc.Name, Env: sc.Env, Drive: "style @ " + sc.Viewport, Expect: sc.Describe(), Runs: true})
+		rep.Checks = append(rep.Checks, CheckReport{Name: sc.Name, Env: sc.Env, Drive: "style @ " + sc.Viewport, Expect: sc.Describe(), Runs: map[string]string{sc.Env: ModeTest}, Style: true})
 		rep.Counts["style-checks"]++
 	}
-	rep.Fixtures = fixtureReports(l)
+	rep.Preconditions, rep.Conditions = usageReports(l)
 	sortDiagnostics(s.list)
 	rep.Diagnostics = s.list
 	if rep.Diagnostics == nil {
 		rep.Diagnostics = []Diagnostic{}
 	}
 	rep.Counts["signals"] = len(rep.Signals)
-	rep.Counts["scenarios"] = len(d.Scenarios)
+	rep.Counts["preconditions"] = len(d.Preconditions)
+	rep.Counts["conditions"] = len(d.Conditions)
 	rep.Counts["environments"] = len(d.Environments)
 	rep.Counts["checks"] = len(d.Checks)
-	rep.Counts["fixtures"] = len(d.Fixtures)
 	if coverage && !HasErrors(rep.Diagnostics) {
 		rep.Coverage = Coverage(l)
 		rep.Counts["coverage"] = len(rep.Coverage.Findings)
@@ -197,25 +208,72 @@ func describeDrive(n *Node) string {
 	return strings.Join(parts, ", ")
 }
 
-// refsResolve reports whether every signal and scenario a drive names exists.
-func (r *resolver) refsResolve(n *Node, arm []ScenStep) bool {
+// refsResolve reports whether every name a check uses exists.
+func (r *resolver) refsResolve(c *Check) bool {
 	ok := true
-	for _, st := range arm {
-		if _, d := r.scens[st.Name]; !d {
+	if c.Given != "" && r.preconds[c.Given] == nil {
+		ok = false
+	}
+	for _, cu := range c.Condition {
+		if r.conds[cu.Name] == nil || cu.Values == nil {
 			ok = false
 		}
 	}
-	walkNodes(n, func(x *Node, _ bool) {
-		if x.Kind == KSignal {
-			if _, d := r.sigs[x.Name]; !d {
-				ok = false
+	check := func(n *Node) {
+		walkNodes(n, func(x *Node, _ bool) {
+			if x.Kind == KSignal {
+				if _, d := r.sigs[x.Name]; !d {
+					ok = false
+				}
 			}
-		}
-		for _, st := range append(append([]ScenStep(nil), x.Scen...), x.Arm...) {
-			if _, d := r.scens[st.Name]; !d {
-				ok = false
-			}
-		}
-	})
+		})
+	}
+	check(c.Drive)
+	check(c.Expect)
+	for _, w := range c.Without {
+		check(w)
+	}
 	return ok
+}
+
+// usageReports lists every precondition and condition with the checks that use
+// it, directly or (a precondition) through `extends:`.
+func usageReports(l *Loaded) ([]PreconditionReport, []ConditionReport) {
+	r := l.r
+	var pcs []PreconditionReport
+	for _, pc := range l.Doc.Preconditions {
+		if r.preconds[pc.Name] != pc {
+			continue
+		}
+		pr := PreconditionReport{Name: pc.Name, Extends: pc.Extends, File: pc.Pos.File, Line: pc.Pos.Line}
+		for _, y := range pc.Yields {
+			pr.Yields = append(pr.Yields, y.Name)
+		}
+		for _, c := range l.Doc.Checks {
+			for _, ch := range r.pcChain(c.Given) {
+				if ch == pc {
+					pr.Checks = append(pr.Checks, c.Name)
+					break
+				}
+			}
+		}
+		pcs = append(pcs, pr)
+	}
+	var cds []ConditionReport
+	for _, cd := range l.Doc.Conditions {
+		if r.conds[cd.Name] != cd {
+			continue
+		}
+		cr := ConditionReport{Name: cd.Name, Params: cd.Params, File: cd.Pos.File, Line: cd.Pos.Line}
+		for _, c := range l.Doc.Checks {
+			for _, cu := range c.Condition {
+				if cu.Name == cd.Name {
+					cr.Checks = append(cr.Checks, c.Name)
+					break
+				}
+			}
+		}
+		cds = append(cds, cr)
+	}
+	return pcs, cds
 }

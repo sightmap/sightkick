@@ -10,8 +10,8 @@
 | unread     | 7    | 0            |
 | unused     | 0    | 0            |
 
-⚠ [unchecked] DeleteTodo (signals.yaml:113): no check drives it, judges it, or reaches it through a signal it does
-⚠ [unchecked] Tidy (signals.yaml:205): no check drives it, judges it, or reaches it through a signal it does
+⚠ [unchecked] DeleteTodo (signals.yaml:93): no check drives it, judges it, or reaches it through a signal it does
+⚠ [unchecked] Tidy (signals.yaml:185): no check drives it, judges it, or reaches it through a signal it does
 ⚠ [no-failure] ListTodos: GET /api/todos: no signal has a `response:` of it with a failing status
 ⚠ [no-failure] UpdateTodo: PATCH /api/todos/:id: no signal has a `response:` of it with a failing status
 ⚠ [no-failure] DeleteTodo: DELETE /api/todos/:id: no signal has a `response:` of it with a failing status

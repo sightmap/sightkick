@@ -213,7 +213,7 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 		if err != nil {
 			return err
 		}
-		if dest, err = r.applyArmed(dest); err != nil {
+		if dest, err = r.carryQuery(dest); err != nil {
 			return err
 		}
 		r.netCur, r.conCur = r.cursorNow()
@@ -227,7 +227,7 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 		if err != nil {
 			return err
 		}
-		target, err := r.applyArmed(page.URL)
+		target, err := r.carryQuery(page.URL)
 		if err != nil {
 			return err
 		}

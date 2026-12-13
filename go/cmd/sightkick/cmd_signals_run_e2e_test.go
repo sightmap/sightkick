@@ -112,7 +112,7 @@ func TestSignalsRunE2E(t *testing.T) {
 		{"ChooseFilter completed", false, []string{"ChooseFilter", "--param", "filter=completed"}, nil},
 		{"ChooseFilter all", false, []string{"ChooseFilter", "--param", "filter=all"}, nil},
 		{"ClearCompleted", true, []string{"ClearCompleted"}, map[string]any{"left": "3"}},
-		{"LoadList", true, []string{"LoadList", "--scenario", "latency:800"}, map[string]any{"left": "3"}},
+		{"LoadList", true, []string{"LoadList", "--condition", "latency:request=ListTodos,ms=800"}, map[string]any{"left": "3"}},
 		{"BlankIsIgnored", true, []string{"BlankIsIgnored", "--param", "blank=   "}, nil},
 	}
 	for _, c := range pass {
@@ -132,7 +132,7 @@ func TestSignalsRunE2E(t *testing.T) {
 	// AddFails is expected to fail today: the app clears the field before the add
 	// resolves, then throws (NOTES.md Q5). The report says so.
 	t.Run("AddFails fails as the app does", func(t *testing.T) {
-		tr, err := run(t, true, "AddFails", "--param", "text=Will fail", "--scenario", "fail:/api/todos")
+		tr, err := run(t, true, "AddFails", "--param", "text=Will fail", "--condition", "fail:AddTodo")
 		if err == nil || tr.OK || tr.Failure == nil {
 			t.Fatal("AddFails must fail while the app discards the text")
 		}

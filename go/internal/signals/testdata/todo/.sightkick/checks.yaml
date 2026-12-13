@@ -1,0 +1,84 @@
+version: 1
+
+preconditions:
+  - name: OnList
+    holds:
+      - at: TodoList
+      - state: 'ListStatus[status=loading]'
+        negate: true
+      - state: FilterBar
+
+  - name: HasOpenTodo
+    extends: OnList
+    holds:
+      - state: 'TodoItem[completed=false][id=$id][text=$text]'
+    yields: {id: $id, text: $text}
+
+conditions:
+  - name: fail
+    params: [request]
+    observed: {response: '{{request}}[status>=500]'}
+  - name: latency
+    params: [request, ms]
+    observed: {response: '{{request}}[duration>={{ms}}]'}
+
+checks:
+  - name: add-shows-the-new-todo
+    given: OnList
+    drive: {signal: AddTodo, with: {text: Call the plumber}}
+    without: [UncaughtError]
+
+  - name: add-with-enter
+    given: OnList
+    drive: {signal: AddTodoByEnter, with: {text: Book the dentist}}
+    without: [UncaughtError]
+
+  - name: blank-is-ignored
+    given: OnList
+    drive: {signal: BlankIsIgnored, with: {blank: '   '}}
+
+  - name: toggle-both-ways
+    given: HasOpenTodo
+    drive:
+      seq:
+        - signal: ToggleTodo
+          with: {id: $id}
+        - signal: ToggleTodo
+          with: {id: $id}
+    # An expect: is satisfied by one match, so "the count follows each change" says how many:
+    # one per toggle.
+    expect:
+      seq:
+        - signal: CountFollows
+        - signal: CountFollows
+
+  - name: filters
+    given: OnList
+    drive:
+      seq:
+        - signal: ChooseFilter
+          with: {filter: active}
+        - signal: ChooseFilter
+          with: {filter: completed}
+        - signal: ChooseFilter
+          with: {filter: all}
+
+  - name: clear-then-empty
+    given: OnList
+    drive:
+      seq:
+        - signal: ChooseFilter
+          with: {filter: completed}
+        - signal: ClearCompleted
+    expect: {signal: EmptyFilter}
+
+  - name: loading-shows-status
+    condition: {latency: {request: ListTodos, ms: 2000}}
+    drive: {signal: LoadList}
+
+  # Fails today on a real app bug (NOTES.md Q5): the field is cleared before the add resolves.
+  - name: add-fails-keeps-nothing
+    given: OnList
+    xfail: the app clears the field before the add resolves and then throws (NOTES.md Q5)
+    condition: {fail: {request: AddTodo}}
+    drive: {signal: AddFails, with: {text: Will fail}}

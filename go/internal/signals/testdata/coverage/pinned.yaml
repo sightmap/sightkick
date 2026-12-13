@@ -2,17 +2,9 @@
 # itself leaves unread, which this fixture doesn't look at.
 version: 1
 
-scenarios:
-  - name: fail
-    params: [path]
-    arm: {url: '?fail={{path}}', when: load}
-    effects:
-      - response: '*[path*={{path}}][status=500]'
-
 environments:
   test-cli:
     causes: [click, input, key, submit, navigate, reload, end]
-    scenarios: [fail]
     observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
 
 signals:

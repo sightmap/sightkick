@@ -11,25 +11,25 @@ type resolver struct {
 	d     *Doc
 	x     *index // nil when the corpus could not be loaded
 	sigs  map[string]*Signal
-	scens map[string]*Scenario
 	envs  map[string]*Environment
-	fixes map[string]*Fixture
 	infos map[string]*info
 	s     *sink
+	// preconds and conds are the declared preconditions and conditions;
+	// precond.go and resolve_precond.go resolve them.
+	preconds map[string]*Precondition
+	conds    map[string]*Condition
+	// an is the analyzer that classified the signals' captures; checks reuse it
+	// for their inline patterns.
+	an *analyzer
+	// loose caches looseObserved; corpusRoutes maps request name to route.
+	loose         map[string]*Node
+	corpusRoutes  map[string]string
+	corpusMethods map[string]string
 }
 
 func (r *resolver) signalNames() []string {
 	var out []string
 	for n := range r.sigs {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func (r *resolver) scenarioNames() []string {
-	var out []string
-	for n := range r.scens {
 		out = append(out, n)
 	}
 	sort.Strings(out)
@@ -146,47 +146,6 @@ func (r *resolver) state(s *State) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// scenarios
-
-// scenarioSteps checks that armed scenarios are declared and given the right
-// parameters.
-func (r *resolver) scenarioSteps(steps []ScenStep) {
-	for _, st := range steps {
-		sc, ok := r.scens[st.Name]
-		if !ok {
-			r.s.unknown(st.Pos, "resolve.scenario", "scenario", st.Name, r.scenarioNames(), "(it is not declared under `scenarios:`)")
-			continue
-		}
-		if st.Clear {
-			continue
-		}
-		switch {
-		case st.Arg != nil:
-			if len(sc.Params) != 1 {
-				r.s.errorf(st.Pos, "scenario.args", "scenario %q takes %d parameter(s) (%s); a single value fits exactly one", st.Name, len(sc.Params), strings.Join(sc.Params, ", "))
-			}
-		case st.Args != nil:
-			given := map[string]bool{}
-			for k := range st.Args {
-				given[k] = true
-				if !contains(sc.Params, k) {
-					r.s.unknown(st.Pos, "scenario.args", "parameter", k, sc.Params, "of scenario %q", st.Name)
-				}
-			}
-			for _, pn := range sc.Params {
-				if !given[pn] {
-					r.s.errorf(st.Pos, "scenario.args", "scenario %q needs parameter %q", st.Name, pn)
-				}
-			}
-		default:
-			if len(sc.Params) > 0 {
-				r.s.errorf(st.Pos, "scenario.args", "scenario %q needs parameter(s) %s", st.Name, strings.Join(sc.Params, ", "))
-			}
-		}
-	}
-}
-
 func contains(xs []string, x string) bool {
 	for _, y := range xs {
 		if y == x {
@@ -194,45 +153,6 @@ func contains(xs []string, x string) bool {
 		}
 	}
 	return false
-}
-
-func (r *resolver) scenarios() {
-	for _, sc := range r.d.Scenarios {
-		for _, e := range sc.Effects {
-			r.node(e)
-			walkTemplates(e, func(t string) {
-				if !contains(sc.Params, t) {
-					r.s.unknown(e.Pos, "scenario.template", "parameter", t, sc.Params, "in `{{%s}}`: the scenario declares no such param", t)
-				}
-			})
-		}
-		for _, t := range templateRe.FindAllStringSubmatch(sc.ArmURL, -1) {
-			if !contains(sc.Params, t[1]) {
-				r.s.unknown(sc.Pos, "scenario.template", "parameter", t[1], sc.Params, "in `arm.url`")
-			}
-		}
-	}
-}
-
-func walkTemplates(n *Node, fn func(string)) {
-	visit := func(q *Query) {
-		if q == nil {
-			return
-		}
-		for _, p := range q.Parts {
-			for _, pr := range p.Preds {
-				for _, t := range pr.Val.Templates {
-					fn(t)
-				}
-			}
-		}
-	}
-	walkNodes(n, func(n *Node, _ bool) {
-		visit(n.Query)
-		if n.State != nil {
-			visit(n.State.Query)
-		}
-	})
 }
 
 // ---------------------------------------------------------------------------
@@ -258,11 +178,7 @@ func (r *resolver) environments() {
 				r.s.unknown(e.Pos, "resolve.observe-kind", "event or state kind", t, observeTokens, "in `observes:`")
 			}
 		}
-		for _, sn := range e.Scenarios {
-			if _, ok := r.scens[sn]; !ok {
-				r.s.unknown(e.Pos, "resolve.scenario", "scenario", sn, r.scenarioNames(), "in the environment's `scenarios:`")
-			}
-		}
+		r.bindings(e)
 	}
 }
 
@@ -277,7 +193,7 @@ func kindStrings(ks []Kind) []string {
 func sortedCausable() []Kind {
 	var out []Kind
 	for _, k := range eventKinds {
-		if causableKinds[k] && k != KScenario {
+		if causableKinds[k] {
 			out = append(out, k)
 		}
 	}
@@ -296,15 +212,12 @@ func (r *resolver) node(n *Node) {
 			if _, ok := r.sigs[n.Name]; !ok && n.Name != "" {
 				r.s.unknown(pos, "resolve.signal", "signal", n.Name, r.signalNames(), "")
 			}
-		case KScenario:
-			r.scenarioSteps(n.Scen)
 		default:
 			r.query(n.Query)
 			r.query(n.In)
 			r.state(n.State)
 		}
 		r.state(n.Gate)
-		r.scenarioSteps(n.Arm)
 	})
 }
 
@@ -351,27 +264,55 @@ func (r *resolver) checks() {
 			}
 			seen[c.Name] = true
 		}
+		// A check that names no environment runs in the default one when the
+		// design has it; `--on` runs it anywhere.
 		if c.Env == "" {
-			r.s.errorf(c.Pos, "check.env", "check has no `env:`")
-		} else if _, ok := r.envs[c.Env]; !ok {
-			var have []string
-			for n := range r.envs {
-				have = append(have, n)
+			if _, ok := r.envs[DefaultEnv]; ok {
+				c.Env = DefaultEnv
 			}
-			r.s.unknown(c.Pos, "resolve.environment", "environment", c.Env, have, "(declare it under `environments:`)")
 		}
-		r.scenarioSteps(c.Arm)
-		r.checkFixtures(c)
+		if c.Env != "" {
+			if _, ok := r.envs[c.Env]; !ok {
+				var have []string
+				for n := range r.envs {
+					have = append(have, n)
+				}
+				r.s.unknown(c.Pos, "resolve.environment", "environment", c.Env, have, "(declare it under `environments:`)")
+			}
+		}
+		scope := map[string]bool{}
+		if c.Given != "" {
+			if _, ok := r.preconds[c.Given]; !ok {
+				r.s.unknown(c.GivenPos, "resolve.precondition", "precondition", c.Given, r.preconditionNames(), "in the check's `given:` (declare it under `preconditions:`)")
+			} else {
+				for name := range r.pcYields(c.Given) {
+					scope[name] = true
+				}
+			}
+		}
+		usedCond := map[string]bool{}
+		for _, cu := range c.Condition {
+			if usedCond[cu.Name] {
+				r.s.errorf(cu.Pos, "condition.duplicate", "check %s names condition %q twice: an environment causes a condition once per run", c.Name, cu.Name)
+			}
+			usedCond[cu.Name] = true
+			r.condUse(c, cu)
+		}
 		if c.Drive != nil {
 			r.node(c.Drive)
-			r.driveWith(c.Drive)
+			r.driveWith(c.Drive, scope)
 		}
+		pre := keys(scope)
 		if c.Expect != nil {
 			r.node(c.Expect)
+			if r.an != nil {
+				r.an.analyzeNode("check "+c.Name+" expect", c.Expect, pre)
+			}
 		}
 		for _, w := range c.Without {
-			if _, ok := r.sigs[w.Name]; !ok {
-				r.s.unknown(w.Pos, "resolve.signal", "signal", w.Name, r.signalNames(), "in the check's `without:`")
+			r.node(w)
+			if r.an != nil {
+				r.an.analyzeNode("check "+c.Name+" without", w, pre)
 			}
 		}
 	}
@@ -409,8 +350,10 @@ func (r *resolver) outOfScope() {
 					}
 				}
 			case CovUnused:
-				if _, ok := r.fixes[sub]; !ok {
-					r.s.unknown(sc.Pos, "fixture.unknown", "fixture", sub, r.fixtureNames(), in)
+				_, isPC := r.preconds[sub]
+				_, isCond := r.conds[sub]
+				if !isPC && !isCond {
+					r.s.unknown(sc.Pos, "resolve.name", "precondition or condition", sub, append(r.preconditionNames(), r.conditionNames()...), in)
 				}
 			case CovUnread:
 				if r.x != nil && !r.x.subjects()[sub] {
@@ -421,24 +364,47 @@ func (r *resolver) outOfScope() {
 	}
 }
 
-// driveWith enforces that a check's `drive:` binds only parameters: it
-// supplies the values the procedure acts with, so a result or a read, which the
-// run produces, can't be set from outside. (`expect:` is the other way round:
-// there `with:` states what the run's results must be.)
-func (r *resolver) driveWith(drive *Node) {
+// driveWith enforces what a check's `drive:` may bind. It supplies the values
+// the procedure acts with: literals, and captures the check has in scope (what
+// its `given:` yields, or what an earlier step's result bound). A key that is a
+// result of the signal may be bound to a capture, which puts it in scope for
+// what follows and for `expect:` (that is how a check names "the row this step
+// added"); a result can't be set to a literal from outside (an expectation about
+// one belongs in `expect:`). scope is extended with the captures the drive binds.
+func (r *resolver) driveWith(drive *Node, scope map[string]bool) {
 	walkNodes(drive, func(n *Node, _ bool) {
 		if n.Kind != KSignal {
 			return
 		}
 		in := r.infos[n.Name]
 		for _, b := range n.With {
-			if b.Val != nil && (b.Val.Capture != "" || len(b.Val.Interp) > 0) {
-				r.s.errorf(b.Pos, "check.drive-capture", "a check's `drive:` binds values, not captures: `%s: %s`", b.Key, b.Val.Raw)
-			}
-			if in == nil {
+			if b.Val == nil {
 				continue
 			}
-			r.paramOnly(b.Pos, n.Name, b.Key, in)
+			for _, u := range b.Val.Interp {
+				if !scope[u] {
+					r.s.errorf(b.Pos, "check.drive-capture", "`%s: %s` reads `$%s`, which neither the check's `given:` nor an earlier step binds", b.Key, b.Val.Raw, u)
+				}
+			}
+			if in == nil {
+				if b.Val.Capture != "" {
+					scope[b.Val.Capture] = true
+				}
+				continue
+			}
+			kind, of, ok := r.lookupAny(in, b.Key)
+			isInput := kind == CParam || kind == CBranch || kind == CRead || kind == CList && (of == CParam || of == CRead)
+			switch {
+			case ok && b.Val.Capture != "" && isInput:
+				if !scope[b.Val.Capture] {
+					r.s.hinted(b.Pos, "check.drive-capture", "a precondition `yields:` it, or an earlier step's result binds it (`with: {id: $x}` on a result)",
+						"`%s: %s` reads `$%s`, which neither the check's `given:` nor an earlier step binds", b.Key, b.Val.Raw, b.Val.Capture)
+				}
+			case ok && b.Val.Capture != "":
+				scope[b.Val.Capture] = true
+			default:
+				r.paramOnly(b.Pos, n.Name, b.Key, in)
+			}
 		}
 	})
 }

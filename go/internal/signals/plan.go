@@ -23,7 +23,6 @@ const (
 	OpAct     Op = "act"     // a caused event: click, input, key, navigate, reload, back, forward
 	OpObserve Op = "observe" // an observed event: request, response, message, appear, vanish, navigate
 	OpState   Op = "state"   // a zero-width assertion, or a read
-	OpArm     Op = "arm"     // arm or clear a scenario
 	OpGroup   Op = "group"   // a composite with a span: `without:`, a total `within:`, an unordered `each:`
 	OpRace    Op = "race"    // a `one:` over observed branches: whichever matches first
 	OpEnter   Op = "enter"   // start of a `signal:` reference: bind the part's parameters
@@ -40,9 +39,13 @@ const PolicyFirst = "first"
 type Options struct {
 	Env    string         // an environment declared in .sightkick (default test-cli)
 	Params map[string]any // string, or []string for a list parameter
-	// Scenarios are armed before driving (hoisted).
-	Scenarios []ScenStep
-	Policy    string
+	// Captures are values already in scope for the drive: what the check's
+	// precondition yields.
+	Captures map[string]Value
+	// Verify says the pattern is states to read, not events to cause (a
+	// precondition's `holds:`): nothing needs to be performed.
+	Verify bool
+	Policy string
 }
 
 // Step is one element of the derived procedure.
@@ -61,7 +64,6 @@ type Step struct {
 	Unordered bool     // group: observed children may occur in any order
 	Without   []*Node  // group: `without:` over the span
 	Branches  []Branch // race
-	Arm       []ScenStep
 
 	Child    *Frame // enter, leave
 	CallName string
@@ -81,10 +83,8 @@ type Plan struct {
 	Env    string
 	Frame  *Frame
 	Root   []*Step
-	// Hoisted scenarios are armed before driving.
-	Hoisted []ScenStep
 	// LoadFirst is true when the procedure's first act is a navigation, which
-	// applies hoisted scenarios by itself; otherwise the driver reloads.
+	// carries the conditions' query by itself; otherwise the driver reloads.
 	LoadFirst bool
 	// Notes record what the policy chose or skipped.
 	Notes []string
@@ -166,12 +166,7 @@ type planner struct {
 	opts  Options
 	plan  *Plan
 	bound map[*Frame]map[string]bool // captures that will be bound by this point of the walk
-	// armed are the scenarios armed so far in walk order: hoisted first.
-	armed map[string]bool
-	seen  bool // a caused event has been planned
-	// racing is true while planning the arms of a `one:` the app decides: a
-	// fault there may or may not happen, so no scenario is needed for it.
-	racing bool
+	seen  bool                       // a caused event has been planned
 }
 
 type pstate struct{ caused bool }
@@ -227,21 +222,20 @@ func invertRoot(l *Loaded, signal string, root *Node, in *info, opts Options) (*
 		if cell := newEnvEval(r, env).cell(signal); !cell.Invert.OK {
 			return nil, fmt.Errorf("%s can't be performed in %s: %s", signal, env.Name, strings.Join(cell.Invert.Reasons, "; "))
 		}
-	} else if v := newEnvEval(r, env).invert(root); !v.OK {
+	} else if v := newEnvEval(r, env).invert(root); !v.OK && !opts.Verify {
 		return nil, fmt.Errorf("%s can't be performed in %s: %s", signal, env.Name, strings.Join(v.Reasons, "; "))
 	}
-	pl := &planner{l: l, opts: opts, bound: map[*Frame]map[string]bool{}, armed: map[string]bool{}}
+	pl := &planner{l: l, opts: opts, bound: map[*Frame]map[string]bool{}}
 	top := newFrame(signal, in)
 	pl.plan = &Plan{Signal: signal, Env: env.Name, Frame: top, l: l, info: in}
 
-	for _, st := range opts.Scenarios {
-		if err := pl.checkScenario(st, env); err != nil {
-			return nil, err
+	for name, v := range opts.Captures {
+		if v.List {
+			top.Params[name] = v.L
+		} else {
+			top.Params[name] = v.S
 		}
-		pl.plan.Hoisted = append(pl.plan.Hoisted, st)
-		if !st.Clear {
-			pl.armed[st.Name] = true
-		}
+		pl.mark(top, name)
 	}
 	if err := pl.supply(top, in, opts.Params); err != nil {
 		return nil, err
@@ -262,29 +256,6 @@ func hintSuffix(name string, cands []string) string {
 		return " (" + h + ")"
 	}
 	return ""
-}
-
-// checkScenario checks a hoisted scenario is declared, fully parameterised
-// and armable in the environment.
-func (pl *planner) checkScenario(st ScenStep, env *Environment) error {
-	sc := pl.l.r.scens[st.Name]
-	if sc == nil {
-		return fmt.Errorf("no scenario %q%s", st.Name, hintSuffix(st.Name, pl.l.r.scenarioNames()))
-	}
-	if st.Clear {
-		return nil
-	}
-	if !contains(env.Scenarios, st.Name) {
-		return fmt.Errorf("scenario %s can't be armed in %s", st.Name, env.Name)
-	}
-	got := len(st.Args)
-	if st.Arg != nil {
-		got = 1
-	}
-	if got != len(sc.Params) {
-		return fmt.Errorf("scenario %s takes %d parameter(s) (%s), given %d", st.Name, len(sc.Params), strings.Join(sc.Params, ", "), got)
-	}
-	return nil
 }
 
 // supply binds the caller's parameters into a frame, rejecting names that are
@@ -359,12 +330,6 @@ func (pl *planner) walk(n *Node, f *Frame, path string, st *pstate) ([]*Step, er
 	}
 	path = path + "/" + label(n)
 	var out []*Step
-	if len(n.Arm) > 0 {
-		if err := pl.arm(n.Arm); err != nil {
-			return nil, err
-		}
-		out = append(out, &Step{Op: OpArm, Path: path + "/scenario", Sig: f.Sig, Frame: f, Arm: n.Arm})
-	}
 	inner, err := pl.inner(n, f, path, st)
 	if err != nil {
 		return nil, err
@@ -376,22 +341,6 @@ func (pl *planner) walk(n *Node, f *Frame, path string, st *pstate) ([]*Step, er
 		out = append(out, inner...)
 	}
 	return out, nil
-}
-
-// arm records scenario steps placed in the pattern.
-func (pl *planner) arm(steps []ScenStep) error {
-	env := pl.l.r.envs[pl.plan.Env]
-	for _, st := range steps {
-		if err := pl.checkScenario(st, env); err != nil {
-			return err
-		}
-		if st.Clear {
-			delete(pl.armed, st.Name)
-		} else {
-			pl.armed[st.Name] = true
-		}
-	}
-	return nil
 }
 
 func (pl *planner) children(n *Node, f *Frame, path string, st *pstate) ([]*Step, error) {
@@ -445,11 +394,6 @@ func (pl *planner) inner(n *Node, f *Frame, path string, st *pstate) ([]*Step, e
 	case KSignal:
 		return pl.signalRef(n, f, path, st)
 
-	case KScenario:
-		if err := pl.arm(n.Scen); err != nil {
-			return nil, err
-		}
-		return []*Step{{Op: OpArm, Path: path, Sig: f.Sig, Node: n, Frame: f, Arm: n.Scen}}, nil
 	}
 	return pl.leaf(n, f, path, st)
 }
@@ -533,9 +477,6 @@ func (pl *planner) one(n *Node, f *Frame, path string, st *pstate) ([]*Step, err
 	var brs []Branch
 	start := st.clone()
 	after := st.clone()
-	was := pl.racing
-	pl.racing = true
-	defer func() { pl.racing = was }()
 	for i, c := range n.Children {
 		bs := start.clone()
 		steps, err := pl.walk(c, f, path+"#"+names[i], bs)
@@ -815,13 +756,6 @@ func (pl *planner) leaf(n *Node, f *Frame, path string, st *pstate) ([]*Step, er
 		return []*Step{{Op: OpAct, Path: path, Sig: f.Sig, Node: n, Frame: f, Caused: true}}, nil
 	}
 	// observed
-	if n.Kind == KResponse || n.Kind == KRequest {
-		if status, fault := faultStatus(n.Query); fault && !pl.racing {
-			if err := pl.needScenario(n, status, path); err != nil {
-				return nil, err
-			}
-		}
-	}
 	if err := pl.useCaptures(n, f, path, false); err != nil {
 		return nil, err
 	}
@@ -857,29 +791,4 @@ func (pl *planner) paramsOnly(ex *Expr, f *Frame) bool {
 		}
 	}
 	return true
-}
-
-// needScenario makes sure a fault the pattern expects has a scenario armed to
-// cause it. A scenario that takes no parameters and is armable here is armed
-// for the caller (hoisted); one that needs arguments is the caller's to name.
-func (pl *planner) needScenario(n *Node, status, path string) error {
-	covering := pl.l.r.covering(n)
-	for _, sc := range covering {
-		if pl.armed[sc] {
-			return nil
-		}
-	}
-	env := pl.l.r.envs[pl.plan.Env]
-	for _, sc := range covering {
-		if def := pl.l.r.scens[sc]; def != nil && len(def.Params) == 0 && contains(env.Scenarios, sc) {
-			pl.armed[sc] = true
-			pl.plan.Hoisted = append(pl.plan.Hoisted, ScenStep{Name: sc})
-			pl.plan.Notes = append(pl.plan.Notes, fmt.Sprintf("%s: armed scenario %s to cause `%s` (hoisted)", path, sc, n.Describe()))
-			return nil
-		}
-	}
-	if len(covering) == 0 {
-		return fmt.Errorf("%s: `%s` (status %s): no declared scenario can cause it", path, n.Describe(), status)
-	}
-	return fmt.Errorf("%s: `%s` (status %s) needs a scenario to cause it: pass --scenario %s", path, n.Describe(), status, strings.Join(covering, " or "))
 }
