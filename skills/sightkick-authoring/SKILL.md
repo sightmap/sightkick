@@ -2,6 +2,7 @@
 name: sightkick-authoring
 description: Author a .sightkick/ tool layer — the sightkick manifest that turns a sightmap corpus into named WebMCP tools (atomic view-scoped actions + guidance journeys), then compile it to IR with `sightkick build`. Use when you have (or are building) a `.sightmap/` corpus and want to define the tools an agent can call on that app. Pairs with sightmap-authoring (writes the corpus this reads) and sightkick-debug (runs the compiled tools on a live page).
 activation:
+  - writing or editing signals, preconditions, conditions, checks or environments in `.sightkick/`
   - a `.sightmap/` corpus exists (or is being authored) and you want to define WebMCP tools over it
   - writing or editing a `.sightkick/` tool layer
   - a `sightkick build` reports unresolved component/property/view references
@@ -70,7 +71,7 @@ side by side. An app that keeps its design under visible names puts a `sightkick
 instead, and every command that takes the app directory reads it:
 
 ```yaml
-sightkick: design/sightkick   # the tool layer (and signals, fixtures, style), relative to this file
+sightkick: design/sightkick   # the tool layer (and signals, checks, environments), relative to this file
 sightmap: design/sightmap     # the corpus; optional. A layer's own `corpus:` key still wins.
 ```
 
@@ -297,6 +298,113 @@ A journey's `description` isn't decoration — it's the one-line gloss `sightkic
 for that journey (see "Plan time" below), the thing a plan-time reader uses to decide "is this the
 flow I want" before reading a single tool's detail. Write it for that reader: name the outcome, one
 sentence, no jargon a first-time reader of this app wouldn't already have.
+
+## Signals, checks and environments (the testing layer)
+
+The same `.sightkick/` directory also holds the **signals layer**: what the app does (signals), and
+how it is tested (preconditions, conditions, checks, environments). `sightkick signals lint <app>
+--strict --coverage` resolves it against the corpus and prints what every environment can do with
+every check. The notation is in the sightkick farm's `signals-and-procedures` dok (§19 for what
+follows).
+
+**Split the files by purpose, not by name.** Nothing depends on a file's name; lint loads every
+`*.yaml`. The convention, so a reader knows where to look:
+
+| File | Holds | Who reads it |
+|---|---|---|
+| `signals.yaml` | `signals:` — the behaviour vocabulary: named patterns over events and states | recognition in captured sessions and WebMCP need only this; so does anyone learning what the app does |
+| `checks.yaml` | `preconditions:`, `conditions:`, `checks:`, `out-of-scope:` — what must hold, what is caused, what is asserted | whoever tests the app |
+| `environments.yaml` | `environments:` and their `establish:` / `condition:` bindings — what each can cause and observe, and how it reaches a state | whoever runs checks somewhere new |
+
+The line is *signals versus testing*: a signal says what the app does and could be recognized in a
+recording; nothing in it names a seed value, a hook or a fault. The style layer (`style-file:`) is
+separate and unchanged.
+
+**A precondition** is a state a check starts from, in the signal grammar. It may capture and extend
+another:
+
+```yaml
+preconditions:
+  - name: OnList
+    holds:
+      - at: TodoList                          # `at:` is the view; `negate: true` flips a state
+      - state: 'ListStatus[status=loading]'
+        negate: true
+      - state: FilterBar
+  - name: HasOpenTodo
+    extends: OnList                           # OnList's states hold first
+    holds:
+      - state: 'TodoItem[completed=false][id=$id][text=$text]'   # first match binds
+    yields: {id: $id, text: $text}            # what a check may read
+```
+
+A check says `given: HasOpenTodo` and uses `$id` in its drive (`with: {id: $id}`) and in `expect:`.
+Seed values never appear: the check acts on whatever row the page shows. Data belongs to the app.
+
+**A condition** is a named, parameterized signal over events the user can't cause (a fault, slowness):
+
+```yaml
+conditions:
+  - name: fail
+    params: [request]                         # a corpus request name, not a URL path
+    observed: {response: '{{request}}[status>=500]'}    # any match pattern; ranges survive substitution
+checks:
+  - name: add-fails-keeps-the-text
+    given: OnList
+    condition: {fail: {request: AddTodo}}     # or `{fail: AddTodo}` for a one-parameter condition
+    drive: {signal: AddFails, with: {text: Will fail}}
+```
+
+**A binding** says how an environment reaches a precondition or causes a condition. The names on the
+left are sightkick's; everything on the right is the app's (or a generic driver's):
+
+```yaml
+environments:
+  test-cli:
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+    establish:
+      OnList:    {url: '/?fixture=seed'}      # load a URL (an app hook)
+      EmptyList: {http: {method: POST, path: '/api/__fixture__?name=empty'}}   # call an endpoint
+      Seeded:    {launch: {fixture: seed}}    # device launch parameters (native)
+      HasOpenTodo: {procedure: AddTodo, from: OnList, with: {text: A row}}   # through the UI
+    condition:
+      fail:    {url: '?fail={{path(request)}}'}                  # {{path(request)}}: the request's route
+      latency: {driver: {intercept: '{{request}}', delay: '{{ms}}'}}   # request interception (sightmap)
+```
+
+`{{method(request)}}` is the request's HTTP method. An unbound name means the check isn't runnable
+as a test there; lint's table says `-`.
+
+**sightkick runs a binding, then verifies it.** A broken hook can't make a check pass:
+
+- `given:` is verified after the binding and before driving. Not holding is an **error**,
+  "precondition not met", naming the state that failed.
+- `condition:`'s `observed:` pattern must be recognized in the drive's record; if not, an **error**,
+  "condition not met".
+- A `driver:` binding needs a sightmap with `browser intercept`; an older one reports "not supported
+  by this sightmap" as an error.
+
+**Inline `expect:` and `without:`.** Both take a signal name or any match element (`state:`,
+`where:`, `seq:`, `within:`, `response:`, ...), so a predicate used once need not become a signal:
+
+```yaml
+expect:
+  state: {list: TodoItem, field: id, as: $ids}
+  where: before($ids, $older, $newer)         # $older/$newer: `yields: {id: $older}` on a drive step
+without: [UncaughtError, {request: 'ListTodos[status>=500]'}]
+```
+
+A pattern earns a signal name when it is worth recognizing on its own or is used in several places.
+
+**Lint's runnability table** has one row per check, one column per environment: `test` (given
+established and condition caused), `test (procedure)`, `test (driver)`, `recognize` (the environment
+only observes: the check is found in captured sessions, its `given:` recognized where the drive
+starts), or `-`. Coverage adds `unused` for a precondition or condition no check uses. A binding for a
+name that doesn't exist is an error with a did-you-mean.
+
+Not here any more: `fixtures:`, `$fixture.` references, a check's `fixture:`, and `scenarios:` (their
+use is an error that says what replaced it).
 
 ## Build & fix
 
