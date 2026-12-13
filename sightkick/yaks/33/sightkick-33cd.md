@@ -1,7 +1,7 @@
 ---
 id: sightkick-33cd
 title: Preconditions and bindings in place of fixtures (design sketch)
-status: hairy
+status: shaving
 type: feature
 priority: 3
 created: '2026-12-12T23:43:43Z'
@@ -17,3 +17,9 @@ Design discussion with Joel: sightkick owns what must hold before a check drives
 *signals-design*
 
 Sketch updated after discussion: conditions are named signals over uncontrollable events, verified during the drive (condition not met = error); given: verified after setup (precondition not met = error); expect: takes inline patterns, so the predicate signals OldestFirst and EmptyFilter moved into checks. Invariants deferred to sightkick-985d.
+
+#### 2026-12-13T17:06:35Z
+
+*signals-design · kind: move · from: hairy · to: shaving · thread: ksQQANpW1ROXRWmVe1i-j6eRDJLOALFeC5IBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: hairy -> shaving
