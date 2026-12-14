@@ -1384,3 +1384,9 @@ that reads a list's order inline counts for the `unordered` finding.
 *signals-design*
 
 §19 Preconditions, conditions and bindings added; §5.7 (scenarios) and §15 (fixtures) marked superseded. Built in sightkick 5b1d25f and 5f48a0d, exemplified by potemkin village/todo (24f5f1fa).
+
+#### 2026-12-14T01:11:29Z
+
+*signals-design*
+
+§16 rewritten: style is compiled by the app's build tooling (potemkin shared/design/style-checks.ts) into ordinary checks over computed-style predicates; sightkick's style-file:, tokens/viewports/style/rules, style.go and its tests are removed (potemkin-e7e6). sightkick 7b066f1.
