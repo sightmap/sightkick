@@ -602,11 +602,25 @@ serves both directions.
 ## 10. Persona notes (not designed)
 
 A persona is a probabilistic procedure: a distribution over a signal's inversion class, so every
-sample is a concrete procedure in the class and every run is a trace the signal accepts. Weights
-attach to labelled choice points (`one:`/`any:` branches, `rep:` counts, `each:` orders); analytics
-over recognized sessions counts those same points, so estimating weights is counting (a Markov
-usage model). Dwell times must respect `within:` deadlines to stay in the class. Open: policies that
-target a derived rate (reversals per item) rather than local weights.
+sample is a concrete procedure in the class and every run is a trace the signal accepts.
+
+Refined 2026-12-14 (Doppelganger hackathon discussion; joel farm `/doks/topics/doppelganger.md`):
+a single Markov chain with a weight per edge is the wrong policy for counts. A loop weighted 0.4
+gives geometric repetition counts independent of session length, and real sessions don't behave
+that way. So the policy has two parts:
+
+- **Branches and orders** (`one:`/`any:` branches, `each:` orders): weights, estimated by counting
+  which branch matched in recognized sessions.
+- **Counts and length** (`rep:`): drawn jointly from one real session's profile row (its count of
+  each repeated element and its length), which keeps their correlations.
+- **Pacing:** dwell drawn from a measured fit, respecting `within:` deadlines so the sample stays in
+  the class.
+
+Estimation needs `rep:` in recognition (sightkick-703a) and captures of real sessions
+(sightkick-ffa4); the notation and sampler are sightkick-58f1. Open: policies that target a derived
+rate (reversals per item) rather than local weights; whether a persona's visible corpus (a mask:
+full, partial, none) belongs to the policy, which only matters when an agent, not a procedure,
+does the acting.
 
 ## 11. Open questions
 
