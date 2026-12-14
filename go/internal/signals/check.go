@@ -162,19 +162,7 @@ func (l *Loaded) Judge(chk *Check, rec *Record) *Judgement { return l.JudgeWith(
 // `without:` read.
 func (l *Loaded) JudgeWith(chk *Check, rec *Record, scope map[string]Value) *Judgement {
 	j := &Judgement{}
-	for _, cu := range chk.Condition {
-		if cu.Observed == nil {
-			continue
-		}
-		res := l.RecognizeWith(rec, cu.Observed, scope)
-		switch {
-		case len(res.Matches) > 0:
-		case len(res.Unjudged) > 0:
-			j.Problems = append(j.Problems, Problem{Phase: "condition", Element: cu.Describe(), Want: "observed: " + describeObserved(cu.Observed) + " to be recognizable", Saw: strings.Join(res.Unjudged, "; ")})
-		default:
-			j.Problems = append(j.Problems, Problem{Phase: "condition", Element: cu.Describe(), Want: "observed: " + describeObserved(cu.Observed) + " in what the drive did", Saw: res.Why + ": the environment's binding did not cause it"})
-		}
-	}
+	j.Problems = append(j.Problems, l.conditionProblems(chk, rec, scope)...)
 	if chk.Expect != nil {
 		desc := describeExpect(chk.Expect)
 		res := l.RecognizeWith(rec, chk.Expect, scope)
@@ -187,13 +175,18 @@ func (l *Loaded) JudgeWith(chk *Check, rec *Record, scope map[string]Value) *Jud
 			j.Problems = append(j.Problems, Problem{Phase: "expect", Element: desc, Want: "a match of " + desc + " in what the drive did", Saw: res.Why})
 		}
 	}
+	// What a `without:` forbids is shown absent by a log that is complete over the
+	// span: a wait cut short by the user's next action is the business of
+	// `expect:`, which waits for something to happen, not of absence.
+	whole := *rec
+	whole.SettleAt = time.Time{}
 	for _, w := range chk.Without {
 		name := describeExpect(w)
 		var res *Recognition
 		if w.Kind == KSignal {
-			res = l.recognizeSignalWith(rec, w.Name, scope)
+			res = l.recognizeSignalWith(&whole, w.Name, scope)
 		} else {
-			res = l.RecognizeWith(rec, w, scope)
+			res = l.RecognizeWith(&whole, w, scope)
 		}
 		switch {
 		case len(res.Matches) > 0:

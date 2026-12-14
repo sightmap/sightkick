@@ -37,6 +37,9 @@ const (
 	KBack     Kind = "back"
 	KForward  Kind = "forward"
 	KEnd      Kind = "end"
+	// KEdge is not a pattern element: it is the event a dense record derives
+	// from two consecutive samples, which `appear:` and `vanish:` match.
+	KEdge Kind = "edge"
 	// KState is a zero-width assertion.
 	KState Kind = "state"
 )

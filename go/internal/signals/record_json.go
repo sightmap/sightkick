@@ -3,6 +3,7 @@ package signals
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"time"
 )
 
@@ -18,6 +19,12 @@ type recordWire struct {
 	End     time.Time    `json:"end"`
 	Events  []eventWire  `json:"events"`
 	Samples []sampleWire `json:"samples"`
+	Cover   []coverWire  `json:"coverage,omitempty"`
+}
+
+type coverWire struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
 }
 
 type eventWire struct {
@@ -41,7 +48,13 @@ type sampleWire struct {
 // MarshalJSON implements json.Marshaler.
 func (r *Record) MarshalJSON() ([]byte, error) {
 	w := recordWire{Start: r.Start.UTC(), End: r.End.UTC(), Events: []eventWire{}, Samples: []sampleWire{}}
+	for _, iv := range r.Cover {
+		w.Cover = append(w.Cover, coverWire{From: iv.From.UTC(), To: iv.To.UTC()})
+	}
 	for _, e := range r.Events {
+		if e.Kind == KEdge {
+			continue // derived from the samples when the record is read again
+		}
 		ew := eventWire{At: e.At.UTC(), Kind: e.Kind, Desc: e.Desc, Names: e.Names, Fields: e.Fields, Key: e.Key, Value: e.Value}
 		if e.Target != nil {
 			ew.Target = e.Target.Raw
@@ -72,6 +85,22 @@ type SessionCapture struct {
 	Network []NetEntry      `json:"network"`
 	Console []ConsoleEntry  `json:"console"`
 	Samples []CaptureSample `json:"samples"`
+	// Coverage says when the samples are a complete timeline: during each
+	// interval every change of every watched query made a sample, so a state
+	// holds from its sample until the next one and a transition is a pair of
+	// consecutive samples. Absent: the samples are reads at instants and the
+	// recognizer judges as it always has (a state is only what a read showed;
+	// no edges, nothing "held"). See docs/capture-format.md.
+	Coverage []CaptureCover `json:"coverage,omitempty"`
+}
+
+// CaptureCover is one stretch of a capture in which its samples are complete,
+// in Unix milliseconds. A page reload, a navigation to a new document or an
+// outage of the watcher ends an interval and the next one begins with a fresh
+// sample of every watched query: nothing is inferred across the boundary.
+type CaptureCover struct {
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
 }
 
 // CaptureAction is one thing the person did: click, input, key or navigate.
@@ -137,7 +166,23 @@ func (l *Loaded) Record(c *SessionCapture) (*Record, error) {
 	for _, s := range c.Samples {
 		rec.Sample(s.Key, time.UnixMilli(s.At), s.Rows)
 	}
+	for i, cv := range c.Coverage {
+		if cv.To < cv.From {
+			return nil, fmt.Errorf("coverage %d: ends (%d) before it starts (%d)", i, cv.To, cv.From)
+		}
+		rec.Cover = append(rec.Cover, Interval{From: time.UnixMilli(cv.From), To: time.UnixMilli(cv.To)})
+	}
+	sort.Slice(rec.Cover, func(i, j int) bool { return rec.Cover[i].From.Before(rec.Cover[j].From) })
+	for i := 1; i < len(rec.Cover); i++ {
+		if rec.Cover[i].From.Before(rec.Cover[i-1].To) {
+			return nil, fmt.Errorf("coverage intervals overlap at %d", rec.Cover[i].From.UnixMilli())
+		}
+	}
+	if n := len(rec.Cover); n > 0 && rec.Cover[n-1].To.After(rec.End) {
+		rec.End = rec.Cover[n-1].To
+	}
 	rec.Seal()
+	l.prepare(rec)
 	return rec, nil
 }
 
@@ -165,6 +210,9 @@ func (r *Record) UnmarshalJSON(data []byte) error {
 	}
 	for _, s := range w.Samples {
 		r.Obs = append(r.Obs, &Obs{Key: s.Key, At: s.At, Rows: s.Rows})
+	}
+	for _, iv := range w.Cover {
+		r.Cover = append(r.Cover, Interval{From: iv.From, To: iv.To})
 	}
 	r.Seal()
 	return nil

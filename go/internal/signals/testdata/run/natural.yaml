@@ -1,0 +1,91 @@
+# Edges, negation over an interval and held states, judged over a change-driven capture
+# (timeline_test.go). The corpus is todo's.
+version: 1
+
+signals:
+  - name: AddAppears
+    match:
+      seq:
+        - click: AddButton
+        - appear: 'TodoItem[id=$id]'
+          within: 2s
+    yields: {id: $id}
+
+  - name: RowGoes
+    match:
+      seq:
+        - click: 'TodoItem[id=$id] TodoDeleteButton'
+        - vanish: 'TodoItem[id=$id]'
+          within: 2s
+
+  - name: NoSpinner
+    match:
+      seq:
+        - click: AddButton
+        - state: 'ListStatus[status=loading]'
+          negate: true
+          within: 2s
+
+  - name: StaysDisabled
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - state: 'AddButton[disabled=true]'
+          hold: 1s
+
+  - name: AddRefused
+    match:
+      seq:
+        - click: AddButton
+        - response: 'AddTodo[status>=500]'
+          within: 3s
+      without: {appear: TodoItem}
+
+  - name: AddThenNoRow
+    match:
+      seq:
+        - click: AddButton
+        - response: 'AddTodo[status>=500]'
+          within: 3s
+      without: {state: TodoItem}
+
+preconditions:
+  - name: OnList
+    holds:
+      - at: TodoList
+      - state: 'ListStatus[status=loading]'
+        negate: true
+      - state: FilterBar
+  - name: HasOpenTodo
+    extends: OnList
+    holds:
+      - state: 'TodoItem[completed=false][id=$id]'
+    yields: {id: $id}
+
+conditions:
+  - name: fail
+    params: [request]
+    observed: {response: '{{request}}[status>=500]'}
+
+checks:
+  - name: add-shows-row
+    given: OnList
+    drive: {signal: AddAppears}
+  - name: delete-row
+    given: HasOpenTodo
+    drive: {signal: RowGoes, with: {id: $id}}
+  - name: no-spinner
+    given: OnList
+    drive: {signal: NoSpinner}
+  - name: stays-disabled
+    given: OnList
+    drive: {signal: StaysDisabled, with: {text: '   '}}
+  - name: refused-adds-nothing
+    given: OnList
+    condition: {fail: {request: AddTodo}}
+    drive: {signal: AddRefused}
+  - name: refused-leaves-no-row
+    given: OnList
+    condition: {fail: {request: AddTodo}}
+    drive: {signal: AddThenNoRow}

@@ -24,7 +24,12 @@ type RecSpan struct {
 	Counted bool `json:"counted"`
 	// Verdict is pass or fail for a counted span (what `expect:` and `without:`
 	// say over it), "uncounted" for the rest.
-	Verdict  string    `json:"verdict"`
+	Verdict string `json:"verdict"`
+	// Given says how the precondition fared where the span started: "held",
+	// "not held" or "unobserved" ("" when the check has none).
+	Given string `json:"given,omitempty"`
+	// Why says what kept a span from counting or from being judged.
+	Why      string    `json:"why,omitempty"`
 	Problems []Problem `json:"problems,omitempty"`
 }
 
@@ -72,17 +77,20 @@ func (l *Loaded) RecognizeCheck(rec *Record, c *Check) *RecCheck {
 	var why []string
 	for _, n := range append(append([]*Node{root}, c.Expect), c.Without...) {
 		if n != nil {
-			why = append(why, l.CanJudge(n)...)
+			why = append(why, l.CanJudgeIn(rec, n)...)
 		}
 	}
 	for _, cu := range c.Condition {
 		if cu.Observed != nil {
-			why = append(why, l.CanJudge(cu.Observed)...)
+			why = append(why, l.CanJudgeIn(rec, cu.Observed)...)
 		}
 	}
 	if len(why) > 0 {
 		rc.Status, rc.Reasons = RecRefused, dedupe(why)
 		return rc
+	}
+	if rec.Dense() {
+		return l.recognizeCheckDense(rec, c, rc)
 	}
 	res := l.Recognize(rec, root)
 	if len(res.Matches) == 0 {
@@ -192,17 +200,19 @@ func (l *Loaded) checkRoots() []*Node {
 			continue
 		}
 		root := l.recRoot(c)
-		ok := len(l.CanJudge(root)) == 0
-		if c.Expect != nil && len(l.CanJudge(c.Expect)) > 0 {
+		// What a recorder samples is for a change-driven capture, which can show
+		// edges and held states (timeline.go).
+		ok := len(l.canJudge(root, true)) == 0
+		if c.Expect != nil && len(l.canJudge(c.Expect, true)) > 0 {
 			ok = false
 		}
 		for _, w := range c.Without {
-			if len(l.CanJudge(w)) > 0 {
+			if len(l.canJudge(w, true)) > 0 {
 				ok = false
 			}
 		}
 		for _, cu := range c.Condition {
-			if cu.Observed != nil && len(l.CanJudge(cu.Observed)) > 0 {
+			if cu.Observed != nil && len(l.canJudge(cu.Observed, true)) > 0 {
 				ok = false
 			}
 		}
@@ -271,4 +281,282 @@ func (rc *RecCheck) Render(w func(string, ...any)) {
 			w("  %s\n", rc.Why)
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// natural experiments over a change-driven capture
+
+// The unit of a natural experiment is an *occurrence of what the person did*:
+// the drive's caused events (clicks, typed values, keys, navigations), found
+// without looking at how the app answered. Then, for each:
+//
+//  1. The window runs from its first action to the person's next action (or
+//     the end of the capture): what the app did in answer is judged inside it,
+//     and the page "settles" at its end.
+//  2. `given:` is judged at the start (the state in force at the first action).
+//     A state the capture never covered is unobserved, never held.
+//  3. The condition must be observed in the window, or the occurrence is not an
+//     instance of this check at all (it is excluded, with the reason).
+//  4. The whole drive is recognized from the first action. If the app did not
+//     answer as the drive's signals say, the check fails: the drive is part of
+//     what is judged (as `signals check` fails a drive step), not just the
+//     `expect:`.
+//  5. `expect:` and `without:` are judged over the window with the captures the
+//     given and the drive bound.
+//
+// A text a person typed is the data of the occurrence: a `with: {text: ...}` in
+// the check's drive is its example and doesn't pin it (freeTyped).
+func (l *Loaded) recognizeCheckDense(rec *Record, c *Check, rc *RecCheck) *RecCheck {
+	root := l.recRoot(c)
+	anchors := l.recognize(rec, c.Drive, recOpts{only: -1, free: true, anchor: true}).Matches
+	if len(anchors) == 0 {
+		rc.Status, rc.Why = RecNone, "the drive's actions don't occur in this session"
+		return rc
+	}
+	userIdx := func(after int) int {
+		for i := after + 1; i < len(rec.Events); i++ {
+			if userAction(rec.Events[i].Kind) {
+				return i
+			}
+		}
+		return len(rec.Events)
+	}
+	for _, an := range anchors {
+		hi := userIdx(an.Last)
+		settle := rec.End
+		if hi < len(rec.Events) {
+			settle = rec.Events[hi].At
+		}
+		view := rec.windowed(settle)
+		sp := RecSpan{StartMs: an.StartAt.Sub(rec.Start).Milliseconds(), EndMs: settle.Sub(rec.Start).Milliseconds(), First: an.First, Last: hi - 1}
+		sp.Binds = map[string]string{}
+
+		// 2. given, at the start.
+		if c.Given != "" {
+			g := l.recognize(view, root, recOpts{only: an.First, free: true, anchor: true, judgeLead: true, hi: hi})
+			switch {
+			case len(g.Matches) > 0:
+				sp.Given = "held"
+				for k, v := range g.Matches[0].Binds {
+					sp.Binds[k] = v
+				}
+			case len(g.Unjudged) > 0:
+				sp.Given, sp.Verdict, sp.Why = "unobserved", "unjudged", "given "+c.Given+" is unobserved: "+strings.Join(g.Unjudged, "; ")
+				rc.Spans = append(rc.Spans, sp)
+				continue
+			default:
+				sp.Given, sp.Verdict, sp.Why = "not held", "uncounted", "given "+c.Given+" did not hold where it started: "+g.Why
+				rc.Spans = append(rc.Spans, sp)
+				continue
+			}
+			rc.GivenHeld = true
+		}
+
+		// 3. condition, in the window.
+		sub := spanView(view, an.First, hi)
+		if len(c.Condition) == 0 {
+			// A check that names no condition describes the app answering as it
+			// should: a window in which the app was faulted (a declared condition
+			// observed on a request the drive makes) is not an instance of it.
+			if cu, ok := l.faulted(c, sub); ok {
+				sp.Verdict = "uncounted"
+				sp.Why = "the app was faulted (" + cu + "), which this check doesn't run under: no condition declared"
+				rc.Spans = append(rc.Spans, sp)
+				continue
+			}
+		}
+		if probs := l.conditionProblems(c, sub, nil); len(probs) > 0 {
+			sp.Verdict, sp.Problems = "uncounted", probs
+			sp.Why = "condition " + rc.Condition + " did not occur in the window: " + probs[0].Want
+			for _, pr := range probs {
+				if pr.Saw != "" && strings.Contains(pr.Want, "recognizable") {
+					sp.Verdict, sp.Why = "unjudged", pr.Saw
+				}
+			}
+			rc.Spans = append(rc.Spans, sp)
+			continue
+		}
+		sp.Counted = true
+
+		// 4. the drive, as the app answered it.
+		d := l.recognize(view, root, recOpts{only: an.First, free: true, pace: true, hi: hi})
+		if len(d.Matches) == 0 {
+			if len(d.Unjudged) > 0 {
+				sp.Verdict, sp.Why = "unjudged", strings.Join(d.Unjudged, "; ")
+				sp.Problems = []Problem{{Phase: "drive", Element: c.Drive.Describe(), Want: strings.Join(d.Unjudged, "; "), Unjudged: true}}
+			} else {
+				sp.Verdict = "fail"
+				sp.Problems = []Problem{{Phase: "drive", Element: driveName(c), Want: "the app to answer as " + driveName(c) + " says", Saw: d.Why}}
+			}
+			rc.Spans = append(rc.Spans, sp)
+			continue
+		}
+		scope := map[string]Value{}
+		for k, v := range d.Matches[0].Binds {
+			sp.Binds[k] = v
+			scope[k] = str(v)
+		}
+		sp.EndMs = d.Matches[0].EndAt.Sub(rec.Start).Milliseconds()
+
+		// 5. expect and without, over the window.
+		j := l.JudgeWith(c, sub, scope)
+		var real, unjudged []Problem
+		for _, pr := range j.Problems {
+			if pr.Phase == "condition" {
+				continue
+			}
+			if pr.Unjudged {
+				unjudged = append(unjudged, pr)
+			} else {
+				real = append(real, pr)
+			}
+		}
+		switch {
+		case len(real) > 0:
+			sp.Verdict, sp.Problems = "fail", append(real, unjudged...)
+		case len(unjudged) > 0:
+			sp.Verdict, sp.Problems = "unjudged", unjudged
+			sp.Why = unjudged[0].Want
+		default:
+			sp.Verdict = "pass"
+		}
+		rc.Spans = append(rc.Spans, sp)
+	}
+
+	rc.Status = RecNone
+	counted, unjudged := 0, 0
+	for _, sp := range rc.Spans {
+		if sp.Counted {
+			counted++
+		}
+		if sp.Verdict == "unjudged" {
+			unjudged++
+		}
+	}
+	switch {
+	case counted > 0:
+		rc.Status = RecMatched
+	case unjudged > 0:
+		rc.Status = RecUnobserved
+		for _, sp := range rc.Spans {
+			if sp.Verdict == "unjudged" {
+				rc.Reasons = append(rc.Reasons, sp.Why)
+			}
+		}
+		rc.Reasons = dedupe(rc.Reasons)
+	default:
+		rc.Status = RecNone
+		rc.Why = fmt.Sprintf("the drive occurs %d time(s), but none is an instance: %s", len(rc.Spans), rc.Spans[0].Why)
+	}
+	return rc
+}
+
+func driveName(c *Check) string {
+	if c.Drive.Kind == KSignal {
+		return c.Drive.Name
+	}
+	var names []string
+	walkNodes(c.Drive, func(x *Node, _ bool) {
+		if x.Kind == KSignal {
+			names = append(names, x.Name)
+		}
+	})
+	if len(names) > 0 {
+		return strings.Join(names, " then ")
+	}
+	return c.Drive.Describe()
+}
+
+// windowed is the record with its settled page (and the end of every wait) at
+// t: a window of a session ends at the person's next action.
+func (r *Record) windowed(t time.Time) *Record {
+	v := *r
+	v.SettleAt, v.prepared = t, true
+	return &v
+}
+
+// spanView is the record restricted to the events [first, hi) of a window.
+func spanView(view *Record, first, hi int) *Record {
+	sub := *view
+	sub.Events = view.Events[first:hi]
+	return &sub
+}
+
+// conditionProblems are the problems of a check's conditions in a record: each
+// condition's `observed:` must be recognized in it.
+func (l *Loaded) conditionProblems(c *Check, rec *Record, scope map[string]Value) []Problem {
+	// A condition is *observed*: a fault the log shows or doesn't, over the whole
+	// window. The log is complete, so there is nothing to wait out.
+	whole := *rec
+	whole.SettleAt = time.Time{}
+	rec = &whole
+	var out []Problem
+	for _, cu := range c.Condition {
+		if cu.Observed == nil {
+			continue
+		}
+		res := l.RecognizeWith(rec, cu.Observed, scope)
+		switch {
+		case len(res.Matches) > 0:
+		case len(res.Unjudged) > 0:
+			out = append(out, Problem{Phase: "condition", Element: cu.Describe(), Want: "observed: " + describeObserved(cu.Observed) + " to be recognizable", Saw: strings.Join(res.Unjudged, "; ")})
+		default:
+			out = append(out, Problem{Phase: "condition", Element: cu.Describe(), Want: "observed: " + describeObserved(cu.Observed) + " in what the drive did", Saw: res.Why + ": the environment's binding did not cause it"})
+		}
+	}
+	return out
+}
+
+// faulted says whether, in the window, some declared condition (one whose only
+// parameter is a request) was observed on a request the check's drive makes.
+func (l *Loaded) faulted(c *Check, rec *Record) (string, bool) {
+	reqs := l.requestsOf(c.Drive, map[string]bool{})
+	for _, cd := range l.Doc.Conditions {
+		if len(cd.Params) != 1 || cd.Params[0] != "request" {
+			continue
+		}
+		for _, rq := range reqs {
+			obs, err := l.instantiate(cd, map[string]string{"request": rq})
+			if err != nil || obs == nil {
+				continue
+			}
+			if res := l.RecognizeWith(rec, obs, nil); len(res.Matches) > 0 {
+				return fmt.Sprintf("%s(request=%s)", cd.Name, rq), true
+			}
+		}
+	}
+	return "", false
+}
+
+// requestsOf names the corpus requests a pattern's responses and requests are
+// about, through the signals it refers to.
+func (l *Loaded) requestsOf(n *Node, seen map[string]bool) []string {
+	var out []string
+	walkNodes(n, func(x *Node, _ bool) {
+		switch x.Kind {
+		case KResponse, KRequest:
+			if x.Query != nil && len(x.Query.Parts) > 0 && !x.Query.Wild {
+				out = appendUnique(out, x.Query.Parts[0].Name)
+			}
+		case KSignal:
+			if sg := l.r.sigs[x.Name]; sg != nil && !seen[x.Name] {
+				seen[x.Name] = true
+				for _, r := range l.requestsOf(sg.Match, seen) {
+					out = appendUnique(out, r)
+				}
+			}
+		}
+	})
+	return out
+}
+
+// instantiate is a condition's `observed:` with its parameters given.
+func (l *Loaded) instantiate(cd *Condition, values map[string]string) (*Node, error) {
+	n, ds := l.r.parseObserved(cd, func(name string) string { return values[name] })
+	for _, d := range ds {
+		if d.Severity == "error" {
+			return nil, fmt.Errorf("%s", d.Message)
+		}
+	}
+	return n, nil
 }

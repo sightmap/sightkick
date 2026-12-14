@@ -37,6 +37,17 @@ type Record struct {
 	Start, End time.Time
 	Events     []*Event
 	Obs        []*Obs
+	// Cover says when the samples are complete: every change of every watched
+	// query made a sample (timeline.go). Empty: the samples are reads at
+	// instants and nothing is known between them.
+	Cover []Interval
+	// SettleAt is when a span's settled page is read (zero: End). A span in the
+	// middle of a session settles before the user's next action, not at the end.
+	SettleAt time.Time
+
+	byKey    map[string][]*Obs
+	byKeyN   int
+	prepared bool
 }
 
 // Event is one thing that happened: an action, a request or response, a
@@ -61,6 +72,17 @@ type Event struct {
 	In  *Query
 	// input: the value filled.
 	Value string
+
+	// edge: what one watched query's rows changed from and to. Derived from a
+	// dense record's samples (Loaded.Prepare), never recorded.
+	Edge *EdgeChange
+}
+
+// EdgeChange is one change of a watched query's rows between two consecutive
+// samples of one coverage interval.
+type EdgeChange struct {
+	Key           string
+	Before, After []map[string]string
 }
 
 // Obs is one sample of the page: the rows a watched query matched at an
@@ -90,6 +112,7 @@ func (r *Record) Sample(key string, at time.Time, rows []map[string]string) {
 func (r *Record) Seal() {
 	sort.SliceStable(r.Events, func(i, j int) bool { return r.Events[i].At.Before(r.Events[j].At) })
 	sort.SliceStable(r.Obs, func(i, j int) bool { return r.Obs[i].At.Before(r.Obs[j].At) })
+	r.byKey = nil
 }
 
 // AddNetwork records the daemon's network entries: a request at the time it
@@ -223,10 +246,18 @@ func (l *Loaded) Watches(roots ...*Node) []Watch {
 				}
 				return
 			}
-			if x.Kind != KState {
-				return
+			var w Watch
+			var ok bool
+			switch x.Kind {
+			case KState:
+				w, ok = stateWatch(x.State)
+			case KAppear, KVanish:
+				var key string
+				var props []string
+				if key, props, ok = watchKey(x.Query); ok {
+					w = Watch{Key: key, Query: key, Props: props}
+				}
 			}
-			w, ok := stateWatch(x.State)
 			if !ok {
 				return
 			}
@@ -252,14 +283,25 @@ func (l *Loaded) Watches(roots ...*Node) []Watch {
 // unsupported says why one node can't be recognized soundly, or "". It is the
 // single list of what the matcher doesn't cover, used before driving (CanJudge)
 // and again by the matcher itself.
-func (l *Loaded) unsupported(n *Node) string {
+//
+// What a record can show depends on how its samples were taken. A record whose
+// samples are a change-driven timeline (dense: it declares coverage,
+// timeline.go) shows state edges and a state held over an interval; one whose
+// samples are reads at instants shows neither.
+func (l *Loaded) unsupported(n *Node, dense bool) string {
 	switch n.Kind {
 	case KRep:
 		return "`rep:` isn't recognized yet"
 	case KSubmit, KEnd:
 		return fmt.Sprintf("`%s:` isn't recorded by the CLI driver", n.Kind)
 	case KAppear, KVanish:
-		return fmt.Sprintf("`%s:` is a state edge, and the trace has samples, not edges", n.Kind)
+		if !dense {
+			return fmt.Sprintf("`%s:` is a state edge, and the trace has samples, not edges", n.Kind)
+		}
+		if _, _, ok := watchKey(n.Query); !ok {
+			return fmt.Sprintf("`%s: %s` can't be sampled: it needs a capture or an index on a component above the last, which can't be read before it is bound", n.Kind, n.Query.Raw)
+		}
+		return ""
 	case KState:
 		if n.State == nil {
 			return "a state with no form"
@@ -274,7 +316,7 @@ func (l *Loaded) unsupported(n *Node) string {
 		if _, ok := stateWatch(n.State); !ok {
 			return fmt.Sprintf("state %s can't be sampled: it needs a capture or an index on a component above the last, which can't be read before it is bound", n.State.Describe())
 		}
-		if n.Hold != nil {
+		if n.Hold != nil && !dense {
 			return "`hold:` needs the state observed continuously; the trace has samples"
 		}
 	case KSignal:
@@ -288,8 +330,11 @@ func (l *Loaded) unsupported(n *Node) string {
 			}
 		}
 	}
-	if n.Kind.isComposite() && (n.Within != nil || n.After != nil) {
-		return "a total `within:` or `after:` over a composite isn't recognized yet"
+	if n.Kind.isComposite() && n.After != nil {
+		return "a total `after:` over a composite isn't recognized yet"
+	}
+	if n.Kind.isComposite() && n.Within != nil && !l.hasEvents(n, map[string]bool{}) {
+		return "a total `within:` over a composite with no events has nothing to measure from"
 	}
 	if n.Hold != nil && n.Kind != KState {
 		return "`hold:` on something that isn't a state"
@@ -297,8 +342,13 @@ func (l *Loaded) unsupported(n *Node) string {
 	for _, w := range n.Without {
 		why := ""
 		walkNodes(w, func(x *Node, _ bool) {
-			if why == "" && x.Kind == KState {
-				why = "a state inside `without:` isn't recognized yet"
+			if why != "" || x.Kind != KState {
+				return
+			}
+			// A dense record can say a plain state never held over a span; a
+			// negated, list or `at` state inside `without:` it can't.
+			if !(dense && x == w && x.State != nil && x.State.Form == SQuery && !x.State.Negate) {
+				why = "a state inside `without:` isn't recognized yet (only a plain state directly under `without:`, in a captured timeline)"
 			}
 		})
 		if why != "" {
@@ -333,13 +383,19 @@ func yieldCapture(sg *Signal, in *info, key string) (string, bool) {
 // CanJudge lists why a pattern can't be recognized soundly: constructs the
 // matcher doesn't cover. Empty means it can. (Whether the trace observed what
 // a state needs is only known once it is matched: see Recognition.Unjudged.)
-func (l *Loaded) CanJudge(root *Node) []string {
+func (l *Loaded) CanJudge(root *Node) []string { return l.canJudge(root, false) }
+
+// CanJudgeIn is CanJudge for a record: what it refuses depends on whether the
+// record's samples are a change-driven timeline.
+func (l *Loaded) CanJudgeIn(rec *Record, root *Node) []string { return l.canJudge(root, rec.Dense()) }
+
+func (l *Loaded) canJudge(root *Node, dense bool) []string {
 	var out []string
 	seen := map[string]bool{}
 	var visit func(n *Node, where string)
 	visit = func(n *Node, where string) {
 		walkNodes(n, func(x *Node, _ bool) {
-			if why := l.unsupported(x); why != "" {
+			if why := l.unsupported(x, dense); why != "" {
 				out = appendUnique(out, where+why)
 			}
 			if x.Kind == KSignal && !seen[x.Name] {
@@ -425,9 +481,43 @@ func (l *Loaded) Recognize(rec *Record, root *Node) *Recognition {
 // RecognizeWith is Recognize with captures already bound: what a check's
 // `given:` yielded and its drive bound, which its `expect:` reads.
 func (l *Loaded) RecognizeWith(rec *Record, root *Node, scope map[string]Value) *Recognition {
-	m := &matcher{l: l, rec: rec, hi: len(rec.Events), start: -1}
+	return l.recognize(rec, root, recOpts{scope: scope, only: -1})
+}
+
+// recOpts shapes one recognition. The zero value (with only: -1) is the plain
+// one: every event may start a match.
+type recOpts struct {
+	scope map[string]Value
+	// only: the match must start at this event (-1: any).
+	only int
+	// free: a `with:` that gives the text a drive types as a literal doesn't
+	// pin it (freeTyped): that text is the test's data, and a person typed
+	// their own.
+	free bool
+	// anchor: match only what somebody *did* (see matcher.anchor), still judging
+	// the leading states, which are what the person started from.
+	anchor bool
+	// pace: a total `within:` over a composite that contains something a person
+	// does is their pace, not the app's, and isn't enforced (the driver doesn't
+	// either, dok §13).
+	pace bool
+	// judgeLead: in anchor mode, still judge the leading states (what the
+	// person started from).
+	judgeLead bool
+	// hi: events from this index on don't exist for this recognition (the
+	// span's window ends before them). 0: all.
+	hi int
+}
+
+func (l *Loaded) recognize(rec *Record, root *Node, o recOpts) *Recognition {
+	scope := o.scope
+	l.prepare(rec) // before anything counts the record's events: it adds the edges
+	m := &matcher{l: l, rec: rec, hi: len(rec.Events), start: -1, free: o.free, anchor: o.anchor, judgeLead: o.judgeLead, pace: o.pace}
+	if o.hi > 0 && o.hi < m.hi {
+		m.hi = o.hi
+	}
 	out := &Recognition{}
-	if why := l.CanJudge(root); len(why) > 0 {
+	if why := l.CanJudgeIn(rec, root); len(why) > 0 {
 		out.Unjudged = why
 		return out
 	}
@@ -441,6 +531,9 @@ func (l *Loaded) RecognizeWith(rec *Record, root *Node, scope map[string]Value) 
 	}
 	done := func(first int, startAt time.Time) kont {
 		return func(c *mctx, p pos) bool {
+			if o.anchor && p.idx <= first {
+				return false // an anchor is somebody doing something
+			}
 			mt := Match{StartAt: startAt, EndAt: p.t, First: first, Last: p.idx - 1, Binds: map[string]string{}}
 			for k, v := range c.f.Vars {
 				if _, given := scope[k]; !v.List && !given {
@@ -455,12 +548,15 @@ func (l *Loaded) RecognizeWith(rec *Record, root *Node, scope map[string]Value) 
 		}
 	}
 	if l.hasEvents(root, map[string]bool{}) {
-		for s := range rec.Events {
+		for s := 0; s < m.hi; s++ {
+			if o.only >= 0 && s != o.only {
+				continue
+			}
 			m.start = s
 			m.node(root, newCtx(), pos{idx: s, t: rec.Events[s].At}, done(s, rec.Events[s].At))
 		}
 	} else {
-		m.node(root, newCtx(), pos{idx: len(rec.Events), t: rec.End, started: true}, done(-1, rec.End))
+		m.node(root, newCtx(), pos{idx: len(rec.Events), t: rec.SettleTime(), started: true}, done(-1, rec.SettleTime()))
 	}
 	if len(out.Matches) > 0 {
 		return out
@@ -478,6 +574,50 @@ func (l *Loaded) RecognizeWith(rec *Record, root *Node, scope map[string]Value) 
 	return out
 }
 
+// causes says whether a pattern contains an event somebody performs.
+func (l *Loaded) causes(n *Node, seen map[string]bool) bool {
+	found := false
+	walkNodes(n, func(x *Node, without bool) {
+		switch {
+		case without || found:
+		case x.Kind == KSignal:
+			if sg := l.r.sigs[x.Name]; sg != nil && !seen[x.Name] {
+				seen[x.Name] = true
+				found = l.causes(sg.Match, seen)
+			}
+		case causableKinds[x.Kind] && x.Kind != KSubmit && x.Kind != KEnd:
+			found = true
+		}
+	})
+	return found
+}
+
+// textClass is what kind of text a value is: "blank" (nothing but white space)
+// or "text".
+func textClass(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return "blank"
+	}
+	return "text"
+}
+
+// freeTyped says whether a signal's capture is the text a person types
+// (`input: F, value: $cap`). A literal a check's drive gives for it is the
+// data the test chose, not the behaviour under test, so in a natural
+// experiment it is bound rather than pinned: whatever was typed counts, as
+// long as it is the same kind of text (blank, or not) as the example: a check
+// that adds "Call the plumber" is about adding a todo, not about adding
+// nothing.
+func freeTyped(sg *Signal, cp string) bool {
+	found := false
+	walkNodes(sg.Match, func(x *Node, _ bool) {
+		if x.Kind == KInput && x.Value != nil && x.Value.Capture == cp {
+			found = true
+		}
+	})
+	return found
+}
+
 // matcher is one recognition. It is a backtracking search in continuation
 // style: a node matches at a position and calls k for each way it can, and k
 // returning true ends the search (the earliest completion from this start).
@@ -489,6 +629,20 @@ type matcher struct {
 	// settled: the pattern has no events, so every state is judged on the last
 	// sample of its query, the settled page.
 	settled bool
+
+	// anchor: find where the user *acted*. Only the caused events of the pattern
+	// (click, input, key, navigation) are matched; states, responses, messages
+	// and edges, the app's side of it, pass without being looked at, and timings
+	// and `where:`s on anything else are left to the full pattern. What the app
+	// did in answer is then judged by matching the whole pattern from there.
+	anchor    bool
+	judgeLead bool
+	pace      bool
+	// logComplete: an absence is being judged over the complete log, so a window
+	// cut short by the user's next action doesn't make it unobserved.
+	logComplete bool
+	// free: a literal `with:` of text the drive types doesn't pin it (freeTyped).
+	free bool
 
 	unsup  []string
 	unseen []string
@@ -516,11 +670,17 @@ type pos struct {
 	started bool      // an event has been consumed
 	strict  bool      // `next:` the next event must be exactly idx
 	n       int       // elements matched on the way here
+	// first is when the first event of the enclosing timed composite happened
+	// (zero: none yet), which a total `within:` is measured from.
+	first time.Time
 }
 
 type mctx struct {
 	f    *Frame
 	anch map[string]time.Time
+	// shape: the class a typed value must have ("blank" or "text") for a capture
+	// whose literal the check's example gave (freeTyped).
+	shape map[string]string
 }
 
 func (c *mctx) bind(name string, v Value) *mctx {
@@ -530,7 +690,7 @@ func (c *mctx) bind(name string, v Value) *mctx {
 		nf.Vars[k] = x
 	}
 	nf.Vars[name] = v
-	return &mctx{f: &nf, anch: c.anch}
+	return &mctx{f: &nf, anch: c.anch, shape: c.shape}
 }
 
 func (c *mctx) bindAll(binds map[string]string) *mctx {
@@ -546,7 +706,7 @@ func (c *mctx) anchor(name string, t time.Time) *mctx {
 		na[k] = v
 	}
 	na[name] = t
-	return &mctx{f: c.f, anch: na}
+	return &mctx{f: c.f, anch: na, shape: c.shape}
 }
 
 type kont func(c *mctx, p pos) bool
@@ -556,12 +716,42 @@ func (m *matcher) note(list *[]string, s string) { *list = appendUnique(*list, s
 // node matches one element, with the modifiers every element may carry: a
 // `without:` over its span, a `where:` on a composite, an `as:` anchor.
 func (m *matcher) node(n *Node, c *mctx, p pos, k kont) bool {
-	if why := m.l.unsupported(n); why != "" {
+	if m.anchor {
+		switch n.Kind {
+		case KState:
+			// What the person started from is judged (the given); the app's
+			// answers are not looked at.
+			if m.judgeLead && !p.started && n.State != nil && n.State.Form != SList {
+				return m.state(n, c, p, k)
+			}
+			return k(c, p)
+		case KResponse, KRequest, KMessage, KAppear, KVanish:
+			return k(c, p)
+		}
+		if n.Kind.isComposite() || n.Kind == KSignal {
+			return m.inner(n, c, p, k)
+		}
+		return m.event(n, c, p, k)
+	}
+	if why := m.l.unsupported(n, m.rec.Dense()); why != "" {
 		m.note(&m.unsup, why)
 		return false
 	}
 	p0 := p
+	timed := n.Kind.isComposite() && n.Within != nil && !(m.pace && m.l.causes(n, map[string]bool{}))
+	if timed {
+		p.first = time.Time{}
+	}
 	return m.inner(n, c, p, func(c2 *mctx, p2 pos) bool {
+		if timed {
+			if !p2.first.IsZero() && p2.t.Sub(p2.first) > n.Within.Dur {
+				return m.fail(p2, "%s took %s, not within %s", n.Describe(), p2.t.Sub(p2.first).Round(time.Millisecond), n.Within.Raw)
+			}
+			// The enclosing composite's start is the earlier of the two.
+			if !p0.first.IsZero() {
+				p2.first = p0.first
+			}
+		}
 		if n.Where != nil && (n.Kind.isComposite() || n.Kind == KSignal) {
 			ok, err := EvalExpr(n.Where, EvalEnv{Cap: c2.f.lookup})
 			if err != nil || !ok {
@@ -569,8 +759,8 @@ func (m *matcher) node(n *Node, c *mctx, p pos, k kont) bool {
 			}
 		}
 		for _, w := range n.Without {
-			if ev := m.inSpan(w, c2, p0.idx, p2.idx); ev != nil {
-				return m.fail(p2, "without %s: %s happened", w.Describe(), ev.Desc)
+			if bad := m.withoutHolds(w, c2, p0, p2); bad != "" {
+				return m.fail(p2, "%s", bad)
 			}
 		}
 		if n.As != "" {
@@ -580,11 +770,66 @@ func (m *matcher) node(n *Node, c *mctx, p pos, k kont) bool {
 	})
 }
 
+// withoutHolds is "" when the `without:` pattern w did not happen over the span
+// of a node (p0 to p2), and why not otherwise. On a dense record the span runs
+// to the last thing the node saw, a state as much as an event, and absence is
+// shown only where the capture covers it: an edge or state the capture did not
+// watch over the span is *unobserved*, which makes the node unjudged, never
+// passed.
+func (m *matcher) withoutHolds(w *Node, c *mctx, p0, p2 pos) string {
+	rec := m.rec
+	end := p2.idx
+	if rec.Dense() {
+		for end < len(rec.Events) && end < m.hi && !rec.Events[end].At.After(p2.t) {
+			end++
+		}
+	}
+	if ev := m.inSpan(w, c, p0.idx, end); ev != nil {
+		return fmt.Sprintf("without %s: %s happened", w.Describe(), ev.Desc)
+	}
+	if !rec.Dense() {
+		return ""
+	}
+	lo, to := p0.t, p2.t
+	if w.Kind == KState {
+		key, _, _ := watchKey(w.State.Query)
+		if !rec.covers(key, lo, to) {
+			m.note(&m.unseen, fmt.Sprintf("%s was not sampled over the whole span (%s), so \"it never held\" can't be shown", w.State.Describe(), spanText(rec, lo, to)))
+			return "no coverage to judge without: " + w.Describe()
+		}
+		obs, _ := rec.window(key, lo, to)
+		for _, o := range obs {
+			if cands, _ := m.judgeRows(w, o, c); len(cands) > 0 {
+				return fmt.Sprintf("without %s: the page showed it at %.2fs", w.Describe(), o.At.Sub(rec.Start).Seconds())
+			}
+		}
+		return ""
+	}
+	var gap string
+	walkNodes(w, func(x *Node, _ bool) {
+		if gap != "" || (x.Kind != KAppear && x.Kind != KVanish) {
+			return
+		}
+		key, _, _ := watchKey(x.Query)
+		if why := rec.edgeGap(key, lo, to); why != "" {
+			gap = fmt.Sprintf("%s: %s, so \"it didn't happen\" can't be shown", x.Describe(), why)
+		}
+	})
+	if gap != "" {
+		m.note(&m.unseen, gap)
+		return "no coverage to judge without: " + w.Describe()
+	}
+	return ""
+}
+
 // inSpan returns an event of the span [lo, hi) that matches a `without:`
 // pattern, or nil.
 func (m *matcher) inSpan(w *Node, c *mctx, lo, hi int) *Event {
 	sub := *m
 	sub.hi = hi
+	// The network and console logs are complete, not sampled: that nothing in
+	// them matched over the span is shown, whatever the wait would have been.
+	sub.logComplete = true
 	var hit *Event
 	for i := lo; i < hi && hit == nil; i++ {
 		sub.start = i
@@ -615,7 +860,7 @@ func (m *matcher) inner(n *Node, c *mctx, p pos, k kont) bool {
 			if n.Kind == KOne {
 				nf := *c.f
 				nf.Branch = armName(ch, i)
-				cc = &mctx{f: &nf, anch: c.anch}
+				cc = &mctx{f: &nf, anch: c.anch, shape: c.shape}
 			}
 			if m.node(ch, cc, p, k) {
 				return true
@@ -636,11 +881,62 @@ func (m *matcher) seq(ns []*Node, c *mctx, p pos, k kont, strict bool) bool {
 	if len(ns) == 0 {
 		return k(c, p)
 	}
+	if m.readsBeforeAction(ns, p, strict) {
+		return m.readThenAct(ns, c, p, k, strict)
+	}
 	return m.node(ns[0], c, p, func(c2 *mctx, p2 pos) bool {
 		if strict && len(ns) > 1 {
 			p2.strict = true
 		}
 		return m.seq(ns[1:], c2, p2, k, strict)
+	})
+}
+
+// readsBeforeAction: a state written right before a click, input or key is the
+// page the person was looking at when they acted (`$was` in ToggleTodo), not a
+// state to wait for. In a timeline it is read at the instant of the action;
+// waiting for it in a window after the previous element would let it see the
+// page the action itself produced.
+func (m *matcher) readsBeforeAction(ns []*Node, p pos, strict bool) bool {
+	if !m.rec.Dense() || m.anchor || strict || !p.started || len(ns) < 2 {
+		return false
+	}
+	st := ns[0]
+	if st.Kind != KState || st.State == nil || (st.State.Form != SQuery && st.State.Form != SList) ||
+		st.Within != nil || st.After != nil || st.Hold != nil || len(st.Without) > 0 || st.As != "" {
+		return false
+	}
+	switch ns[1].Kind {
+	case KClick, KInput, KKey:
+		return true
+	}
+	return false
+}
+
+func (m *matcher) readThenAct(ns []*Node, c *mctx, p pos, k kont, strict bool) bool {
+	st := ns[0]
+	if _, ok := stateWatch(st.State); !ok {
+		m.note(&m.unsup, "state "+st.State.Describe()+" can't be sampled")
+		return false
+	}
+	return m.node(ns[1], c, p, func(c2 *mctx, p2 pos) bool {
+		w, _ := stateWatch(st.State)
+		at := p2.t
+		o, why := m.rec.valueAt(w.Key, at)
+		if why != "" {
+			m.note(&m.unseen, fmt.Sprintf("%s was never sampled before %s (%s)", st.State.Describe(), ns[1].Describe(), why))
+			return m.fail(p, "%s: %s", st.State.Describe(), why)
+		}
+		cands, why := m.judgeRows(st, o, c2)
+		if len(cands) == 0 {
+			return m.fail(p, "state %s before %s: %s", st.State.Describe(), ns[1].Describe(), why)
+		}
+		for _, c3 := range cands {
+			if m.seq(ns[2:], c3, p2, k, strict) {
+				return true
+			}
+		}
+		return false
 	})
 }
 
@@ -668,6 +964,7 @@ func (m *matcher) signalRef(n *Node, c *mctx, p pos, k kont) bool {
 		return false
 	}
 	child := newFrame(n.Name, in)
+	var shape map[string]string
 	for _, b := range n.With {
 		cp, _ := yieldCapture(sg, in, b.Key)
 		if b.Val == nil || b.Val.Structured {
@@ -676,6 +973,15 @@ func (m *matcher) signalRef(n *Node, c *mctx, p pos, k kont) bool {
 		if b.Val.Capture != "" {
 			if v, ok := c.f.lookup(b.Val.Capture); ok {
 				child.Vars[cp] = v
+			}
+			continue
+		}
+		if m.free && freeTyped(sg, cp) {
+			if shape == nil {
+				shape = map[string]string{}
+			}
+			if v, err := substVal(b.Val, c.f); err == nil {
+				shape[cp] = textClass(v)
 			}
 			continue
 		}
@@ -688,7 +994,7 @@ func (m *matcher) signalRef(n *Node, c *mctx, p pos, k kont) bool {
 	}
 	m.depth++
 	defer func() { m.depth-- }()
-	return m.node(sg.Match, &mctx{f: child, anch: c.anch}, p, func(c2 *mctx, p2 pos) bool {
+	return m.node(sg.Match, &mctx{f: child, anch: c.anch, shape: shape}, p, func(c2 *mctx, p2 pos) bool {
 		nc := c
 		for _, b := range n.With {
 			if b.Val == nil || b.Val.Structured || b.Val.Capture == "" {
@@ -697,6 +1003,9 @@ func (m *matcher) signalRef(n *Node, c *mctx, p pos, k kont) bool {
 			cp, _ := yieldCapture(sg, in, b.Key)
 			v, ok := c2.f.lookup(cp)
 			if !ok {
+				if m.anchor {
+					continue // bound by the app's side, which an anchor doesn't look at
+				}
 				return m.fail(p2, "%s never bound %s", n.Name, b.Key)
 			}
 			if cur, bound := nc.f.lookup(b.Val.Capture); bound {
@@ -733,37 +1042,74 @@ func (m *matcher) event(n *Node, c *mctx, p pos, k kont) bool {
 		}
 		lo, hi = m.start, m.start+1
 	case p.strict:
+		// `next:` means nothing the app or user did in between; edges derived from
+		// samples are not something that happened, so they don't interrupt it.
+		if n.Kind != KAppear && n.Kind != KVanish {
+			for lo < hi && m.rec.Events[lo].Kind == KEdge {
+				lo++
+			}
+		}
 		hi = min(hi, lo+1)
 	}
 	var seen []string
+	candidate := false // an event of this name happened, whatever its timing or `where:` said
 	for i := lo; i < hi; i++ {
 		ev := m.rec.Events[i]
 		binds, ok := m.evMatch(n, ev, c)
+		if !ok && m.anchor && p.started && userAction(ev.Kind) {
+			// A drive is its actions one after another: somebody doing something
+			// else in between is a different session of the page.
+			m.fail(p, "%s: another action (%s) came first", n.Describe(), ev.Desc)
+			return false
+		}
 		if !ok {
 			if len(seen) < 3 && ev.Kind == n.Kind {
 				seen = append(seen, ev.Desc)
 			}
 			continue
 		}
-		if n.Within != nil && ev.At.Sub(m.base(n.Within, c, p)) > n.Within.Dur {
+		candidate = true
+		if !m.anchor && n.Within != nil && ev.At.Sub(m.base(n.Within, c, p)) > n.Within.Dur {
 			m.fail(p, "%s came after %s, not within %s", ev.Desc, ev.At.Sub(m.base(n.Within, c, p)).Round(time.Millisecond), n.Within.Raw)
 			break // later events are later still
 		}
-		if n.After != nil && ev.At.Sub(m.base(n.After, c, p)) < n.After.Dur {
+		if !m.anchor && n.After != nil && ev.At.Sub(m.base(n.After, c, p)) < n.After.Dur {
 			m.fail(p, "%s came sooner than %s", ev.Desc, n.After.Raw)
 			continue
 		}
 		c2 := c.bindAll(binds)
 		if n.Where != nil {
 			ok, err := EvalExpr(n.Where, EvalEnv{Cap: c2.f.lookup, Field: func(f string) (string, bool) { v, ok := ev.Fields[f]; return v, ok }})
+			if m.anchor && err != nil {
+				// reads something only the app's side binds: the full pattern judges it
+				ok, err = true, nil
+			}
 			if err != nil || !ok {
 				m.fail(p, "%s: `where: %s` is false", ev.Desc, n.Where.Raw)
 				continue
 			}
 		}
-		if k(c2, pos{idx: i + 1, t: ev.At, started: true, n: p.n + 1}) {
+		first := p.first
+		if first.IsZero() {
+			first = ev.At
+		}
+		if k(c2, pos{idx: i + 1, t: ev.At, started: true, n: p.n + 1, first: first}) {
 			return true
 		}
+	}
+	if lim := m.rec.SettleAt; !lim.IsZero() && !candidate && !m.anchor && !m.logComplete && observedKind(n.Kind) && hi == m.hi {
+		dur := DefaultWait
+		if n.Within != nil {
+			dur = n.Within.Dur
+		}
+		if m.base(n.Within, c, p).Add(dur).After(lim) {
+			m.note(&m.unseen, fmt.Sprintf("%s: the window ends at %.2fs (the user acted again, or the capture ends) before its wait of %s ran out, so its absence can't be shown", n.Describe(), lim.Sub(m.rec.Start).Seconds(), dur))
+		}
+	}
+	if candidate {
+		// An event of this name did happen and was turned down by its timing or
+		// `where:`; that reason is the one worth reporting, not "none matched".
+		return false
 	}
 	if len(seen) > 0 {
 		return m.fail(p, "no %s matched; the %ss it saw: %s", n.Describe(), n.Kind, strings.Join(seen, "; "))
@@ -771,9 +1117,29 @@ func (m *matcher) event(n *Node, c *mctx, p pos, k kont) bool {
 	return m.fail(p, "no event matched %s", n.Describe())
 }
 
+// userAction says whether an event kind is something a person did.
+func userAction(k Kind) bool {
+	switch k {
+	case KClick, KInput, KKey, KNavigate, KReload, KBack, KForward:
+		return true
+	}
+	return false
+}
+
+func observedKind(k Kind) bool {
+	switch k {
+	case KResponse, KRequest, KMessage, KAppear, KVanish:
+		return true
+	}
+	return false
+}
+
 // evMatch says whether an event is what the element describes, and what it
 // binds.
 func (m *matcher) evMatch(n *Node, ev *Event, c *mctx) (map[string]string, bool) {
+	if n.Kind == KAppear || n.Kind == KVanish {
+		return edgeBinds(n, ev, c)
+	}
 	if ev.Kind != n.Kind {
 		return nil, false
 	}
@@ -860,6 +1226,9 @@ func bindLiteral(v *Val, got string, binds map[string]string, c *mctx) (map[stri
 		if prev, ok := binds[v.Capture]; ok {
 			return binds, prev == got
 		}
+		if want, ok := c.shape[v.Capture]; ok && textClass(got) != want {
+			return nil, false
+		}
 		out := map[string]string{v.Capture: got}
 		for k, x := range binds {
 			out[k] = x
@@ -905,25 +1274,48 @@ func (m *matcher) state(n *Node, c *mctx, p pos, k kont) bool {
 		return m.atView(n, c, p, k)
 	}
 	w, _ := stateWatch(st)
+	rec := m.rec
+	dense := rec.Dense()
 	var samples []*Obs
+	var unseen string // why the samples can't settle the question, when they don't
+	var full bool     // dense: every instant of the window has a value
+	clamped := false  // the window was cut short by the end of the span
 	when := "after the previous element"
 	switch {
 	case m.settled:
-		// The settled page: the last sample of the query.
+		// The settled page: the page as it stood when the span settled (the
+		// user's next action, or the end of the record).
 		when = "on the settled page"
-		for _, o := range m.rec.Obs {
-			if o.Key == w.Key {
-				samples = []*Obs{o}
+		at := rec.SettleTime()
+		if dense {
+			if o, why := rec.valueAt(w.Key, at); why == "" {
+				samples, full = []*Obs{o}, true
+			} else {
+				unseen = why
+			}
+		} else {
+			for _, o := range rec.Obs {
+				if o.Key == w.Key && !o.At.After(at) {
+					samples = []*Obs{o}
+				}
 			}
 		}
 	case !p.started:
 		// A leading state is the precondition of the match: what the page
-		// showed when the first event happened, that is, at the last sample
-		// taken at or before it.
+		// showed when the first event happened, that is, the sample in force
+		// then (dense), or the last one taken at or before it.
 		when = "before the first event"
-		for _, o := range m.rec.Obs {
-			if o.Key == w.Key && !o.At.After(p.t) {
-				samples = []*Obs{o}
+		if dense {
+			if o, why := rec.valueAt(w.Key, p.t); why == "" {
+				samples, full = []*Obs{o}, true
+			} else {
+				unseen = why
+			}
+		} else {
+			for _, o := range rec.Obs {
+				if o.Key == w.Key && !o.At.After(p.t) {
+					samples = []*Obs{o}
+				}
 			}
 		}
 	default:
@@ -939,42 +1331,99 @@ func (m *matcher) state(n *Node, c *mctx, p pos, k kont) bool {
 		default:
 			when = "within " + DefaultWait.String() + " of the previous element"
 		}
+		if from.Before(p.t) {
+			from = p.t
+		}
 		to := from.Add(dur)
-		for _, o := range m.rec.Obs {
-			if o.Key == w.Key && !o.At.Before(p.t) && !o.At.Before(from) && !o.At.After(to) {
-				samples = append(samples, o)
+		if lim := rec.SettleAt; !lim.IsZero() && to.After(lim) {
+			to, clamped = lim, true
+			unseen = fmt.Sprintf("the window ends at %.2fs, before its wait of %s ran out", lim.Sub(rec.Start).Seconds(), dur)
+		}
+		if dense {
+			samples, full = rec.window(w.Key, from, to)
+			if !full {
+				unseen = "the capture doesn't cover the whole window (" + spanText(rec, from, to) + ")"
+			} else if !clamped {
+				unseen = ""
+			}
+		} else {
+			for _, o := range rec.Obs {
+				if o.Key == w.Key && !o.At.Before(p.t) && !o.At.Before(from) && !o.At.After(to) {
+					samples = append(samples, o)
+				}
 			}
 		}
 	}
 	if len(samples) == 0 {
+		why := "no sample of the page " + "to judge it by"
+		if unseen != "" {
+			why = unseen
+		}
 		m.note(&m.unseen, fmt.Sprintf("%s was never sampled %s", st.Describe(), when))
-		return m.fail(p, "%s: no sample of the page %s", st.Describe(), "to judge it by")
+		return m.fail(p, "%s: %s", st.Describe(), why)
 	}
 	var last string
+	satisfied := false // some sample showed the state; what failed was the rest of the pattern
 	for _, o := range samples {
-		c2, why, ok := m.judgeRows(n, o, c)
-		if !ok {
+		cands, why := m.judgeRows(n, o, c)
+		if len(cands) == 0 {
 			last = why
 			continue
 		}
+		satisfied = true
 		t := p.t
 		if o.At.After(t) {
 			t = o.At
 		}
+		if n.Hold != nil && !m.holdsFor(n, o, t, c, &unseen) {
+			last = fmt.Sprintf("it didn't hold for %s from %.2fs", n.Hold.Raw, t.Sub(rec.Start).Seconds())
+			continue
+		}
 		p2 := p
 		p2.t, p2.n = t, p.n+1
-		if k(c2, p2) {
-			return true
+		for _, c2 := range cands {
+			if k(c2, p2) {
+				return true
+			}
 		}
 	}
 	if last == "" {
 		last = "the rest of the pattern failed"
 	}
+	if dense && !satisfied && unseen != "" && (!full || clamped) {
+		// Not seen holding, and the capture can't say it didn't (it doesn't cover
+		// the window, or the window was cut short): unobserved.
+		m.note(&m.unseen, fmt.Sprintf("%s: %s, and no sample in it satisfied the state (%s)", st.Describe(), unseen, last))
+	}
 	return m.fail(p, "state %s: %s", st.Describe(), last)
 }
 
-// judgeRows says whether a sample satisfies a state, with what it binds.
-func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) (*mctx, string, bool) {
+// holdsFor says whether the state holds on every instant of [t, t+hold]: the
+// capture covers all of it and every sample in it satisfies the state. A window
+// the capture doesn't cover is unobserved (noted), never held.
+func (m *matcher) holdsFor(n *Node, o *Obs, t time.Time, c *mctx, unseen *string) bool {
+	w, _ := stateWatch(n.State)
+	to := t.Add(n.Hold.Dur)
+	obs, full := m.rec.window(w.Key, t, to)
+	if !full {
+		*unseen = "the capture doesn't cover " + n.Hold.Raw + " from " + spanText(m.rec, t, to)
+		m.note(&m.unseen, fmt.Sprintf("%s was not sampled over the whole `hold: %s` (%s)", n.State.Describe(), n.Hold.Raw, spanText(m.rec, t, to)))
+		return false
+	}
+	for _, x := range obs {
+		if cands, _ := m.judgeRows(n, x, c); len(cands) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// judgeRows says whether a sample satisfies a state, and with what each way of
+// satisfying it binds. A capture on a state binds *some* matching row, so
+// every row that matches is a candidate: the rest of the pattern (the drive,
+// which acts on one row) decides which. (A driver reads the first match; in a
+// recognition nobody picked the row, so the one acted on is the one that counts.)
+func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) ([]*mctx, string) {
 	st := n.State
 	if st.Form == SList {
 		vals := make([]string, 0, len(o.Rows))
@@ -983,7 +1432,7 @@ func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) (*mctx, string, bool) {
 		}
 		if cur, ok := c.f.lookup(st.As); ok {
 			if !cur.List || strings.Join(cur.L, "\x00") != strings.Join(vals, "\x00") {
-				return nil, fmt.Sprintf("$%s = %v but the page showed %v", st.As, cur.Any(), vals), false
+				return nil, fmt.Sprintf("$%s = %v but the page showed %v", st.As, cur.Any(), vals)
 			}
 		} else {
 			c = c.bind(st.As, list(vals))
@@ -991,41 +1440,54 @@ func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) (*mctx, string, bool) {
 		if n.Where != nil {
 			ok, err := EvalExpr(n.Where, EvalEnv{Cap: c.f.lookup})
 			if err != nil || !ok {
-				return nil, fmt.Sprintf("`where: %s` is false for $%s = %v", n.Where.Raw, st.As, vals), false
+				return nil, fmt.Sprintf("`where: %s` is false for $%s = %v", n.Where.Raw, st.As, vals)
 			}
 		}
-		return c, "", true
+		return []*mctx{c}, ""
 	}
-	var firstBinds map[string]string
-	matched := false
+	var cands []*mctx
+	var seen []map[string]string
+	last := &Query{Parts: st.Query.Parts[len(st.Query.Parts)-1:]}
 	for _, row := range o.Rows {
-		binds, ok, err := recordMatch(&Query{Parts: st.Query.Parts[len(st.Query.Parts)-1:]}, rowFields(st.Query, row), c.f)
-		if err == nil && ok {
-			matched = true
-			firstBinds = binds
-			break
+		binds, ok, err := recordMatch(last, rowFields(st.Query, row), c.f)
+		if err != nil || !ok {
+			continue
 		}
+		if st.Negate {
+			return nil, fmt.Sprintf("still showing a match: %s", showRows(o.Rows))
+		}
+		dup := false
+		for _, b := range seen {
+			if bindsEqual(b, binds) {
+				dup = true
+			}
+		}
+		if dup || len(cands) >= 200 {
+			continue
+		}
+		seen = append(seen, binds)
+		c2 := c.bindAll(binds)
+		if n.Where != nil {
+			ok, err := EvalExpr(n.Where, EvalEnv{Cap: c2.f.lookup})
+			if err != nil || !ok {
+				continue
+			}
+		}
+		cands = append(cands, c2)
 	}
 	if st.Negate {
-		if matched {
-			return nil, fmt.Sprintf("still showing a match: %s", showRows(o.Rows)), false
-		}
-		return c, "", true
+		return []*mctx{c}, ""
 	}
-	if !matched {
+	if len(cands) == 0 {
 		if len(o.Rows) == 0 {
-			return nil, "no such component on the page", false
+			return nil, "no such component on the page"
 		}
-		return nil, "the page showed " + showRows(o.Rows), false
-	}
-	c = c.bindAll(firstBinds)
-	if n.Where != nil {
-		ok, err := EvalExpr(n.Where, EvalEnv{Cap: c.f.lookup})
-		if err != nil || !ok {
-			return nil, fmt.Sprintf("`where: %s` is false", n.Where.Raw), false
+		if n.Where != nil {
+			return nil, fmt.Sprintf("`where: %s` is false for every match in %s", n.Where.Raw, showRows(o.Rows))
 		}
+		return nil, "the page showed " + showRows(o.Rows)
 	}
-	return c, "", true
+	return cands, ""
 }
 
 // rowFields is a sampled row as the fields recordMatch compares. sightmap

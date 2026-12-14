@@ -89,6 +89,7 @@ func (l *Loaded) RecognizeAll(rec *Record, names ...string) (*RecReport, error) 
 		}
 		names = sigs
 	}
+	l.prepare(rec)
 	rep := &RecReport{Duration: rec.End.Sub(rec.Start).Milliseconds(), Samples: len(rec.Obs), Events: []RecEvent{}}
 	idx := map[*Event]int{}
 	for i, e := range rec.Events {
@@ -101,7 +102,8 @@ func (l *Loaded) RecognizeAll(rec *Record, names ...string) (*RecReport, error) 
 		}
 		rs := &RecSignal{Name: name}
 		rep.Signals = append(rep.Signals, rs)
-		if why := l.CanJudge(&Node{Kind: KSignal, Name: name}); len(why) > 0 {
+		l.prepare(rec)
+		if why := l.CanJudgeIn(rec, &Node{Kind: KSignal, Name: name}); len(why) > 0 {
 			rs.Status, rs.Reasons = RecRefused, why
 			continue
 		}
@@ -139,7 +141,7 @@ func (l *Loaded) RecognizeWatches() []Watch {
 	var roots []*Node
 	for _, sg := range l.Doc.Signals {
 		n := &Node{Kind: KSignal, Name: sg.Name}
-		if len(l.CanJudge(n)) == 0 {
+		if len(l.canJudge(n, true)) == 0 {
 			roots = append(roots, n)
 		}
 	}
