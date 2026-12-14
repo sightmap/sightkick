@@ -1500,7 +1500,7 @@ failure. Exit is non-zero only when an instance fails. `--json` is `NatReport`.
     fail     planted-toggle 6.4s–8.3s  $id=seed-1 $text=Buy oat milk
       drive: ToggleTodo then ToggleTodo
             saw:  PATCH /api/todos/seed-1 → 200 {completed=true}: `where: $now != $was` is false
-· clear-then-empty  given MixedList: no natural instance    (over normal alone)
+· blank-is-ignored  given OnList: no natural instance    (over normal alone: nobody submitted a blank)
 ```
 
 ### What todo showed (potemkin `village/todo/checks/captures/`)
