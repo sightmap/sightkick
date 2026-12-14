@@ -1059,8 +1059,16 @@ checks:
     env: test-cli
     given: OnList
     expect:
-      all-of-these-between: ...   # one `any:` per adjacent pair, in a `seq:`/`each:` of states
+      seq:                          # one `any:` per adjacent pair of sections
+        - any:
+            - state: 'TodoHeader[style:border-bottom-width=1px][style:border-bottom-style=solid][style:border-bottom-color=#e2e8f0]'
+            - state: 'TodoInput[style:border-top-width=1px][style:border-top-style=solid][style:border-top-color=#e2e8f0]'
+        - any: [ ... ]              # TodoInput | TodoListBody, and so on
 ```
+
+A constraint holds when the component is there and **no match violates it**, so a constraint compiles to a state
+for the component and, for each property, a `negate: true` state with the violating predicate
+(`TodoApp[style:border-radius!=8px]`). That is why a range is two such states and `!=none` is `=none` negated.
 
 **What stayed out, and why.** Composition: where things sit, how a row is laid out, the order of
 sections beyond "what is between what". A rule belongs in the design data if a builder can be told it in
