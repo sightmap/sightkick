@@ -7,7 +7,7 @@ description: One notation for recognizing behaviour in event streams, performing
 
 # Signals and procedures
 
-**Status: design in progress. The parser and `sightkick signals lint` exist (sightkick-2538), `sightkick signals run` performs a signal against a live `sightmap browser` session (sightkick-f700, §13), and `sightkick signals check` runs checks, judging `expect:` by recognition over the drive's own trace (sightkick-2793, §14). Both also run against a native iOS app through `sightmap device` (sightkick-084c, §17). Recognition over a Fullstory capture is not built; §14's matcher is what it will reuse.** One notation for three jobs: *recognizing*
+**Status: design in progress. The parser and `sightkick signals lint` exist (sightkick-2538), `sightkick signals run` performs a signal against a live `sightmap browser` session (sightkick-f700, §13), and `sightkick signals check` runs checks, judging `expect:` by recognition over the drive's own trace (sightkick-2793, §14). Both also run against a native iOS app through `sightmap device` (sightkick-084c, §17). Recognition over captured sessions is built (`signals recognize`, and `signals check --capture`, §20: natural experiments); an adapter from a Fullstory capture is not, and §20's capture format is what it targets.** One notation for three jobs: *recognizing*
 behaviour in an event stream (analytics), *performing* it (tools, test drivers), and *judging* it
 (checks). It must not become a general-purpose language. The examples use the Burrito app: the
 corpus in `sightkick-persona-demo/burrito/.sightmap` and potemkin's `village/burrito` service worker,
@@ -1390,3 +1390,139 @@ that reads a list's order inline counts for the `unordered` finding.
 *signals-design*
 
 §16 rewritten: style is compiled by the app's build tooling (potemkin shared/design/style-checks.ts) into ordinary checks over computed-style predicates; sightkick's style-file:, tokens/viewports/style/rules, style.go and its tests are removed (potemkin-e7e6). sightkick 7b066f1.
+
+## 20. Natural experiments: the checks judged over captured sessions (sightkick-38e9)
+
+A check is `given:` + optional `condition:` + `drive:` + `expect:`/`without:`. §19 said the same
+check runs two ways. This section is the second: **a natural experiment**, where a person did the
+driving and the check is *found* in what they did. `sightkick signals check APP --capture FILE
+[--capture FILE ...] [--json]` (chosen over `recognize --checks` because it is the same verb with
+the same checks and the same verdicts, only the evidence differs: a live session or a recorded one;
+`recognize` stays "what do the signals find", with no verdicts).
+
+| | test (a drive) | natural experiment (a capture) |
+|---|---|---|
+| `given:` | established, then **verified** | **recognized** where the drive starts |
+| `condition:` | caused, then verified | counts only if its `observed:` **occurs** in the window |
+| `drive:` | caused | **found**: what the person did |
+| `expect:`/`without:` | judged over the drive's record | judged over the window |
+
+### What a capture must hold for recognition to be sound
+
+The recognizer can only say a state "held at the start of a span" if something watched the page
+before the span started. The first design of the old demo capture sampled in two loops around the
+actions, which left `given:` states (`ListStatus[status=loading]` negated, `FilterBar`) never
+sampled before the first event: 3 of 15 checks counted, and 8 said *unobserved* (correctly). The
+rule that fixes it, without weakening it:
+
+- **Samples are a change-driven timeline**, a sample of every watched query *at every change*,
+  not around actions. sightmap's `browser watch` produces it (one in-page MutationObserver plus
+  input/focus/transition events; one extraction serves every query; a read that straddles a change
+  is redone). A state **holds from its sample until the next sample of that key**.
+- **`coverage` says where the timeline is complete**: intervals in which every change made a sample
+  and every watched query has a first sample. A navigation, reload, or watcher outage ends an
+  interval; the next starts with a fresh sample of everything (`fresh`, `prev` on the watcher's
+  lines). Outside coverage nothing is known, and across the boundary nothing is inferred.
+- Actions are stamped when the input *began*; the network and console logs must be complete (the
+  daemon starts logging a moment after a session starts: wait for a probe line before the first load).
+- A capture with no `coverage` is the older one: samples are reads at instants (§14's rule), edges and
+  `hold:` are refused. It still works and judges fewer checks. That keeps a recorder that can't
+  watch every change honest: omit `coverage`, get "unobserved", never a wrong pass.
+
+The format is `docs/capture-format.md` in sightkick: the contract a Fullstory adapter targets.
+
+### Edges and negations, as built
+
+- **`appear: Q` / `vanish: Q`** are *derived events*: one per change between two **consecutive samples
+  of one coverage interval** (`Record.prepare`), for exactly the queries some `appear:`/`vanish:`
+  names. `appear` happens when a row Q matches (with the captures already bound) is in the rows after
+  and not in the rows before: a second row among others is not `appear: TodoItem` (§2.1: "from no
+  match to some"), a *new id* is `appear: TodoItem[id=$id]`. Edge events match like any event
+  (timing, `without:`, `next:` isn't interrupted by them). The first read of a document a person loaded
+  is an appear for what it shows; nothing is inferred about what the document before it had.
+- **A negated state** (`negate: true`) is judged in the window as any state: it holds if some sample
+  shows no match, and fails with "still showing a match" if the timeline shows one throughout. A
+  window that outruns coverage, or a key nobody watched, makes it **unobserved**. (The old rule
+  already said this for "within"; the timeline makes "throughout" decidable.)
+- **A state inside `without:`** (a plain one, directly under `without:`) is judged over the span's
+  interval: the span must be covered end to end for that query, then no sample in it may satisfy it.
+  **`without:` an edge** is the same: covered end to end (a gap is excused only where a navigation
+  replaced the document in it), and no derived edge matches. Not covered: the span is *unobserved*.
+- **`hold: T`** needs the sample in force at the start and coverage for the whole T, and every sample
+  in it satisfying the state.
+- **A total `within:` over a composite** is enforced when its elements are all the app's; one that
+  contains something a person does is their pace and is not enforced (§13 says the driver doesn't).
+- **A state written right before a click, input or key** (`$was` in `ToggleTodo`) is read at the
+  instant of that action, not waited for after the previous element: waiting would let it see the
+  page the action produced.
+- **A capture on a state binds *a* row, not the first**: every matching row is a candidate and the
+  rest of the pattern (the drive, which acted on one row) decides. A driver reads the first match
+  because it picks the row; a recognizer doesn't pick. This is why `given: HasOpenTodo` in a
+  session finds the row the person ticked.
+
+### How a check is found and judged in a capture
+
+1. **Anchors.** The drive's *caused events alone* (click, typed value, key, navigation) are matched,
+   in order and with nothing else by the person in between, without looking at how the app answered
+   (`recOpts.anchor`). So a drive the app answered wrongly is still found. This is what lets a
+   natural experiment catch a defect: if the pattern had to hold to be found, a bug could never be
+   an instance, only a non-instance.
+2. **The window** runs from the first action to the person's **next action** (or the end of
+   coverage); the page "settles" at its end (`Record.SettleAt`), and an observed element whose wait
+   would run past it is unobserved, not absent, except where the *log* is complete (a `without:` over
+   responses and console, and a condition's `observed:`: nothing to wait out).
+3. **`given:`** at the first action: the sample in force. *Held*: the span carries the captures
+   (`$id` is the open row the person went on to tick). *Not held*: not an instance (excluded, with
+   the state that didn't hold). *Unobserved*: can't judge, never held.
+4. **`condition:`** in the window, or the occurrence is *excluded* (not an instance). A check that
+   declares no condition excludes windows in which a declared condition was observed on a request its
+   drive makes (`faulted`): "adds a todo and it appears" is not judged on a session where the add was
+   refused, which is `add-fails-keeps-the-text`'s.
+5. **The drive**, recognized from the anchor with what the person typed free (`freeTyped`): a
+   `with: {text: Call the plumber}` is the check's *example*, so any text counts, as long as it is the
+   same kind (blank or not) as the example. The app's answer is judged here: a toggle that sends
+   `completed=true` twice fails `ToggleTodo`'s `where: $now != $was`. That is the planted bug.
+6. **`expect:`/`without:`** over the window with the captures bound.
+
+### The report
+
+Per check, over all captures: **instances** (occurrences that counted), **passed / failed / can't
+judge** (each with its capture, time, binds and reason), what each `given:` bound, a failure's
+evidence (`want:`/`saw:`), and the occurrences *excluded* and why (given not held, condition not
+observed). A check whose drive or condition never occurred is **"no natural instance"**, never a
+failure. Exit is non-zero only when an instance fails. `--json` is `NatReport`.
+
+```
+4 capture(s): normal, messy, fault, planted-toggle
+15 of 15 checks have a natural instance: 14 pass, 1 fail; 0 can't be judged; 0 have none
+✗ toggle-both-ways  given HasOpenTodo: fail — 3 instance(s): 2 passed, 1 failed, 0 can't be judged
+    pass     messy          8.0s–8.8s  $id=seed-1 $text=Buy oat milk
+    fail     planted-toggle 6.4s–8.3s  $id=seed-1 $text=Buy oat milk
+      drive: ToggleTodo then ToggleTodo
+            saw:  PATCH /api/todos/seed-1 → 200 {completed=true}: `where: $now != $was` is false
+· clear-then-empty  given MixedList: no natural instance    (over normal alone)
+```
+
+### What todo showed (potemkin `village/todo/checks/captures/`)
+
+Over the old demo capture (samples at instants, no coverage): **3 of 15** checks counted, 3 passed,
+8 can't be judged (a given nobody sampled), 4 no instance. Over the persona sessions (recorded with
+plain `sightmap browser` commands, no signals): normal + messy alone give **9 of 15 with an
+instance, 9 pass, 0 fail**; the fault session gives the six failure/latency checks an instance each,
+all passing with the condition observed in the window; the planted-bug session (checkbox always
+completes) makes `toggle-both-ways` **fail with evidence** and nothing else; all four together:
+15 of 15 have an instance, 14 pass, 1 fails. Ablations (`verify.mjs`): the same captures with their
+`coverage` removed go back to judging on reads (6 instances, 6 can't be judged, 0 fail); with their
+samples removed, nothing passes or fails (0 of 12 judged); with coverage ending before the first action,
+`given:` is unobserved and almost nothing passes. **No check passes from a state nobody observed.**
+
+### Left open
+
+- Which row a capture picks is "some row the drive then acts on"; no `pick:` yet.
+- `rep:` (so `Tidy`) and a total `after:` over a composite are still refused; `submit:`/`end:` aren't
+  recorded.
+- `storage` and `history` states aren't sampled (a Fullstory capture can't see them either).
+- Invariants judged over any session (`UncaughtError` as a shared rule) are still sightkick-985d.
+- A mutation observer can miss a state shorter than one read (tens of ms on a big page); documented
+  in `browser watch`. A recorder should treat very short states as unwatched.
+- A Fullstory adapter: produce the capture from its DOM stream (`docs/capture-format.md`, last section).
