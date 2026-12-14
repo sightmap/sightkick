@@ -1,7 +1,7 @@
 ---
 id: sightkick-38e9
 title: 'Natural experiments: judge checks over captured sessions'
-status: shaving
+status: shorn
 type: task
 priority: 3
 created: '2026-12-08T22:34:11Z'
@@ -31,3 +31,9 @@ potemkin main (5b68be59): village/todo/checks/captures/: record.mjs, planted.mjs
 Numbers: old demo capture 3/15 checks counted. Persona sessions: normal+messy 9/15 with an instance, 9 pass, 0 fail; fault session: 6 checks with an instance, all pass, condition observed; planted bug (checkbox always completes): toggle-both-ways fails with evidence, nothing else fails; all four: 15/15 instances, 14 pass, 1 fail. Ablations: coverage removed -> judged on reads (6 instances, 6 can't judge, 0 fail); samples removed -> 0 pass 0 fail; no pass from an unobserved state.
 
 Not done: demo runtime-log slides (potemkin-30c8, filed: the deck's live stages were already stale at HEAD).
+
+#### 2026-12-14T04:34:42Z
+
+*signals-design · kind: move · from: shaving · to: shorn · thread: ksQQANpW1ROXRWmVe1i-j6eRDJLOALQ8XpIBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: shaving -> shorn
