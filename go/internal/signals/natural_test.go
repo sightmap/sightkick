@@ -66,3 +66,20 @@ func TestConditionNotObservedIsNoInstanceNotAFailure(t *testing.T) {
 	}
 }
 
+// A session is many spans, and a span's page settles when the person acts again,
+// not when the capture ends (here plain samples, no coverage). `added-is-listed`
+// reads the list once the add is over: a later delete mustn't make it fail.
+func TestSampledSpanSettlesAtThePersonsNextAction(t *testing.T) {
+	l := loadRun(t, "natural")
+	chk := l.CheckNamed("added-is-listed")
+	evs := []*Event{nav(0), fill(t, 100, "NewTodoField", "milk"), click(t, 110, "AddButton"),
+		resp(200, "AddTodo", "POST → 201", row("status", "201", "text", "milk", "id", "n1")),
+		click(t, 5000, "TodoItem[id=n1] TodoDeleteButton"), resp(5100, "DeleteTodo", "DELETE → 204", row("status", "204", "id", "n1"))}
+	r := rec(evs, ob("FilterBar", 50, row()), ob("ListStatus", 50),
+		ob("TodoItem", 300, row("id", "n1", "text", "milk", "completed", "false")),
+		ob("TodoItem", 5300))
+	rc := l.RecognizeCheck(r, chk)
+	if rc.Status != RecMatched || rc.Spans[0].Verdict != "pass" {
+		t.Fatalf("n1 was listed when the span settled, and gone only after the person deleted it: %+v", rc)
+	}
+}

@@ -158,17 +158,28 @@ func (l *Loaded) RecognizeCheck(rec *Record, c *Check) *RecCheck {
 	return rc
 }
 
-// spanRecord is the record restricted to one match's events, with the page's
-// samples untouched (a state is judged in a window of them).
+// spanRecord is the record restricted to one match's window: from its first
+// event to the person's next action (or the end of the record), with the page's
+// samples untouched (a state is judged in a window of them). The same window the
+// dense path uses: what the app did in answer to the last thing the drive did
+// (the reload that follows a write) is part of it, and the page "settles" at its
+// end, not at the end of the whole capture.
 func spanRecord(rec *Record, m Match) *Record {
-	sub := &Record{Start: m.StartAt, End: rec.End, Obs: rec.Obs}
+	sub := &Record{Start: m.StartAt, End: rec.End, Obs: rec.Obs, Cover: rec.Cover, byKey: rec.byKey, byKeyN: rec.byKeyN, prepared: rec.prepared}
 	if m.First >= 0 {
-		sub.Events = rec.Events[m.First : m.Last+1]
+		hi := m.Last + 1
+		for i := hi; i < len(rec.Events); i++ {
+			if userAction(rec.Events[i].Kind) {
+				sub.SettleAt = rec.Events[i].At
+				break
+			}
+			hi = i + 1
+		}
+		sub.Events = rec.Events[m.First:hi]
 	}
 	if sub.End.Before(m.EndAt) {
 		sub.End = m.EndAt
 	}
-	_ = time.Time{}
 	return sub
 }
 

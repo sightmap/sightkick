@@ -3,6 +3,16 @@
 version: 1
 
 signals:
+  - name: AddOne
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+    yields: {id: $id}
+
   - name: AddAppears
     match:
       seq:
@@ -69,6 +79,10 @@ conditions:
     observed: {response: '{{request}}[status>=500]'}
 
 checks:
+  - name: added-is-listed
+    given: OnList
+    drive: {signal: AddOne}
+    expect: {state: 'TodoItem[id=$id]'}
   - name: add-shows-row
     given: OnList
     drive: {signal: AddAppears}
