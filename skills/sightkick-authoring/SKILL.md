@@ -426,6 +426,18 @@ only observes: the check is found in captured sessions, its `given:` recognized 
 starts), or `-`. Coverage adds `unused` for a precondition or condition no check uses. A binding for a
 name that doesn't exist is an error with a did-you-mean.
 
+**Natural experiments.** The same checks judge a *recorded* session where a person did the
+driving: `sightkick signals check APP --capture FILE [--capture FILE ...] [--json]`. It finds
+every occurrence of what the person did (the drive's clicks, typed values, keys), judges the
+`given:` where it started, requires the `condition:` to have occurred, and judges the drive,
+`expect:` and `without:`. Per check it reports the instances found across the captures, passed,
+failed and can't-judge (with reasons), what each `given:` bound, a failure's evidence, and
+**"no natural instance"** (not a failure) when the drive or condition never occurred. A state
+the capture never covered is *unobserved*, never a pass. A capture carrying `coverage` (a
+change-driven state timeline, from `sightmap browser watch`) also lets `appear:`, `vanish:`,
+negated states over an interval and `hold:` be judged; `sightkick signals recognize APP
+--watches` lists what a recorder must watch. The format is `docs/capture-format.md`.
+
 Not here any more: `fixtures:`, `$fixture.` references, a check's `fixture:`, and `scenarios:` (their
 use is an error that says what replaced it).
 

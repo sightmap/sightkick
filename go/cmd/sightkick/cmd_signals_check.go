@@ -40,8 +40,11 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	envName := fset.String("env", "", "Run only the checks of this environment (default: all).")
 	on := fset.String("on", "", "Run every check in this environment instead of its own `env:` (an iOS environment drives `sightmap device`): the same checks on another platform. A check the environment can't perform is skipped.")
 	verbose := fset.Bool("v", false, "Also print each check's drive trace.")
+	var captures stringList
+	fset.Var(&captures, "capture", "Judge the checks over a captured session instead of driving them (repeatable): a natural\nexperiment. Finds every instance of each check in the captures and judges it; no browser.")
 	fset.Usage = func() {
 		fmt.Fprintln(errOut, "usage: sightkick signals check <app-dir> [names...] [flags]")
+		fmt.Fprintln(errOut, "       sightkick signals check <app-dir> [names...] --capture FILE [--capture FILE ...] [--json]")
 		fmt.Fprintln(errOut, "\nrun the named checks (default: all) against the running `sightmap browser` session for")
 		fmt.Fprintln(errOut, "the app's corpus. Each check clears storage and reloads the app first, drives its `drive:`,")
 		fmt.Fprintln(errOut, "then judges the trace: `expect:` is recognized in what the drive did and showed, and no")
@@ -98,6 +101,12 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 			}
 		}
 		return fail(fmt.Errorf("the signals have errors (run `sightkick signals lint`):\n  %s", strings.Join(msgs, "\n  ")))
+	}
+	if len(captures) > 0 {
+		if *on != "" || *base != "" || *bin != "" || *envName != "" {
+			return fail(errors.New("--capture judges recorded sessions: it takes no --on, --env, --url or --sightmap"))
+		}
+		return runNaturalExperiments(out, l, captures, names, *asJSON)
 	}
 	var checks []*signals.Check
 	if len(names) == 0 {
