@@ -105,7 +105,7 @@ func runSignalsRun(out, errOut io.Writer, args []string) error {
 		}
 		opts.Captures = su.Captures
 	} else if *reset {
-		if err := run.Reset(""); err != nil {
+		if err := run.Reset(); err != nil {
 			return fail(err)
 		}
 	}

@@ -38,7 +38,7 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	asJSON := fset.Bool("json", false, "Print the results as one JSON object instead of lines.")
 	keepGoing := fset.Bool("keep-going", false, "Run the remaining checks after one fails or errors (default: stop at the first).")
 	envName := fset.String("env", "", "Run only the checks of this environment (default: all).")
-	on := fset.String("on", "", "Run every check in this environment instead of its own `env:` (an iOS environment drives `sightmap device`): the same checks on another platform. A check the environment can't perform, and every style check, is skipped.")
+	on := fset.String("on", "", "Run every check in this environment instead of its own `env:` (an iOS environment drives `sightmap device`): the same checks on another platform. A check the environment can't perform is skipped.")
 	verbose := fset.Bool("v", false, "Also print each check's drive trace.")
 	fset.Usage = func() {
 		fmt.Fprintln(errOut, "usage: sightkick signals check <app-dir> [names...] [flags]")
@@ -99,22 +99,11 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 		}
 		return fail(fmt.Errorf("the signals have errors (run `sightkick signals lint`):\n  %s", strings.Join(msgs, "\n  ")))
 	}
-	// A check is a behaviour check (`checks:`) or a style check compiled from
-	// the style layer (`style/QUERY@viewport`); both run and report alike.
-	type item struct {
-		chk   *signals.Check
-		style *signals.StyleCheck
-	}
-	var checks []item
+	var checks []*signals.Check
 	if len(names) == 0 {
 		for _, c := range l.Doc.Checks {
 			if *envName == "" || c.Env == *envName {
-				checks = append(checks, item{chk: c})
-			}
-		}
-		for _, sc := range l.StyleChecks() {
-			if *envName == "" || sc.Env == *envName {
-				checks = append(checks, item{style: sc})
+				checks = append(checks, c)
 			}
 		}
 		if len(checks) == 0 {
@@ -123,19 +112,12 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	}
 	for _, n := range names {
 		if c := l.CheckNamed(n); c != nil {
-			checks = append(checks, item{chk: c})
-			continue
-		}
-		if sc := l.StyleNamed(n); sc != nil {
-			checks = append(checks, item{style: sc})
+			checks = append(checks, c)
 			continue
 		}
 		var have []string
 		for _, c := range l.Doc.Checks {
 			have = append(have, c.Name)
-		}
-		for _, sc := range l.StyleChecks() {
-			have = append(have, sc.Name)
 		}
 		return fail(fmt.Errorf("no check %q (have: %s)", n, strings.Join(have, ", ")))
 	}
@@ -149,8 +131,8 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	switch {
 	case *on != "":
 		platform = l.EnvPlatform(*on)
-	case len(checks) > 0 && checks[0].chk != nil:
-		platform = l.EnvPlatform(checks[0].chk.Env)
+	case len(checks) > 0:
+		platform = l.EnvPlatform(checks[0].Env)
 	}
 	sm, err := sightmapBin(*bin)
 	if err != nil {
@@ -172,15 +154,7 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	failed := false
 	for _, c := range checks {
 		var res *signals.CheckResult
-		if c.style != nil {
-			if *on != "" {
-				res = checker.SkipStyle(c.style, *on)
-			} else {
-				res = checker.RunStyle(c.style)
-			}
-		} else {
-			res = checker.Run(c.chk)
-		}
+		res = checker.Run(c)
 		rep.Checks = append(rep.Checks, res)
 		switch res.Status {
 		case signals.StatusPass:

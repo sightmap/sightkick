@@ -154,7 +154,7 @@ type Watch struct {
 // (`TodoItem[id=$id] TodoCheckbox`) can't be read before it is bound, which
 // leaves that state unobservable.
 func watchKey(q *Query) (key string, props []string, ok bool) {
-	if q == nil || len(q.Parts) == 0 || q.Index >= 0 {
+	if q == nil || len(q.Parts) == 0 {
 		return "", nil, false
 	}
 	var b strings.Builder
@@ -165,7 +165,12 @@ func watchKey(q *Query) (key string, props []string, ok bool) {
 		b.WriteString(part.Name)
 		if i == len(q.Parts)-1 {
 			for _, pr := range part.Preds {
-				props = appendUnique(props, pr.Prop)
+				if q.Index >= 0 && !isComputed(pr.Prop) {
+					// `Name[prop=v]#N` is the N-th of the matches of the predicate, which a
+					// sample (the query without its predicates) can't say.
+					return "", nil, false
+				}
+				props = appendUnique(props, wireProp(pr.Prop))
 			}
 			break
 		}
@@ -180,7 +185,11 @@ func watchKey(q *Query) (key string, props []string, ok bool) {
 			fmt.Fprintf(&b, "[%s%s%s%s]", pr.Prop, pr.Op, quoteVal(pr.Val.Raw), ci)
 		}
 	}
-	return b.String(), props, true
+	key = b.String()
+	if q.Index >= 0 {
+		key += fmt.Sprintf("#%d", q.Index)
+	}
+	return key, props, true
 }
 
 func stateWatch(s *State) (Watch, bool) {

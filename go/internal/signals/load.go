@@ -58,17 +58,6 @@ func Load(target string) (*Loaded, error) {
 		parseFile(filepath.ToSlash(rel), data, d, s)
 	}
 
-	// `style-file:` names the style layer when it lives outside .sightkick/ (the look
-	// is an app concern, not a tool-layer one): read it as one more file of the layer.
-	if d.StyleFile != "" {
-		sf := filepath.Join(skDir, d.StyleFile)
-		if data, rerr := os.ReadFile(sf); rerr != nil {
-			s.errorf(d.StyleFilePos, "style.file-missing", "`style-file: %s` can't be read: %v", d.StyleFile, rerr)
-		} else {
-			parseFile(filepath.ToSlash(d.StyleFile), data, d, s)
-		}
-	}
-
 	r := &resolver{d: d, s: s, sigs: map[string]*Signal{}, envs: map[string]*Environment{}, preconds: map[string]*Precondition{}, conds: map[string]*Condition{}}
 	for _, sg := range d.Signals {
 		if sg.Name == "" {
@@ -133,7 +122,6 @@ func Load(target string) (*Loaded, error) {
 	r.preconditions()
 	r.conditions()
 	r.environments()
-	r.style()
 	r.checks()
 	r.outOfScope()
 	return l, nil

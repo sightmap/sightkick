@@ -66,6 +66,9 @@ func buildQuery(q *Query, f *Frame, reads bool) (string, []readBind, []string, e
 		}
 		b.WriteString(part.Name)
 		for _, pr := range part.Preds {
+			if isComputed(pr.Prop) {
+				return "", nil, nil, fmt.Errorf("`[%s%s…]` is read from a record, in a check's `expect:` (the settled page): the CLI driver can't wait for it", pr.Prop, pr.Op)
+			}
 			val := ""
 			if pr.Val != nil && pr.Val.Capture != "" {
 				x, ok := f.lookup(pr.Val.Capture)

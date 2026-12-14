@@ -102,6 +102,10 @@ func (e *envEval) recognize(root *Node) Verdict {
 			}
 			return
 		}
+		// A device's tree carries no computed style or box in CSS pixels: only a web environment reads them.
+		if n.Kind == KState && n.State != nil && n.State.Query.hasComputed() && e.env.Platform == PlatformIOS {
+			inner = appendUnique(inner, fmt.Sprintf("computed style (%s) isn't readable on %s: a %s environment has no CSS", n.State.Describe(), e.env.Name, e.env.Platform))
+		}
 		tok, what, ok := observeToken(n)
 		if !ok || e.observes(tok) {
 			return

@@ -59,7 +59,6 @@ type CheckReport struct {
 	Drive     string            `json:"drive,omitempty"`
 	Expect    string            `json:"expect,omitempty"`
 	Runs      map[string]string `json:"runs"`
-	Style     bool              `json:"style,omitempty"`
 	// Why says, per environment, what keeps the check from running there.
 	Why map[string][]string `json:"why,omitempty"`
 }
@@ -145,7 +144,7 @@ func LintWith(target string, coverage bool) (*Report, error) {
 		}
 		// A check naming something that doesn't exist already has its
 		// diagnostic; "can't run" as well would only echo it.
-		if c.Drive != nil && r.refsResolve(c) {
+		if (c.Drive != nil || c.Expect != nil) && r.refsResolve(c) {
 			for _, e := range d.Environments {
 				run := r.runnability(c, e)
 				cr.Runs[e.Name] = run.Mode
@@ -163,12 +162,6 @@ func LintWith(target string, coverage bool) (*Report, error) {
 		rep.Checks = append(rep.Checks, cr)
 	}
 
-	// Style checks compiled from the style layer run in the environment that
-	// names their viewport; they judge computed style, so they always "run" there.
-	for _, sc := range l.StyleChecks() {
-		rep.Checks = append(rep.Checks, CheckReport{Name: sc.Name, Env: sc.Env, Drive: "style @ " + sc.Viewport, Expect: sc.Describe(), Runs: map[string]string{sc.Env: ModeTest}, Style: true})
-		rep.Counts["style-checks"]++
-	}
 	rep.Preconditions, rep.Conditions = usageReports(l)
 	sortDiagnostics(s.list)
 	rep.Diagnostics = s.list

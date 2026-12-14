@@ -77,16 +77,6 @@ sightmap: design/sightmap     # the corpus; optional. A layer's own `corpus:` ke
 
 `sightmap browser|device` take the corpus directly: pass the same directory as `--sightmap-dir`.
 
-**The style layer elsewhere: `style-file:`.** The style layer (tokens, viewports, constraints)
-is read from `.sightkick/*.yaml` like everything else. An app that keeps its look with its other
-design material, not in the tool layer, names the file from any `.sightkick/*.yaml`:
-
-```yaml
-style-file: ../design/style.yaml   # relative to the .sightkick/ directory
-```
-
-It is read as one more file of the layer (an unreadable path is an error, `style.file-missing`).
-
 ## Tools
 
 ```yaml
@@ -317,8 +307,8 @@ follows).
 | `environments.yaml` | `environments:` and their `establish:` / `condition:` bindings — what each can cause and observe, and how it reaches a state | whoever runs checks somewhere new |
 
 The line is *signals versus testing*: a signal says what the app does and could be recognized in a
-recording; nothing in it names a seed value, a hook or a fault. The style layer (`style-file:`) is
-separate and unchanged.
+recording; nothing in it names a seed value, a hook or a fault. The look of an app is not a layer of
+its own: it is checks like any other, over computed-style predicates (below).
 
 **A precondition** is a state a check starts from, in the signal grammar. It may capture and extend
 another:
@@ -361,6 +351,7 @@ left are sightkick's; everything on the right is the app's (or a generic driver'
 ```yaml
 environments:
   test-cli:
+    viewport: {width: 1280, height: 800}      # optional: the browser size this environment runs at
     causes: [click, input, key, submit, navigate, reload, end]
     observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
     establish:
@@ -396,6 +387,38 @@ without: [UncaughtError, {request: 'ListTodos[status>=500]'}]
 ```
 
 A pattern earns a signal name when it is worth recognizing on its own or is used in several places.
+
+**Computed predicates, viewports and look checks.** What a page *looks like* is observed the way
+anything else is: a component query may filter on what the browser computed for the element, not on
+an extracted corpus property.
+
+```yaml
+state: 'TodoApp[style:border-radius=8px][box:width>=480][box:width<=560]'
+state: 'TodoItem[completed=true] TodoText[style:text-decoration-line=line-through]'
+```
+
+- `style:PROP` is a computed CSS property (kebab-case; `style:--accent` reads a custom property);
+  `box:FIELD` is the element's box in viewport pixels (`x y left top right bottom width height`).
+  Neither is declared in the corpus. They take `=`, `!=`, `>=`, `<=`, `>`, `<`; a range is two
+  predicates. A property the page doesn't report is never equal, so only `!=` holds.
+- Values compare **by meaning**: `#e2e8f0` equals `rgb(226, 232, 240)`, `16` equals `16px`, `bold`
+  equals `700`. The orderings read lengths and numbers (`16px` is 16) and fail on anything else.
+  Colours are read as hex, `rgb()`/`rgba()`, `hsl()` and `transparent`.
+- They are read from the settled page, in a check's `expect:`. A precondition's
+  `holds:` or a drive step is waited for by the CLI driver, which has no wait on computed style: it
+  reports that as an error rather than guessing. A computed predicate may carry a capture (`$x`).
+- A check with a `given:` and an `expect:` and **no `drive:`** judges the page as its precondition
+  leaves it. That is how a look is checked, one check per component. For "this OR that" (a hairline
+  that may be the bottom border of the upper section or the top border of the lower one) use
+  `any:` of states; `where:` takes the captures a state read.
+- An environment may name the browser size it runs at: `viewport: {width: 390, height: 844}`.
+  Every check run in it (a check's `env:`, or `--on`) resizes the browser before loading the page,
+  which persists across navigation and storage clears. A native (`platform: ios`) environment names
+  none.
+
+Where the values come from (a design's tokens and per-component constraints) is the app's business:
+sightkick has no style file. An app's build tooling can compile its design data into a generated
+`.sightkick/*.yaml` of such checks, so the look runs, reports and scores like behaviour.
 
 **Lint's runnability table** has one row per check, one column per environment: `test` (given
 established and condition caused), `test (procedure)`, `test (driver)`, `recognize` (the environment

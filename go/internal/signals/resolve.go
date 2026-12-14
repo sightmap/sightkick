@@ -127,6 +127,12 @@ func (r *resolver) preds(pos Pos, q *Query, part QPart, props map[string]bool, w
 		if props[pr.Prop] {
 			continue
 		}
+		if isComputed(pr.Prop) {
+			if why := computedProblem(pr.Prop); why != "" {
+				r.s.errorf(pos, "resolve.computed", "%s in query %q", why, q.Raw)
+			}
+			continue
+		}
 		r.s.unknown(pos, code, "property", pr.Prop, keys(props), "on %s %q in query %q", what, name, q.Raw)
 	}
 }
@@ -165,8 +171,8 @@ func (r *resolver) environments() {
 		if e.Platform != "" && e.Platform != PlatformWeb && e.Platform != PlatformIOS {
 			r.s.unknown(e.Pos, "resolve.platform", "platform", e.Platform, []string{PlatformWeb, PlatformIOS}, "in `platform:`")
 		}
-		if e.Platform == PlatformIOS && e.Viewport != "" {
-			r.s.errorf(e.Pos, "resolve.platform-viewport", "environment %q is an iOS environment and names viewport %q: a simulator has the size of its device, not a viewport's", e.Name, e.Viewport)
+		if e.Platform == PlatformIOS && e.Viewport != nil {
+			r.s.errorf(e.Pos, "resolve.platform-viewport", "environment %q is an iOS environment and names a viewport: a simulator has the size of its device", e.Name)
 		}
 		for _, t := range e.Causes {
 			if !contains(causeTokens, t) {

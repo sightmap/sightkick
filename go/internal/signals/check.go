@@ -358,10 +358,18 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 		return finish(su.Problems...)
 	}
 
-	drive := *chk.Drive
-	plan, err := InvertDrive(l, "check "+chk.Name, &drive, Options{Env: env, Captures: su.Captures})
-	if err != nil {
-		return setup(err)
+	// A check with no drive judges the page as the setup left it: its `expect:` is read from
+	// the settled page (how a look is checked, in the state its `given:` establishes).
+	var plan *Plan
+	if chk.Drive != nil {
+		drive := *chk.Drive
+		var err error
+		plan, err = InvertDrive(l, "check "+chk.Name, &drive, Options{Env: env, Captures: su.Captures})
+		if err != nil {
+			return setup(err)
+		}
+	} else {
+		plan = &Plan{Frame: newFrame("", nil)}
 	}
 
 	rec := NewRecord(r.Now())
@@ -370,8 +378,11 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 	net0, con0 := r.cursorNow()
 	watches := l.CheckWatches(chk)
 	smp := c.startSampler(watches, rec)
-	tr := r.Run(plan)
-	res.Drive = tr
+	tr := &Trace{OK: true}
+	if chk.Drive != nil {
+		tr = r.Run(plan)
+		res.Drive = tr
+	}
 	smp.stop()
 	if tr.OK {
 		c.settle(watches, rec, net0)
@@ -569,11 +580,12 @@ func rowsEqual(a, b []map[string]string) bool {
 	return true
 }
 
-// SkipStyle is a style check run `--on` an environment: computed style is the page's, and an
-// environment names no viewport of the style layer to judge it at unless it is a web one.
-func (c *Checker) SkipStyle(sc *StyleCheck, env string) *CheckResult {
-	return &CheckResult{Name: sc.Name, Status: StatusSkip, Problems: []Problem{{Phase: "setup", Element: sc.Name,
-		Want: "can't run in " + env + ": style is read from the page's computed style at a viewport, and " + env + " drives " + c.R.L.EnvPlatform(env)}}}
+// EnvViewport is the size an environment runs at, nil when it names none.
+func (l *Loaded) EnvViewport(env string) *Size {
+	if e := l.r.envs[env]; e != nil {
+		return e.Viewport
+	}
+	return nil
 }
 
 // HasEnv says whether an environment is declared.

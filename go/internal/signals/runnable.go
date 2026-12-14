@@ -49,7 +49,7 @@ func (r Runnability) Reasons() []string {
 // a check it can't establish or cause is `-` there (not "recognize": no
 // session was captured in a test environment).
 func (r *resolver) runnability(c *Check, e *Environment) Runnability {
-	if c.Drive == nil {
+	if c.Drive == nil && c.Expect == nil {
 		return Runnability{Mode: ModeNone, TestReasons: []string{"the check drives nothing"}}
 	}
 	if len(e.Causes) == 0 {
@@ -64,10 +64,15 @@ func (r *resolver) testable(c *Check, e *Environment) Runnability {
 	var why []string
 	procedure, driver := false, false
 
-	if v := ev.invert(c.Drive); !v.OK {
+	// A check with no drive observes the state its `given:` establishes: nothing to cause.
+	if c.Drive != nil {
+		if v := ev.invert(c.Drive); !v.OK {
+			why = append(why, v.Reasons...)
+		} else {
+			out.Notes = append(out.Notes, v.Notes...)
+		}
+	} else if v := ev.recognize(c.Expect); !v.OK {
 		why = append(why, v.Reasons...)
-	} else {
-		out.Notes = append(out.Notes, v.Notes...)
 	}
 	if c.Given != "" {
 		if _, ok := r.preconds[c.Given]; ok {
@@ -153,7 +158,11 @@ func (r *resolver) recognizable(c *Check, e *Environment) Runnability {
 			why = append(why, what+rs)
 		}
 	}
-	add("", ev.recognize(c.Drive))
+	if c.Drive != nil {
+		add("", ev.recognize(c.Drive))
+	} else {
+		why = append(why, "the check drives nothing: there is no span of a session to find it in")
+	}
 	if c.Expect != nil {
 		add("expect: ", ev.recognize(c.Expect))
 	}

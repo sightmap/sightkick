@@ -218,7 +218,7 @@ func TestIOSEnvironmentRefusesAViewport(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(app, ".sightkick"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "version: 1\nenvironments:\n  phone:\n    platform: ios\n    viewport: mobile\n    causes: [click]\n"
+	yaml := "version: 1\nenvironments:\n  phone:\n    platform: ios\n    viewport: {width: 390, height: 844}\n    causes: [click]\n"
 	if err := os.WriteFile(filepath.Join(app, ".sightkick", "signals.yaml"), []byte(yaml), 0o644); err != nil {
 		t.Fatal(err)
 	}

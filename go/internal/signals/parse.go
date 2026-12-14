@@ -16,13 +16,16 @@ import (
 // are read there and ignored here.
 var (
 	toolManifestKeys = []string{"version", "name", "tools", "journeys"}
-	topKeys          = []string{"corpus", "style-file", "signals", "preconditions", "conditions", "environments", "checks", "out-of-scope", "procedures", "tokens", "viewports", "style", "rules"}
+	topKeys          = []string{"corpus", "signals", "preconditions", "conditions", "environments", "checks", "out-of-scope", "procedures"}
 	// removedKeys are keys of earlier designs, reported with what replaced them.
 	removedKeys = map[string]string{
+		"style-file": styleRemoved, "tokens": styleRemoved, "viewports": styleRemoved, "style": styleRemoved, "rules": styleRemoved,
 		"scenarios": "`scenarios:` are replaced by `conditions:` (a named, parameterized signal over events the user can't cause) and an environment's `condition:` bindings (dok §19)",
 		"fixtures":  "`fixtures:` are gone: seed data is the app's. A check says `given:` a precondition (`preconditions:`) and each environment's `establish:` binding says how to reach it (dok §19)",
 	}
 )
+
+const styleRemoved = "the style layer is gone: the look is the app's, and its build tooling compiles it into ordinary checks over computed-style predicates (`TodoApp[style:border-radius=8px]`), with the viewport on the environment (dok §16)"
 
 // headKeys maps a node's head key to its kind.
 var headKeys = func() map[string]Kind {
@@ -150,16 +153,6 @@ func parseFile(file string, data []byte, d *Doc, s *sink) {
 			}
 		}
 	}
-	if v, ok := m.take("style-file"); ok {
-		if c, ok := p.str(v, "style-file", "`style-file`"); ok {
-			if d.StyleFile != "" && d.StyleFile != c {
-				s.warnf(m.pos("style-file"), "top.style-file-conflict", "style-file %q conflicts with %q set earlier; keeping the first", c, d.StyleFile)
-			} else {
-				d.StyleFile = c
-				d.StyleFilePos = m.pos("style-file")
-			}
-		}
-	}
 	if v, ok := m.take("signals"); ok {
 		for i, it := range p.seq(v, "signals", "`signals`") {
 			if sg := p.signal(it, fmt.Sprintf("signals[%d]", i), i); sg != nil {
@@ -182,18 +175,6 @@ func parseFile(file string, data []byte, d *Doc, s *sink) {
 				d.Checks = append(d.Checks, c)
 			}
 		}
-	}
-	if v, ok := m.take("tokens"); ok {
-		p.tokens(v, d)
-	}
-	if v, ok := m.take("viewports"); ok {
-		p.viewports(v, d)
-	}
-	if v, ok := m.take("style"); ok {
-		p.styleTop(v, d)
-	}
-	if v, ok := m.take("rules"); ok {
-		p.rules(v, d)
 	}
 	if v, ok := m.take("out-of-scope"); ok {
 		for i, it := range p.seq(v, "out-of-scope", "`out-of-scope`") {
@@ -393,7 +374,7 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 			e.Condition, e.ConditionOrder = p.bindings(bv, join(path, "condition"), "condition")
 		}
 		if vv, ok := em.take("viewport"); ok {
-			e.Viewport, _ = p.str(vv, join(path, "viewport"), "`viewport`")
+			e.Viewport = p.viewport(vv, join(path, "viewport"))
 		}
 		if vv, ok := em.take("platform"); ok {
 			e.Platform, _ = p.str(vv, join(path, "platform"), "`platform`")
@@ -401,6 +382,36 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 		em.finish()
 		d.Environments = append(d.Environments, e)
 	}
+}
+
+// viewport reads `viewport: {width: 1280, height: 800}`: the browser size an environment runs at.
+func (p *parser) viewport(v *yaml.Node, path string) *Size {
+	m := p.mapping(v, path, "a viewport", "width", "height")
+	if m == nil {
+		return nil
+	}
+	var sz Size
+	for _, k := range []struct {
+		key string
+		dst *int
+	}{{"width", &sz.W}, {"height", &sz.H}} {
+		kv, ok := m.take(k.key)
+		if !ok {
+			p.sink.errorf(p.pos(v, path), "env.viewport", "a viewport needs `%s:` (pixels)", k.key)
+			continue
+		}
+		if n, ok := p.integer(kv, join(path, k.key), "`"+k.key+"`"); ok {
+			if n == 0 {
+				p.sink.errorf(p.pos(kv, join(path, k.key)), "env.viewport", "`%s` must be a positive number of pixels", k.key)
+			}
+			*k.dst = n
+		}
+	}
+	m.finish()
+	if sz.W <= 0 || sz.H <= 0 {
+		return nil
+	}
+	return &sz
 }
 
 func (p *parser) check(n *yaml.Node, path string, idx int) *Check {
@@ -451,8 +462,10 @@ func (p *parser) check(n *yaml.Node, path string, idx int) *Check {
 	if v, ok := m.take("without"); ok {
 		c.Without = p.checkWithout(v, join(path, "without"))
 	}
-	if c.Drive == nil && !m.has("drive") {
-		p.sink.errorf(c.Pos, "check.drive-missing", "check has no `drive:`")
+	// A check with a `given:` and an `expect:` and nothing to drive judges the page as it is
+	// in that state: how a look is checked. One that says neither is a mistake.
+	if c.Drive == nil && !m.has("drive") && !m.has("expect") {
+		p.sink.errorf(c.Pos, "check.drive-missing", "check has no `drive:` (and no `expect:` to judge the page by alone)")
 	}
 	m.finish()
 	return c
@@ -958,8 +971,15 @@ func (p *parser) query(raw string, kind QueryKind, pos Pos) *Query {
 		text = anySentinel + text[1:]
 	}
 	var ops []cmpOp
+	var computed []computedPred
 	if kind != QComponent {
 		text, ops = rewriteCmp(text)
+	} else {
+		var err error
+		if text, computed, err = extractComputed(text); err != nil {
+			p.sink.errorf(pos, "query.parse", "bad query %q: %v", raw, err)
+			return nil
+		}
 	}
 	cq, err := compquery.ParseQuery(text)
 	if err != nil {
@@ -975,6 +995,12 @@ func (p *parser) query(raw string, kind QueryKind, pos Pos) *Query {
 		return nil
 	}
 	q.Index = cq.Index
+	for _, cp := range computed {
+		if cp.part >= len(cq.Parts) {
+			p.sink.errorf(pos, "query.parse", "bad query %q: a computed predicate must follow a component", raw)
+			return nil
+		}
+	}
 	flat := 0
 	for _, part := range cq.Parts {
 		qp := QPart{Name: part.Name}
@@ -990,6 +1016,11 @@ func (p *parser) query(raw string, kind QueryKind, pos Pos) *Query {
 			}
 			flat++
 			qp.Preds = append(qp.Preds, QPred{Prop: pr.Prop, Op: op, CI: pr.CI, Val: parseVal(pr.Val)})
+		}
+		for _, cp := range computed {
+			if cp.part == len(q.Parts) {
+				qp.Preds = append(qp.Preds, QPred{Prop: cp.prop, Op: cp.op, Val: parseVal(cp.value)})
+			}
 		}
 		q.Parts = append(q.Parts, qp)
 	}

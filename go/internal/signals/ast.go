@@ -259,6 +259,9 @@ const (
 	PlatformIOS = "ios"
 )
 
+// Size is a browser viewport in CSS pixels.
+type Size struct{ W, H int }
+
 // Environment says what can be caused and observed, and how each precondition
 // is established and each condition caused there (its bindings).
 type Environment struct {
@@ -273,8 +276,8 @@ type Environment struct {
 	// Order lists the names in written order, for reports.
 	EstablishOrder []string
 	ConditionOrder []string
-	// Viewport names the size (style.yaml's `viewports:`) the environment runs at.
-	Viewport string
+	// Viewport is the browser size the environment runs at; nil leaves the browser as it is.
+	Viewport *Size
 	// Platform is what the environment drives: "" or "web" is `sightmap browser`, "ios" is
 	// `sightmap device` in the iOS Simulator (device.go).
 	Platform string
@@ -317,20 +320,13 @@ type Scope struct {
 
 // Doc is everything read from a .sightkick/ directory.
 type Doc struct {
-	Corpus string // the `corpus:` key, if any
-	// StyleFile is the `style-file:` key: a style layer (style.go) kept outside the
-	// tool layer, as a path relative to the .sightkick/ directory. Load reads it as
-	// one more file of the layer.
-	StyleFile     string
-	StyleFilePos  Pos
+	Corpus        string // the `corpus:` key, if any
 	Signals       []*Signal
 	Preconditions []*Precondition
 	Conditions    []*Condition
 	Environments  []*Environment
 	Checks        []*Check
 	OutOfScope    []*Scope
-	// Style is the style layer (style.go); nil when the app declares none.
-	Style *StyleDoc
 }
 
 // Capture is a `$name` the signal binds.

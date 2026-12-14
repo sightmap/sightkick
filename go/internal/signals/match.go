@@ -162,6 +162,9 @@ func recordMatch(q *Query, fields map[string]string, f *Frame) (binds map[string
 	}
 	for _, pr := range q.Parts[0].Preds {
 		have, present := fields[pr.Prop]
+		if isComputed(pr.Prop) {
+			have, present = fields[wireProp(pr.Prop)]
+		}
 		want := ""
 		switch {
 		case pr.Val != nil && pr.Val.Capture != "":
@@ -184,6 +187,12 @@ func recordMatch(q *Query, fields map[string]string, f *Frame) (binds map[string
 				return nil, false, err
 			}
 			want = w
+		}
+		if isComputed(pr.Prop) {
+			if !cmpComputed(pr.Prop, pr.Op, have, present, want) {
+				return nil, false, nil
+			}
+			continue
 		}
 		if !cmpPred(pr.Op, have, present, want, pr.CI) {
 			return nil, false, nil

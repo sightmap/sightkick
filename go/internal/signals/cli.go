@@ -2,7 +2,6 @@ package signals
 
 import (
 	"fmt"
-	"net/url"
 	"strings"
 )
 
@@ -77,21 +76,10 @@ func (l *Loaded) ParseCondition(spec string) (*CondUse, error) {
 	return cu, nil
 }
 
-// FixtureParam is the query parameter the style layer's `fixture:` key loads
-// (`/?fixture=empty`): the app's own seed hook. sightkick doesn't know what it
-// means; the style layer names a value and the page is loaded with it.
-const FixtureParam = "fixture"
-
-// FixtureQuery is the query that loads the app with the named seed.
-func FixtureQuery(name string) string {
-	return "?" + FixtureParam + "=" + url.QueryEscape(name)
-}
-
 // Reset puts the app in its first state: storage cleared and the page loaded
-// from scratch, with nothing caused. seed, when set, is added to the load as the
-// app's `?fixture=` hook (the style layer's `fixture:` key); a check's data
-// comes from its precondition's binding instead (Setup).
-func (r *Runner) Reset(seed string) error {
+// from scratch, with nothing caused. A check's data comes from its precondition's
+// binding instead (Setup).
+func (r *Runner) Reset() error {
 	r.defaults()
 	if err := r.B.ClearStorage(); err != nil {
 		return err
@@ -102,11 +90,7 @@ func (r *Runner) Reset(seed string) error {
 		}
 	}
 	r.Carry = nil
-	target := strings.TrimRight(r.Base, "/") + "/"
-	if seed != "" {
-		target += FixtureQuery(seed)
-	}
-	return r.B.Navigate(target)
+	return r.B.Navigate(strings.TrimRight(r.Base, "/") + "/")
 }
 
 // HasPrecondition says whether a precondition is declared.

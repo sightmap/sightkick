@@ -122,9 +122,6 @@ func (r *Report) Render(w io.Writer) {
 		header = append(header, r.Environments...)
 		rows := [][]string{header}
 		for _, c := range r.Checks {
-			if c.Style {
-				continue
-			}
 			row := []string{c.Name, dash(c.Given), dash(c.Condition)}
 			for _, e := range r.Environments {
 				row = append(row, dash(c.Runs[e]))
@@ -132,9 +129,7 @@ func (r *Report) Render(w io.Writer) {
 			rows = append(rows, row)
 		}
 		writeTable(w, rows)
-		if n := r.Counts["style-checks"]; n > 0 {
-			fmt.Fprintf(w, "\n%d style check(s), compiled from the style layer, run at the viewport their environment names.\n", n)
-		}
+
 		var why []string
 		for _, c := range r.Checks {
 			for _, e := range r.Environments {
