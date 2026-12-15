@@ -1,0 +1,453 @@
+package signals
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A page's own navigations (a redirect, a router's push) are events of the
+// record, and `{at: VIEW}` reads the route parameters off their URLs. The corpus
+// is todo's plus the views below.
+
+const navViews = `version: 1
+views:
+  - name: Home
+    route: "/"
+  - name: Issues
+    route: "/team/:team/:tab"
+  - name: Triage
+    route: "/team/:team/triage"
+  - name: Issue
+    route: "/issue/:id"
+`
+
+func loadNav(t *testing.T, signals string) *Loaded {
+	t.Helper()
+	app := t.TempDir()
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(app, ".sightmap", "views", "nav.yaml"), []byte(navViews), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sk := filepath.Join(app, ".sightkick")
+	if err := os.MkdirAll(sk, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sk, "signals.yaml"), []byte(signals), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Load(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range l.Diagnostics() {
+		if d.Severity == "error" {
+			t.Fatalf("%s", d.Format())
+		}
+	}
+	return l
+}
+
+const navSignals = `version: 1
+signals:
+  - name: LoadsATab
+    match:
+      seq:
+        - navigate: Home
+        - state: {at: 'Issues[team=$team][tab=$tab]'}
+          within: 5s
+    yields: {team: $team, tab: $tab}
+  - name: LandsOnTriage
+    match:
+      seq:
+        - navigate: Home
+        - state: {at: 'Triage[team=$team]'}
+          within: 5s
+  - name: StaysHome
+    match:
+      seq:
+        - navigate: Home
+        - state: {at: Home}
+          negate: true
+          within: 1s
+  - name: PicksTab
+    match:
+      seq:
+        - click: AddButton
+        - navigate: Issues
+        - click: ClearCompletedButton
+  - name: OnTheTeamsTab
+    match:
+      seq:
+        - state: {at: 'Issues[tab=$tab]'}
+        - click: AddButton
+  - name: IsOnTheWebTeam
+    match:
+      seq:
+        - navigate: Home
+        - state: {at: 'Issues[team=$team]'}
+          within: 5s
+          where: $team == WEB
+`
+
+// navEv is a navigation the page made: where it went, resolved to a view by the
+// corpus (as the driver does).
+func navEv(ms int, how, url, view string) *Event {
+	e := &Event{At: at(ms), Kind: KNavigate, Nav: how, URL: url, Desc: how + " " + url}
+	if view != "" {
+		e.Target = viewTarget(view)
+	}
+	return e
+}
+
+func loadEv(ms int, url, view string) *Event {
+	return &Event{At: at(ms), Kind: KNavigate, URL: url, Target: viewTarget(view), Desc: "navigated to " + url}
+}
+
+// The driver loads Root; the app redirects (replaceState) to a tab. The state
+// is waited for like any other, so the redirect that comes 120ms after the load
+// is the page the signal asks about, and it binds the route's parameters.
+func TestAtReadsARedirectAndItsRouteParameters(t *testing.T) {
+	l := loadNav(t, navSignals)
+	evs := []*Event{loadEv(0, "http://app/", "Home"), navEv(120, NavReplaced, "http://app/team/WEB/active", "Issues")}
+	res := l.RecognizeSignal(rec(evs), "LoadsATab")
+	if len(res.Matches) != 1 || res.Matches[0].Binds["team"] != "WEB" || res.Matches[0].Binds["tab"] != "active" {
+		t.Fatalf("%+v %v %v", res.Matches, res.Why, res.Unjudged)
+	}
+
+	// With only the driver's own load, the page was at Home: the reading that
+	// said "was at Root" before the redirect was recorded.
+	res = l.RecognizeSignal(rec(evs[:1]), "LoadsATab")
+	if len(res.Matches) != 0 || len(res.Unjudged) != 0 {
+		t.Fatalf("a page that never left Home: %+v", res)
+	}
+	has(t, res.Why, "the page was at Home")
+
+	// A redirect that lands after the state's window is too late.
+	late := []*Event{evs[0], navEv(6000, NavReplaced, "http://app/team/WEB/active", "Issues")}
+	if res := l.RecognizeSignal(rec(late), "LoadsATab"); len(res.Matches) != 0 {
+		t.Fatalf("6s after the load is not within 5s: %+v", res.Matches)
+	}
+}
+
+// A view's route decides which view a URL is, most specific first: a team's
+// triage queue is Triage, not an Issues tab named triage. A navigation the
+// record holds by URL alone is resolved the same way.
+func TestAtResolvesTheMostSpecificView(t *testing.T) {
+	l := loadNav(t, navSignals)
+	evs := []*Event{loadEv(0, "http://app/", "Home"), navEv(100, NavPushed, "http://app/team/WEB/triage", "")}
+	if res := l.RecognizeSignal(rec(evs), "LandsOnTriage"); len(res.Matches) != 1 || res.Matches[0].Binds["team"] != "WEB" {
+		t.Fatalf("%+v %v", res.Matches, res.Why)
+	}
+	if res := l.RecognizeSignal(rec(evs), "LoadsATab"); len(res.Matches) != 0 {
+		t.Fatalf("/team/WEB/triage is Triage: %+v", res.Matches)
+	}
+}
+
+// Parameters are compared, not only the view: the page at issue 2 is not at
+// the Issues tab a pattern pinned to another team, and a binding that the page
+// then contradicts doesn't hold.
+func TestAtComparesParametersAndWhere(t *testing.T) {
+	l := loadNav(t, navSignals)
+	web := []*Event{loadEv(0, "http://app/", "Home"), navEv(50, NavReplaced, "http://app/team/WEB/all", "Issues")}
+	if res := l.RecognizeSignal(rec(web), "IsOnTheWebTeam"); len(res.Matches) != 1 {
+		t.Fatalf("%v", res.Why)
+	}
+	ops := []*Event{loadEv(0, "http://app/", "Home"), navEv(50, NavReplaced, "http://app/team/OPS/all", "Issues")}
+	res := l.RecognizeSignal(rec(ops), "IsOnTheWebTeam")
+	if len(res.Matches) != 0 {
+		t.Fatalf("`where: $team == WEB` is false for OPS: %+v", res.Matches)
+	}
+	has(t, res.Why, "where")
+}
+
+// A navigation the page made is what the app did. It is not a person's action:
+// it doesn't come between the actions of a drive, so a drive that clicks, has the
+// router push, and clicks again is found; a load the person made in between is
+// another action and breaks it.
+func TestPageNavigationsAreNotAnAction(t *testing.T) {
+	l := loadNav(t, navSignals)
+	push := navEv(200, NavPushed, "http://app/team/WEB/active", "Issues")
+	evs := []*Event{click(t, 100, "AddButton"), push, click(t, 400, "ClearCompletedButton")}
+	if res := l.RecognizeSignal(rec(evs), "PicksTab"); len(res.Matches) != 1 {
+		t.Fatalf("navigate: sees the page's push: %v", res.Why)
+	}
+	anchor := l.recognize(rec(evs), &Node{Kind: KSignal, Name: "PicksTab"}, recOpts{only: -1, anchor: true})
+	if len(anchor.Matches) != 1 {
+		t.Fatalf("the push is not somebody doing something else: %v", anchor.Why)
+	}
+	person := []*Event{click(t, 100, "AddButton"), loadEv(200, "http://app/team/WEB/active", "Issues"), click(t, 400, "ClearCompletedButton")}
+	anchor = l.recognize(rec(person), &Node{Kind: KSignal, Name: "PicksTab"}, recOpts{only: -1, anchor: true})
+	if len(anchor.Matches) != 1 {
+		// the person's load is the pattern's own navigate: it is the drive
+		t.Fatalf("the person's load is the drive's own step: %v", anchor.Why)
+	}
+	if userAction(push) || !userAction(person[1]) {
+		t.Errorf("userAction: page push %v, person's load %v", userAction(push), userAction(person[1]))
+	}
+}
+
+// A negated state holds when the page isn't at the view; a leading one is the
+// page where the first event found it.
+func TestAtNegatedAndLeading(t *testing.T) {
+	l := loadNav(t, navSignals)
+	away := []*Event{loadEv(0, "http://app/", "Home"), navEv(100, NavPushed, "http://app/team/WEB/active", "Issues")}
+	if res := l.RecognizeSignal(rec(away), "StaysHome"); len(res.Matches) != 1 {
+		t.Fatalf("the page left Home within 1s: %v", res.Why)
+	}
+	if res := l.RecognizeSignal(rec(away[:1]), "StaysHome"); len(res.Matches) != 0 {
+		t.Fatalf("the page never left Home: %+v", res.Matches)
+	}
+	lead := []*Event{navEv(0, NavPushed, "http://app/team/WEB/backlog", "Issues"), click(t, 100, "AddButton")}
+	if res := l.RecognizeSignal(rec(lead), "OnTheTeamsTab"); len(res.Matches) != 1 || res.Matches[0].Binds["tab"] != "backlog" {
+		t.Fatalf("%+v %v", res.Matches, res.Why)
+	}
+	// A leading state reads the page before the first event: a navigation after
+	// it doesn't count.
+	late := []*Event{click(t, 100, "AddButton"), navEv(200, NavPushed, "http://app/team/WEB/backlog", "Issues")}
+	if res := l.RecognizeSignal(rec(late), "OnTheTeamsTab"); len(res.Matches) != 0 {
+		t.Fatalf("%+v", res.Matches)
+	}
+}
+
+// A navigation held by view name alone (the older capture) can say which view,
+// not which parameters: a state that reads one is unobserved, never held.
+func TestAtNeedsTheURLToReadParameters(t *testing.T) {
+	l := loadNav(t, navSignals)
+	byName := []*Event{loadEv(0, "", "Home"), {At: at(100), Kind: KNavigate, Target: viewTarget("Issues"), Desc: "navigated to Issues"}}
+	res := l.RecognizeSignal(rec(byName), "LoadsATab")
+	if len(res.Matches) != 0 || len(res.Unjudged) == 0 {
+		t.Fatalf("parameters of a navigation with no URL are unobserved: %+v", res)
+	}
+	has(t, strings.Join(res.Unjudged, ";"), "carries no URL")
+}
+
+// The record's wire form keeps the URL and how the page navigated, and a
+// capture's navigate carries them too.
+func TestNavigationSurvivesTheWireAndCaptures(t *testing.T) {
+	l := loadNav(t, navSignals)
+	r := rec([]*Event{loadEv(0, "http://app/", "Home"), navEv(120, NavReplaced, "http://app/team/WEB/active", "Issues")})
+	data, err := r.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Record
+	if err := back.UnmarshalJSON(data); err != nil {
+		t.Fatal(err)
+	}
+	if e := back.Events[1]; e.URL != "http://app/team/WEB/active" || e.Nav != NavReplaced {
+		t.Errorf("round trip lost it: %+v", e)
+	}
+	if res := l.RecognizeSignal(&back, "LoadsATab"); len(res.Matches) != 1 {
+		t.Fatalf("%v", res.Why)
+	}
+
+	c := &SessionCapture{Start: at(0).UnixMilli(), Actions: []CaptureAction{
+		{At: at(0).UnixMilli(), Kind: KNavigate, Target: "Home", URL: "http://app/"},
+		{At: at(130).UnixMilli(), Kind: KNavigate, Target: "Issues", URL: "http://app/team/WEB/active", History: NavReplaced},
+	}}
+	rc, err := l.Record(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := l.RecognizeSignal(rc, "LoadsATab"); len(res.Matches) != 1 {
+		t.Fatalf("a capture that says where the page went: %v %v", res.Why, res.Unjudged)
+	}
+	if userAction(rc.Events[1]) {
+		t.Error("a capture's replace is the app's")
+	}
+	c.Actions[1].History = "sideways"
+	if _, err := l.Record(c); err == nil {
+		t.Error("a history that isn't pushed, replaced or traversed is refused")
+	}
+	c.Actions[1].History, c.Actions[1].Kind = NavPushed, KClick
+	if _, err := l.Record(c); err == nil {
+		t.Error("only a navigate has a history")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// the driver
+
+// navBackend is a page that keeps a log of its navigations: what the app does
+// after each command is scripted by `then`, stamped on the fake clock.
+type navBackend struct {
+	*fakeBackend
+	watched, drains int
+	log             []Navigation
+	then            func(n *navBackend, cmd string)
+}
+
+func (n *navBackend) WatchHistory() error             { n.watched++; return nil }
+func (n *navBackend) LastNavigation() (string, error) { return "pushed", nil }
+func (n *navBackend) DrainNavigations() ([]Navigation, error) {
+	n.drains++
+	out := n.log
+	n.log = nil
+	return out, nil
+}
+func (n *navBackend) Load(u string) error {
+	if n.then != nil {
+		n.then(n, "load "+u)
+	}
+	return n.fakeBackend.Load(u)
+}
+func (n *navBackend) Click(q string) error {
+	if n.then != nil {
+		n.then(n, "click "+q)
+	}
+	return n.fakeBackend.Click(q)
+}
+
+func (n *navBackend) push(how, url string, after time.Duration) {
+	n.log = append(n.log, Navigation{Type: how, URL: url, At: n.now.Add(after)})
+}
+
+const driveNav = `version: 1
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+signals:
+  - name: LoadsThenClicksThenReloads
+    match:
+      seq:
+        - navigate: Home
+        - click: AddButton
+        - reload:
+`
+
+func runNav(t *testing.T, b *navBackend, record bool) (*Trace, []*Event) {
+	t.Helper()
+	l := loadNav(t, driveNav)
+	b.fakeBackend = &fakeBackend{}
+	r := newRunnerOn(l, b, b.fakeBackend)
+	var evs []*Event
+	if record {
+		r.OnAct = func(e *Event) { evs = append(evs, e) }
+	}
+	tr := r.Run(mustInvert(t, l, "LoadsThenClicksThenReloads", Options{}))
+	r.drainNavigations()
+	sort.SliceStable(evs, func(i, j int) bool { return evs[i].At.Before(evs[j].At) })
+	return tr, evs
+}
+
+// Every navigation the page makes comes out as a navigate event with its URL,
+// among the driver's own, in time order: the redirect after the load, the
+// router's push while the click runs, and (read before the reload replaces the
+// document) the log that went with it.
+func TestDriverRecordsThePagesNavigations(t *testing.T) {
+	b := &navBackend{}
+	b.then = func(n *navBackend, cmd string) {
+		switch {
+		case strings.HasPrefix(cmd, "load") && n.drains == 2:
+			n.push(NavReplaced, "http://app/team/WEB/active", time.Millisecond)
+			n.now = n.now.Add(50 * time.Millisecond) // the load takes a while
+		case strings.HasPrefix(cmd, "click"):
+			// the push lands while the command runs: before the click, which is
+			// stamped when the command returns, is
+			n.now = n.now.Add(3 * time.Millisecond)
+			n.push(NavPushed, "http://app/team/WEB/backlog", 0)
+			n.now = n.now.Add(20 * time.Millisecond)
+		}
+	}
+	tr, evs := runNav(t, b, true)
+	if !tr.OK {
+		t.Fatalf("%+v", tr.Failure)
+	}
+	var kinds []string
+	for _, e := range evs {
+		kinds = append(kinds, string(e.Kind)+"/"+e.Nav+" "+e.URL)
+	}
+	if len(evs) != 5 || evs[0].Kind != KNavigate || evs[0].URL != "http://app/" || evs[0].Nav != "" || evs[4].Kind != KReload {
+		t.Fatalf("events: %q", kinds)
+	}
+	redirect, click, push := evs[1], evs[2], evs[3]
+	if redirect.Nav != NavReplaced || redirect.URL != "http://app/team/WEB/active" || redirect.Target == nil || redirect.Target.Parts[0].Name != "Issues" {
+		t.Errorf("redirect: %+v", redirect)
+	}
+	if !redirect.At.After(evs[0].At) {
+		t.Errorf("the load is stamped when it began, so the redirect during it comes after: %v vs %v", redirect.At, evs[0].At)
+	}
+	if click.Kind != KClick || push.Nav != NavPushed || push.At.Before(click.At) {
+		t.Errorf("the push the click made is recorded after the click: %q", kinds)
+	}
+	if b.watched == 0 {
+		t.Error("the driver must watch the history to keep the log")
+	}
+}
+
+// Without a record there is nothing to tell: the log isn't started or read.
+func TestDriverKeepsNoNavigationLogWithoutARecord(t *testing.T) {
+	b := &navBackend{}
+	tr, _ := runNav(t, b, false)
+	if !tr.OK {
+		t.Fatalf("%+v", tr.Failure)
+	}
+	if b.watched != 0 || b.drains != 0 {
+		t.Errorf("watched %d, drained %d", b.watched, b.drains)
+	}
+}
+
+// What the page did before the drive (the setup's own redirect) isn't the
+// drive's: it is discarded when the drive starts.
+func TestDriverDiscardsNavigationsBeforeTheDrive(t *testing.T) {
+	b := &navBackend{}
+	b.log = []Navigation{{Type: NavReplaced, URL: "http://app/team/OLD/active", At: time.Unix(1990, 0)}}
+	l := loadNav(t, driveNav)
+	b.fakeBackend = &fakeBackend{}
+	r := newRunnerOn(l, b, b.fakeBackend)
+	var evs []*Event
+	r.OnAct = func(e *Event) { evs = append(evs, e) }
+	if tr := r.Run(mustInvert(t, l, "LoadsThenClicksThenReloads", Options{})); !tr.OK {
+		t.Fatalf("%+v", tr.Failure)
+	}
+	for _, e := range evs {
+		if strings.Contains(e.URL, "OLD") {
+			t.Errorf("a navigation from before the drive is in the record: %+v", e)
+		}
+	}
+}
+
+// A page whose log can't be read can't be recorded: the run fails at the start,
+// not silently without navigations.
+type brokenLog struct{ *navBackend }
+
+func (brokenLog) DrainNavigations() ([]Navigation, error) { return nil, os.ErrClosed }
+
+func TestUnreadableNavigationLogFailsTheRun(t *testing.T) {
+	l := loadNav(t, driveNav)
+	f := &fakeBackend{}
+	b := brokenLog{&navBackend{fakeBackend: f}}
+	r := newRunnerOn(l, b, f)
+	r.OnAct = func(*Event) {}
+	if tr := r.Run(mustInvert(t, l, "LoadsThenClicksThenReloads", Options{})); tr.OK || tr.Failure == nil {
+		t.Fatalf("%+v", tr)
+	}
+}
+
+// The CLI backend reads the log with one eval and parses what it prints.
+func TestCLIBackendDrainsNavigations(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "sightmap")
+	script := "#!/bin/sh\n" + `case "$2" in eval) echo '[{"type": "replaced", "url": "http://app/team/WEB/active", "at": 1700000000123}, {"type": "pushed", "url": "http://app/team/WEB/backlog", "at": 1700000000456}]';; esac` + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b := &CLIBackend{Bin: bin, CorpusDir: dir, Dir: dir}
+	got, err := b.DrainNavigations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Type != NavReplaced || got[1].URL != "http://app/team/WEB/backlog" || got[0].At.UnixMilli() != 1700000000123 {
+		t.Errorf("%+v", got)
+	}
+	if !strings.Contains(historyScript, navLogVar) || !strings.Contains(historyScript, "currententrychange") {
+		t.Error("the persisted script must keep the log")
+	}
+}

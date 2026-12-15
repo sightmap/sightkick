@@ -42,6 +42,22 @@ under strict `next:` matching it is skipped like a derived edge, so a recorder m
 hover without splitting drives or breaking a `next:` match. `sightmap browser watch` records no
 actions at all, so a recorder built on it adds hovers itself or has none.
 
+A `navigate` may also carry `"url"` (where the page went, absolute) and `"history"`:
+
+```json
+{"at": 1700000000000, "kind": "navigate", "target": "Home", "url": "http://localhost:6996/"}
+{"at": 1700000000120, "kind": "navigate", "target": "ItemList", "url": "http://localhost:6996/lists/home/active", "history": "replaced"}
+```
+
+`url` is what lets `{at: 'ItemList[tab=$tab]'}` read the view's route parameters; a navigate
+with only a view name can say which view the page was at, and a state that reads a parameter is
+*unobserved* on it. `history` (`pushed`, `replaced` or `traversed`) says the **page** changed its
+own history (a router's `pushState`, a redirect's `replaceState`, Back inside the document) rather
+than a person loading a page. That is the app's doing: it is recorded so `at:` and `navigate:` see
+it, but it is not one of the person's actions, so it neither interrupts a drive's actions nor ends
+a span's window. A recorder that can see single-page navigations should send each one as a
+`navigate` with `history`; one that can't sends only the loads, and `at:` reads those.
+
 ## network and console
 
 The session daemon's logs as `sightmap browser` returns them (`/devtools/network`,

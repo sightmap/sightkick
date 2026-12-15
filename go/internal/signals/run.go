@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	sm "github.com/sightmap/sightmap/go/sightmap"
 )
 
 // Runner performs a Plan against a live session through a Backend.
@@ -49,7 +51,18 @@ type Runner struct {
 	noted   map[string]bool
 	// sig is the signal whose pattern the current step belongs to.
 	sig string
+
+	// navLog is the page's log of its own navigations while a record is being
+	// kept (OnAct is set and the backend keeps one); acts when each caused event
+	// began and when it was stamped, to put a navigation after the action that
+	// made it.
+	navLog NavigationLog
+	acts   []actSpan
 }
+
+// actSpan is one caused event: when its command began, and the time it is
+// recorded at.
+type actSpan struct{ began, at time.Time }
 
 // failure is what an element reports when it doesn't hold.
 type failure struct {
@@ -109,6 +122,9 @@ func (r *Runner) Run(p *Plan) *Trace {
 			return finish(err)
 		}
 	}
+	if err := r.startNavLog(); err != nil {
+		return finish(err)
+	}
 	if len(r.Carry) > 0 && !p.LoadFirst {
 		if err := r.armNow(p); err != nil {
 			return finish(err)
@@ -119,6 +135,62 @@ func (r *Runner) Run(p *Plan) *Trace {
 	}
 	t.Results = r.results(p)
 	return finish(nil)
+}
+
+// startNavLog begins keeping the page's own navigations for the record: a
+// redirect or a router's push is part of what the drive did and saw, and
+// `{at: VIEW}` reads it. Only while a record is kept, by a backend that can.
+// What the page did before the drive (the setup's loads) isn't the drive's.
+func (r *Runner) startNavLog() error {
+	r.navLog, r.acts = nil, nil
+	nl, ok := r.B.(NavigationLog)
+	if !ok || r.OnAct == nil {
+		return nil
+	}
+	if err := nl.WatchHistory(); err != nil {
+		return err
+	}
+	if _, err := nl.DrainNavigations(); err != nil {
+		return err
+	}
+	r.navLog = nl
+	return nil
+}
+
+// drainNavigations tells OnAct about the navigations the page made since the
+// last read. They are read before the driver replaces the page (a document's
+// log goes with it) and when the drive is over. A navigation the page made while
+// an action's command was running is that action's effect and is recorded after
+// it, though the page's clock and the driver's disagree by a command's latency.
+func (r *Runner) drainNavigations() {
+	if r.navLog == nil {
+		return
+	}
+	navs, err := r.navLog.DrainNavigations()
+	if err != nil {
+		r.note("the page's navigations couldn't be read, so the record may miss some: " + err.Error())
+		return
+	}
+	for _, nv := range navs {
+		at := nv.At
+		for _, a := range r.acts {
+			if !a.began.After(at) && at.Before(a.at) {
+				at = a.at
+			}
+		}
+		ev := &Event{At: at, Kind: KNavigate, Nav: nv.Type, URL: nv.URL, Desc: "the page " + navVerb[nv.Type] + " " + requestURI(nv.URL)}
+		if v := r.L.Corpus.ViewForURL(nv.URL); v != nil {
+			ev.Target = viewTarget(v.Name)
+		}
+		r.OnAct(ev)
+	}
+}
+
+var navVerb = map[string]string{NavPushed: "pushed", NavReplaced: "replaced its URL with", NavTraversed: "went back or forward to"}
+
+// viewTarget is the Target of a navigate event: the view's name as a query.
+func viewTarget(name string) *Query {
+	return &Query{Raw: name, Kind: QView, Index: -1, Parts: []QPart{{Name: name}}}
 }
 
 // usesHistory says whether any step reads a history state, which the page can
@@ -768,4 +840,11 @@ func (r *Runner) ready(s *Step) (bool, error) {
 		return res.OK, err
 	}
 	return false, fmt.Errorf("%s: a `one:` over observed branches can only race responses, requests, messages and component states", s.Path)
+}
+
+func (r *Runner) viewForURL(u string) *sm.ViewDef {
+	if r.L.Corpus == nil {
+		return nil
+	}
+	return r.L.Corpus.ViewForURL(u)
 }

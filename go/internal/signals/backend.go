@@ -102,6 +102,34 @@ type Historian interface {
 	LastNavigation() (string, error)
 }
 
+// How a page changed its own history (Event.Nav, Navigation.Type).
+const (
+	NavPushed    = "pushed"
+	NavReplaced  = "replaced"
+	NavTraversed = "traversed"
+)
+
+// Navigation is one change the page made to its session history inside a
+// document: a router's `pushState`, a redirect's `replaceState`, Back or
+// Forward between entries of the same document.
+type Navigation struct {
+	Type string // NavPushed, NavReplaced or NavTraversed
+	URL  string // where the page went, absolute
+	At   time.Time
+}
+
+// NavigationLog is a Historian that also keeps every navigation the page makes
+// rather than only the latest, so a record can say where the page was at each
+// moment (`{at: VIEW}`) and not just where the driver sent it.
+type NavigationLog interface {
+	Historian
+	// DrainNavigations returns the navigations since the last call (or since
+	// watching began), oldest first, and forgets them. A document's log goes
+	// with the document: a driver that is about to replace the page reads it
+	// first.
+	DrainNavigations() ([]Navigation, error)
+}
+
 // ErrNoIntercept is what a driver binding reports when the sightmap binary has
 // no `browser intercept` verb.
 var ErrNoIntercept = errors.New("not supported by this sightmap: it has no `browser intercept` verb")
@@ -435,27 +463,45 @@ func (b *CLIBackend) History(dir string) error {
 }
 
 // historyVar is where the page keeps how its most recent navigation changed
-// the history.
-const historyVar = "__sightkickNavigation"
+// the history, and navLogVar every navigation it made in this document.
+const (
+	historyVar = "__sightkickNavigation"
+	navLogVar  = "__sightkickNavigations"
+)
 
 // historyScript records the Navigation API's own account of each navigation
 // that commits in the document: `history.pushState`, `replaceState`, a
 // fragment link, a router, Back and Forward all arrive as one
-// `currententrychange`, whatever the app called. A new document gets no such
-// event for its own entry, so it starts from how it was loaded (the navigation
-// timing type); `location.replace` and `assign` look alike there, and read as
-// a push. A document the script joins late (the session also runs it in the
-// current one) is past that point, and the app may already have replaced its
-// entry, so it starts with nothing seen. The script is idempotent.
+// `currententrychange`, whatever the app called. It keeps the latest (what a
+// `{history: ...}` state reads) and a log of them all (what the record's
+// `navigate` events come from). A new document gets no such event for its own
+// entry, so the latest starts from how it was loaded (the navigation timing
+// type; `location.replace` and `assign` look alike there, and read as a push;
+// a document the script joins late, which the session also runs it in, is past
+// that point and the app may already have replaced its entry, so it starts with
+// nothing seen), and the log from a Back or Forward that loaded it: a load the
+// driver or the app made is that action's own event, not a navigation the page
+// made. Each half is idempotent on its own: the session runs the script in the
+// current document as well as at the start of every later one, and a session
+// that registered an older script still gets the log.
 const historyScript = `(() => {
-  if (window.` + historyVar + ` !== undefined) return;
-  const names = {push: 'pushed', replace: 'replaced', reload: 'reloaded', traverse: 'traversed'};
-  const loaded = (performance.getEntriesByType('navigation')[0] || {}).type;
-  window.` + historyVar + ` = document.readyState !== 'loading' ? '' :
-    {navigate: 'pushed', reload: 'reloaded', back_forward: 'traversed'}[loaded] || 'pushed';
-  if (window.navigation) navigation.addEventListener('currententrychange', (e) => {
-    if (names[e.navigationType]) window.` + historyVar + ` = names[e.navigationType];
-  });
+  if (window.` + historyVar + ` === undefined) {
+    const names = {push: 'pushed', replace: 'replaced', reload: 'reloaded', traverse: 'traversed'};
+    const loaded = (performance.getEntriesByType('navigation')[0] || {}).type;
+    window.` + historyVar + ` = document.readyState !== 'loading' ? '' :
+      {navigate: 'pushed', reload: 'reloaded', back_forward: 'traversed'}[loaded] || 'pushed';
+    if (window.navigation) navigation.addEventListener('currententrychange', (e) => {
+      if (names[e.navigationType]) window.` + historyVar + ` = names[e.navigationType];
+    });
+  }
+  if (window.` + navLogVar + ` === undefined) {
+    const log = window.` + navLogVar + ` = [];
+    const names = {push: 'pushed', replace: 'replaced', traverse: 'traversed'};
+    if ((performance.getEntriesByType('navigation')[0] || {}).type === 'back_forward') log.push({type: 'traversed', url: location.href, at: Date.now()});
+    if (window.navigation) navigation.addEventListener('currententrychange', (e) => {
+      if (names[e.navigationType]) log.push({type: names[e.navigationType], url: location.href, at: Date.now()});
+    });
+  }
 })()`
 
 // WatchHistory implements Historian. The script is registered with the session
@@ -522,6 +568,32 @@ func (b *CLIBackend) LastNavigation() (string, error) {
 		return "", errors.New(se)
 	}
 	return evalString(so), nil
+}
+
+// DrainNavigations implements NavigationLog.
+func (b *CLIBackend) DrainNavigations() ([]Navigation, error) {
+	so, se, code, err := b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "(window."+navLogVar+" || []).splice(0)")
+	if err != nil {
+		return nil, err
+	}
+	if code != 0 {
+		return nil, errors.New(se)
+	}
+	var raw []struct {
+		Type string `json:"type"`
+		URL  string `json:"url"`
+		At   int64  `json:"at"`
+	}
+	if out := strings.TrimSpace(so); out != "" {
+		if err := json.Unmarshal([]byte(out), &raw); err != nil {
+			return nil, fmt.Errorf("the page's navigation log: unexpected output %q", firstLine(out))
+		}
+	}
+	var out []Navigation
+	for _, r := range raw {
+		out = append(out, Navigation{Type: r.Type, URL: r.URL, At: time.UnixMilli(r.At)})
+	}
+	return out, nil
 }
 
 // Expect implements Backend.

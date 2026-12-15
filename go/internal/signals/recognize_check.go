@@ -169,7 +169,7 @@ func spanRecord(rec *Record, m Match) *Record {
 	if m.First >= 0 {
 		hi := m.Last + 1
 		for i := hi; i < len(rec.Events); i++ {
-			if userAction(rec.Events[i].Kind) {
+			if userAction(rec.Events[i]) {
 				sub.SettleAt = rec.Events[i].At
 				break
 			}
@@ -326,7 +326,7 @@ func (l *Loaded) recognizeCheckDense(rec *Record, c *Check, rc *RecCheck) *RecCh
 	}
 	userIdx := func(after int) int {
 		for i := after + 1; i < len(rec.Events); i++ {
-			if userAction(rec.Events[i].Kind) {
+			if userAction(rec.Events[i]) {
 				return i
 			}
 		}

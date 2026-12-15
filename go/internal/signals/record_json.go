@@ -34,6 +34,8 @@ type eventWire struct {
 	Names  []string          `json:"names,omitempty"`
 	Fields map[string]string `json:"fields,omitempty"`
 	Target string            `json:"target,omitempty"`
+	URL    string            `json:"url,omitempty"`
+	Nav    string            `json:"nav,omitempty"`
 	In     string            `json:"in,omitempty"`
 	Key    string            `json:"key,omitempty"`
 	Value  string            `json:"value,omitempty"`
@@ -55,7 +57,7 @@ func (r *Record) MarshalJSON() ([]byte, error) {
 		if e.Kind == KEdge {
 			continue // derived from the samples when the record is read again
 		}
-		ew := eventWire{At: e.At.UTC(), Kind: e.Kind, Desc: e.Desc, Names: e.Names, Fields: e.Fields, Key: e.Key, Value: e.Value}
+		ew := eventWire{At: e.At.UTC(), Kind: e.Kind, Desc: e.Desc, Names: e.Names, Fields: e.Fields, Key: e.Key, Value: e.Value, URL: e.URL, Nav: e.Nav}
 		if e.Target != nil {
 			ew.Target = e.Target.Raw
 		}
@@ -104,14 +106,21 @@ type CaptureCover struct {
 }
 
 // CaptureAction is one thing the person did: click, hover, input, key or navigate.
-// Target and In are component queries (navigate: a view name), literal.
+// Target and In are component queries (navigate: a view name), literal. A
+// navigate may carry the URL the page went to, which is what lets a state read
+// the view's route parameters, and `history` ("pushed", "replaced" or
+// "traversed") when the page changed its own history (a router, a redirect)
+// rather than a person loading a page: that is the app's doing, not an action
+// of the person's, and recognition doesn't take it for one.
 type CaptureAction struct {
-	At     int64  `json:"at"`
-	Kind   Kind   `json:"kind"`
-	Target string `json:"target,omitempty"`
-	In     string `json:"in,omitempty"`
-	Key    string `json:"key,omitempty"`
-	Value  string `json:"value,omitempty"`
+	At      int64  `json:"at"`
+	Kind    Kind   `json:"kind"`
+	Target  string `json:"target,omitempty"`
+	URL     string `json:"url,omitempty"`
+	History string `json:"history,omitempty"`
+	In      string `json:"in,omitempty"`
+	Key     string `json:"key,omitempty"`
+	Value   string `json:"value,omitempty"`
 }
 
 // CaptureSample is one read of a watched query.
@@ -130,11 +139,17 @@ func (l *Loaded) Record(c *SessionCapture) (*Record, error) {
 	}
 	rec := NewRecord(time.UnixMilli(c.Start))
 	for i, a := range c.Actions {
-		e := &Event{At: time.UnixMilli(a.At), Kind: a.Kind, Key: a.Key, Value: a.Value}
+		e := &Event{At: time.UnixMilli(a.At), Kind: a.Kind, Key: a.Key, Value: a.Value, URL: a.URL, Nav: a.History}
 		switch a.Kind {
 		case KClick, KHover, KInput, KNavigate, KKey:
 		default:
 			return nil, fmt.Errorf("action %d: a capture records click, hover, input, key and navigate, not %q", i, a.Kind)
+		}
+		if a.History != "" && a.Kind != KNavigate {
+			return nil, fmt.Errorf("action %d: `history` belongs to a navigate, not %q", i, a.Kind)
+		}
+		if h := a.History; h != "" && h != NavPushed && h != NavReplaced && h != NavTraversed {
+			return nil, fmt.Errorf("action %d: `history` is pushed, replaced or traversed, not %q", i, h)
 		}
 		if a.Target != "" {
 			if e.Target = parseLiteralQuery(a.Target, QComponent); e.Target == nil {
@@ -197,7 +212,7 @@ func (r *Record) UnmarshalJSON(data []byte) error {
 	}
 	*r = Record{Start: w.Start, End: w.End}
 	for i, ew := range w.Events {
-		e := &Event{At: ew.At, Kind: ew.Kind, Desc: ew.Desc, Names: ew.Names, Fields: ew.Fields, Key: ew.Key, Value: ew.Value}
+		e := &Event{At: ew.At, Kind: ew.Kind, Desc: ew.Desc, Names: ew.Names, Fields: ew.Fields, Key: ew.Key, Value: ew.Value, URL: ew.URL, Nav: ew.Nav}
 		if ew.Target != "" {
 			if e.Target = parseLiteralQuery(ew.Target, QComponent); e.Target == nil {
 				return fmt.Errorf("event %d: bad target query %q", i, ew.Target)

@@ -153,8 +153,9 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 		// A delay: the driver waits before acting.
 		r.Sleep(n.After.Dur)
 	}
-	var did, value string
+	var did, value, loadedURL string
 	var target, focus *Query
+	began := r.Now()
 	switch n.Kind {
 	case KClick, KHover:
 		qs, _, _, err := buildQuery(n.Query, f, false)
@@ -224,11 +225,14 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 			return err
 		}
 		r.netCur, r.conCur = r.cursorNow()
+		r.drainNavigations()
+		began = r.Now()
 		if err := r.load(dest); err != nil {
 			return err
 		}
 		did = "navigated to " + dest
-		target = &Query{Raw: n.Query.Parts[0].Name, Kind: QView, Index: -1, Parts: []QPart{{Name: n.Query.Parts[0].Name}}}
+		loadedURL = dest
+		target = viewTarget(n.Query.Parts[0].Name)
 	case KReload:
 		page, err := r.B.Page()
 		if err != nil {
@@ -239,12 +243,17 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 			return err
 		}
 		r.netCur, r.conCur = r.cursorNow()
+		r.drainNavigations()
+		began = r.Now()
 		if err := r.load(target); err != nil {
 			return err
 		}
 		did = "reloaded " + target
+		loadedURL = target
 	case KBack, KForward:
 		r.netCur, r.conCur = r.cursorNow()
+		r.drainNavigations()
+		began = r.Now()
 		if err := r.B.History(string(n.Kind)); err != nil {
 			return err
 		}
@@ -255,7 +264,14 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 	ts.Did = did
 	r.prev = r.Now()
 	if r.OnAct != nil {
-		r.OnAct(&Event{At: r.prev, Kind: n.Kind, Desc: did, Target: target, In: focus, Key: keyName(n), Value: value})
+		// A load is stamped when it began: the page's own navigations during it
+		// (a redirect while it boots) are its effect, and come after it.
+		at := r.prev
+		if n.Kind == KNavigate || n.Kind == KReload {
+			at = began
+		}
+		r.acts = append(r.acts, actSpan{began: began, at: at})
+		r.OnAct(&Event{At: at, Kind: n.Kind, Desc: did, Target: target, URL: loadedURL, In: focus, Key: keyName(n), Value: value})
 	}
 	return nil
 }

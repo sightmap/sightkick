@@ -367,7 +367,8 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 
 	rec := NewRecord(r.Now())
 	r.OnAct = func(e *Event) { rec.Add(e) }
-	defer func() { r.OnAct = nil }()
+	r.navLog, r.acts = nil, nil
+	defer func() { r.OnAct, r.navLog = nil, nil }()
 	net0, con0 := r.cursorNow()
 	watches := l.CheckWatches(chk)
 	smp := c.startSampler(watches, rec)
@@ -380,6 +381,9 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 	if tr.OK {
 		c.settle(watches, rec, net0)
 	}
+	// What the page did to its own history after the drive's last step (a
+	// redirect the drive didn't wait for) is part of what it showed.
+	r.drainNavigations()
 	if es, err := r.B.Network(); err == nil {
 		var keep []NetEntry
 		for _, e := range es {

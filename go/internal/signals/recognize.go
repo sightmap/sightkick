@@ -67,6 +67,17 @@ type Event struct {
 	// click, input: the component acted on; navigate: the view. Every value is
 	// literal: captures were substituted before the action.
 	Target *Query
+	// navigate: the URL the page went to, when the record knows it. A view's
+	// route parameters are read off it (`{at: 'Issue[id=$id]'}`); a record that
+	// holds only the view name can say which view the page was at, not which
+	// parameters it had.
+	URL string
+	// navigate: how the page itself changed its history: "pushed", "replaced"
+	// or "traversed". Empty for a load somebody caused (the driver, or a person
+	// following a link). A navigation the page made is something the app did,
+	// not something a person did: it ends neither a drive's actions nor a
+	// span's window (userAction).
+	Nav string
 	// key: the key, and the focused component when one was named.
 	Key string
 	In  *Query
@@ -1060,7 +1071,7 @@ func (m *matcher) event(n *Node, c *mctx, p pos, k kont) bool {
 	for i := lo; i < hi; i++ {
 		ev := m.rec.Events[i]
 		binds, ok := m.evMatch(n, ev, c)
-		if !ok && m.anchor && p.started && userAction(ev.Kind) {
+		if !ok && m.anchor && p.started && userAction(ev) {
 			// A drive is its actions one after another: somebody doing something
 			// else in between is a different session of the page.
 			m.fail(p, "%s: another action (%s) came first", n.Describe(), ev.Desc)
@@ -1121,13 +1132,18 @@ func (m *matcher) event(n *Node, c *mctx, p pos, k kont) bool {
 	return m.fail(p, "no event matched %s", n.Describe())
 }
 
-// userAction says whether an event kind is something a person did that ends
-// what came before: it interrupts a drive between two of its actions and
-// settles the page for the action before it. A hover is matched where a pattern
-// names it, but is not one of these: a pointer passes over many things on its
-// way to a click, and a recorder that logs that must not split every drive.
-func userAction(k Kind) bool {
-	switch k {
+// userAction says whether an event is something a person did that ends what
+// came before: it interrupts a drive between two of its actions and settles the
+// page for the action before it. A hover is matched where a pattern names it,
+// but is not one of these: a pointer passes over many things on its way to a
+// click, and a recorder that logs that must not split every drive. Nor is a
+// navigation the page made itself (a redirect, a router's pushState after a
+// click): that is the app's answer.
+func userAction(ev *Event) bool {
+	if ev.Nav != "" {
+		return false
+	}
+	switch ev.Kind {
 	case KClick, KInput, KKey, KNavigate, KReload, KBack, KForward:
 		return true
 	}
@@ -1253,27 +1269,145 @@ func bindLiteral(v *Val, got string, binds map[string]string, c *mctx) (map[stri
 // ---------------------------------------------------------------------------
 // states
 
-// atView judges `at: VIEW`: the page is at the view the latest navigation at or
-// before the point names. A record with no navigation says nothing about it.
+// atView judges `{at: VIEW[param=...]}`: where the page was, read from the
+// record's navigations (the loads the driver or a person made, and the
+// navigations the page made itself: a redirect, a router's push). Like any
+// state after an event it is waited for: it holds if the page was at the view at
+// the point it is reached, or went there within the state's window. A leading
+// state is the page as it stood at the match's first event, and a pattern with
+// no events is judged on the settled page.
+//
+// A view with route parameters is judged on the navigation's URL, by the view's
+// route: `at: 'ItemList[tab=$tab]'` binds `tab` from `/lists/home/active`. A
+// navigation the record holds only by view name can't say what the parameters
+// were, so a state that reads one is unobserved on it, not held.
 func (m *matcher) atView(n *Node, c *mctx, p pos, k kont) bool {
 	st := n.State
-	var last *Event
+	var navs []*Event
 	for _, e := range m.rec.Events {
-		if e.Kind == KNavigate && !e.At.After(p.t) && e.Target != nil {
-			last = e
+		if e.Kind == KNavigate && (e.Target != nil || e.URL != "") {
+			navs = append(navs, e)
 		}
 	}
-	if last == nil || len(last.Target.Parts) == 0 {
+	if len(navs) == 0 {
+		m.note(&m.unseen, fmt.Sprintf("%s: the record has no navigation to say where the page was", st.Describe()))
+		return m.fail(p, "%s: no navigation to judge it by", st.Describe())
+	}
+	// The instants the state is judged at: the page as it stood at `from`, and
+	// every navigation in the window after it.
+	from, to := p.t, p.t
+	switch {
+	case m.settled:
+		from = m.rec.SettleTime()
+		to = from
+	case !p.started:
+	default:
+		dur := DefaultWait
+		if n.Within != nil {
+			dur, from = n.Within.Dur, m.base(n.Within, c, p)
+		}
+		if from.Before(p.t) {
+			from = p.t
+		}
+		to = from.Add(dur)
+		if lim := m.rec.SettleAt; !lim.IsZero() && to.After(lim) {
+			to = lim
+		}
+	}
+	var cands []*Event
+	var before *Event
+	for _, e := range navs {
+		switch {
+		case !e.At.After(from):
+			before = e
+		case !e.At.After(to):
+			cands = append(cands, e)
+		}
+	}
+	if before != nil {
+		cands = append([]*Event{before}, cands...)
+	}
+	if len(cands) == 0 {
 		m.note(&m.unseen, fmt.Sprintf("%s: the record has no navigation before this point to say where the page was", st.Describe()))
 		return m.fail(p, "%s: no navigation to judge it by", st.Describe())
 	}
-	at := last.Target.Parts[0].Name == st.Query.Parts[0].Name
-	if at == st.Negate {
-		return m.fail(p, "%s: the page was at %s", st.Describe(), last.Target.Parts[0].Name)
+	last := ""
+	for _, e := range cands {
+		binds, at, why := m.atNavigation(st, e, c)
+		if why != "" {
+			last = why
+			continue
+		}
+		if at == st.Negate {
+			last = fmt.Sprintf("%s: the page was at %s", st.Describe(), m.navDescribe(e))
+			continue
+		}
+		c2 := c.bindAll(binds)
+		if n.Where != nil {
+			if ok, err := EvalExpr(n.Where, EvalEnv{Cap: c2.f.lookup}); err != nil || !ok {
+				last = fmt.Sprintf("`where: %s` is false", n.Where.Raw)
+				continue
+			}
+		}
+		p2 := p
+		if e.At.After(p2.t) {
+			p2.t = e.At
+		}
+		p2.n++
+		if k(c2, p2) {
+			return true
+		}
+		last = "the rest of the pattern failed"
 	}
-	p2 := p
-	p2.n++
-	return k(c, p2)
+	return m.fail(p, "%s", last)
+}
+
+// navView is the view a navigation went to: the one the record names, else the
+// one the corpus gives the URL.
+func (m *matcher) navView(e *Event) string {
+	if e.Target != nil && len(e.Target.Parts) > 0 {
+		return e.Target.Parts[0].Name
+	}
+	if e.URL != "" && m.l.Corpus != nil {
+		if v := m.l.Corpus.ViewForURL(e.URL); v != nil {
+			return v.Name
+		}
+	}
+	return ""
+}
+
+func (m *matcher) navDescribe(e *Event) string {
+	name := m.navView(e)
+	switch {
+	case name == "" && e.URL != "":
+		return requestURI(e.URL) + " (no view of the corpus)"
+	case e.URL != "":
+		return name + " (" + requestURI(e.URL) + ")"
+	}
+	return name
+}
+
+// atNavigation says whether the page, after navigation e, was at the view an
+// `at:` state names, with what its parameters bind. why is set when the record
+// can't say.
+func (m *matcher) atNavigation(st *State, e *Event, c *mctx) (binds map[string]string, at bool, why string) {
+	part := st.Query.Parts[0]
+	if m.navView(e) != part.Name {
+		return nil, false, ""
+	}
+	if len(part.Preds) == 0 {
+		return map[string]string{}, true, ""
+	}
+	if e.URL == "" {
+		m.note(&m.unseen, fmt.Sprintf("%s: the record's navigation to %s carries no URL, so the route parameters can't be read", st.Describe(), part.Name))
+		return nil, false, fmt.Sprintf("%s: the navigation to %s has no URL to read parameters from", st.Describe(), part.Name)
+	}
+	props := m.l.viewProps(part.Name, e.URL)
+	b, ok, err := recordMatch(&Query{Parts: []QPart{part}}, props, c.f)
+	if err != nil {
+		return nil, false, err.Error()
+	}
+	return b, ok, ""
 }
 
 func (m *matcher) state(n *Node, c *mctx, p pos, k kont) bool {
