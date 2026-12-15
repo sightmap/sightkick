@@ -97,6 +97,13 @@ an observed absence**, not a missing sample. The queries and properties to watch
 app's own signals: `sightkick signals recognize APP --watches --json` (every state a signal,
 precondition, condition or check reads, and every `appear:`/`vanish:` it names).
 
+A state that reads a component below one a capture names (`TodoItem[group=$group] TodoIcon`)
+is sampled as the rows of the last component (`TodoIcon`) with the properties of that
+ancestor, as `Component.property` fields (`"TodoItem.group": "done"`: the property of the
+nearest enclosing `TodoItem`; `sightmap browser get/watch --props TodoItem.group` reads it). The
+recognizer picks the rows under whichever row the pattern bound, so a recorder samples every icon
+once. A row that has no such ancestor omits the field.
+
 **A sample is taken at every change**, not around actions: a DOM mutation, an input's value, a
 focus or style change. `sightmap browser watch` does this and prints one line per changed query.
 That makes the samples a *timeline*: a state **holds from its sample until the next sample of

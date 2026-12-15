@@ -283,17 +283,59 @@ func TestRecognizeStateConsidersEveryRow(t *testing.T) {
 	}
 }
 
-// A capture on a component above the last can't be read from a sample, which
-// holds the rows of the last component alone: the state is reported as
-// unrecognizable, not judged on a guess.
-func TestRecognizeAncestorCaptureIsUnjudgeable(t *testing.T) {
+// A capture on a component above the last is read from the sample: the sample
+// of the last component carries its ancestor's properties (`TodoItem.id`), and
+// the matcher applies the predicates and binds the captures from them. A record
+// that never sampled the component says so, and a sample without the ancestor's
+// properties (a sightmap that can't read them) is no match, not a guess.
+func TestRecognizeAncestorCaptureReadsTheSampledAncestor(t *testing.T) {
 	l := loadRun(t, "statereads")
-	res := l.RecognizeSignal(rec([]*Event{click(t, 100, `TodoItem[id="i3"] TodoDeleteButton`)},
-		ob("TodoText", 0, row("text", "Walk"))), "ClickWalk")
+	w := l.Watches(&Node{Kind: KSignal, Name: "ClickWalk"})
+	if len(w) != 1 || w[0].Key != "TodoItem TodoText" || strings.Join(w[0].Props, ",") != "TodoItem.id,TodoItem.completed,text" {
+		t.Fatalf("the sample reads each TodoText with the row it is in: %+v", w)
+	}
+	click := click(t, 100, `TodoItem[id="i3"] TodoDeleteButton`)
+	under := func(id, completed, text string) map[string]string {
+		return row("TodoItem.id", id, "TodoItem.completed", completed, "text", text)
+	}
+	r := rec([]*Event{click}, ob("TodoItem TodoText", 0, under("i1", "true", "Seed"), under("i2", "false", "Buy"), under("i3", "false", "Walk")))
+	res := l.RecognizeSignal(r, "ClickWalk")
+	if len(res.Matches) != 1 || res.Matches[0].Binds["id"] != "i3" || res.Matches[0].Binds["text"] != "Walk" {
+		t.Fatalf("%+v %v %v", res.Matches, res.Why, res.Unjudged)
+	}
+	// Walk is under a row that is completed: the literal predicate of the
+	// ancestor holds too.
+	done := rec([]*Event{click}, ob("TodoItem TodoText", 0, under("i3", "true", "Walk")))
+	if res := l.RecognizeSignal(done, "ClickWalk"); len(res.Matches) != 0 || len(res.Unjudged) != 0 {
+		t.Fatalf("a completed row doesn't count: %+v", res)
+	}
+	// Rows with no ancestor properties: nothing selects them.
+	bare := rec([]*Event{click}, ob("TodoItem TodoText", 0, row("text", "Walk")))
+	res = l.RecognizeSignal(bare, "ClickWalk")
+	if len(res.Matches) != 0 {
+		t.Fatalf("%+v", res.Matches)
+	}
+	has(t, res.Why, "can't read an ancestor's properties")
+	// Never sampled at all: unobserved.
+	res = l.RecognizeSignal(rec([]*Event{click}, ob("TodoText", 0, row("text", "Walk"))), "ClickWalk")
 	if len(res.Matches) != 0 || len(res.Unjudged) == 0 {
 		t.Fatalf("%+v", res)
 	}
-	has(t, strings.Join(res.Unjudged, "\n"), "a component above the last")
+	has(t, strings.Join(res.Unjudged, "\n"), "never sampled")
+}
+
+// What still can't be sampled says why.
+func TestStatesThatCantBeSampled(t *testing.T) {
+	l := loadRun(t, "lists")
+	for sig, frag := range map[string]string{
+		"IndexUnderCapture": "an index",
+		"StyleUnderCapture": "a computed read",
+		"TwoRowsAbove":      "also TodoItem",
+	} {
+		why := strings.Join(l.CanJudge(&Node{Kind: KSignal, Name: sig}), "\n")
+		has(t, why, "can't be sampled")
+		has(t, why, frag)
+	}
 }
 
 // A list state's query takes the captures bound before it, so the list is the
