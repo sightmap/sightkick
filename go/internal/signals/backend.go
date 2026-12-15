@@ -101,6 +101,15 @@ type PointClicker interface {
 	ClickAt(x, y int) error
 }
 
+// Focuser is a Backend that can move keyboard focus: what `focus:` and `blur:`
+// cause. Queries have every capture substituted, like a click's.
+type Focuser interface {
+	// Focus gives the element keyboard focus without clicking it.
+	Focus(query string) error
+	// Blur moves focus off the element, when it has it.
+	Blur(query string) error
+}
+
 // Historian is a Backend that can say how the page's most recent navigation
 // changed the session history: what a `{history: ...}` state is about.
 type Historian interface {
@@ -356,6 +365,10 @@ func (b *CLIBackend) ClickAt(x, y int) error {
 	}
 	return b.input("browser", "click", "--x", strconv.Itoa(x), "--y", strconv.Itoa(y))
 }
+
+// Focus and Blur implement Focuser over `browser focus` and `browser blur`.
+func (b *CLIBackend) Focus(q string) error { return b.act("browser", "focus", q) }
+func (b *CLIBackend) Blur(q string) error  { return b.act("browser", "blur", q) }
 
 func (b *CLIBackend) Fill(q, v string) error {
 	// --clear replaces the field's contents, so a rerun sets the same value.

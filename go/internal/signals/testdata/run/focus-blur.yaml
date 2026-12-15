@@ -1,0 +1,29 @@
+# `focus:` and `blur:`: moving keyboard focus.
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, focus, blur, input, key, navigate, end]
+    observes: [click, focus, blur, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+  test-static:
+    causes: [click, input, key, navigate, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+  test-phone:
+    platform: ios
+    causes: [click, focus, input, navigate, end]
+    observes: [click, input, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  - name: FocusThenBlur
+    match:
+      seq:
+        - focus: NewTodoField
+        - blur: NewTodoField
+
+checks:
+  - name: focus-moves
+    env: test-cli
+    drive: {signal: FocusThenBlur}
+  - name: focus-on-a-phone
+    env: test-phone
+    drive: {signal: FocusThenBlur}

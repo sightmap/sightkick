@@ -27,6 +27,8 @@ const (
 	KSignal Kind = "signal"
 	// Events.
 	KClick    Kind = "click"
+	KFocus    Kind = "focus"
+	KBlur     Kind = "blur"
 	KHover    Kind = "hover"
 	KInput    Kind = "input"
 	KKey      Kind = "key"
@@ -50,14 +52,14 @@ const (
 
 var (
 	operatorKinds = []Kind{KSeq, KNext, KEach, KOne, KAny, KOpt, KRep}
-	eventKinds    = []Kind{KClick, KHover, KInput, KKey, KSubmit, KNavigate, KRequest, KResponse, KMessage, KAppear, KVanish, KReload, KBack, KForward, KEnd}
+	eventKinds    = []Kind{KClick, KFocus, KBlur, KHover, KInput, KKey, KSubmit, KNavigate, KRequest, KResponse, KMessage, KAppear, KVanish, KReload, KBack, KForward, KEnd}
 )
 
 // causableKinds are the events a driver can perform. Everything else is only
 // ever observed. Which of them a given environment can really cause is the
 // environment's `causes:`.
 var causableKinds = map[Kind]bool{
-	KClick: true, KHover: true, KInput: true, KKey: true, KSubmit: true, KNavigate: true,
+	KClick: true, KFocus: true, KBlur: true, KHover: true, KInput: true, KKey: true, KSubmit: true, KNavigate: true,
 	KReload: true, KBack: true, KForward: true, KEnd: true,
 }
 
@@ -74,7 +76,7 @@ func (k Kind) isComposite() bool {
 //	seq next each one any  Children
 //	opt rep                Children (exactly one); rep also Min, Max
 //	signal                 Name, With
-//	click hover            Query (click also At)
+//	click focus blur hover Query (click also At)
 //	input submit           Query (input also Value)
 //	appear vanish          Query
 //	key                    Name (the key), In
@@ -425,7 +427,7 @@ func (c cause) merge(o cause) cause { return max(c, o) }
 // `click: Link` then `navigate: View` still reads "the link took you there".
 func causedNow(k Kind, so cause) bool {
 	switch k {
-	case KClick, KHover, KInput, KKey, KSubmit, KReload, KBack, KForward, KEnd:
+	case KClick, KFocus, KBlur, KHover, KInput, KKey, KSubmit, KReload, KBack, KForward, KEnd:
 		return true
 	case KNavigate:
 		return so != causeAct

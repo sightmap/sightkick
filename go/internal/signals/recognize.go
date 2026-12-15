@@ -1316,17 +1316,17 @@ func (m *matcher) event(n *Node, c *mctx, p pos, k kont) bool {
 
 // userAction says whether an event is something a person did that ends what
 // came before: it interrupts a drive between two of its actions and settles the
-// page for the action before it. A hover is matched where a pattern names it,
-// but is not one of these: a pointer passes over many things on its way to a
-// click, and a recorder that logs that must not split every drive. Nor is a
-// navigation the page made itself (a redirect, a router's pushState after a
-// click): that is the app's answer.
+// page for the action before it. A navigation the page made itself (a redirect,
+// a router's pushState after a click) is the app's answer, not one. A hover is
+// matched where a pattern names it, but is not one of these: a pointer passes
+// over many things on its way to a click, and a recorder that logs that must
+// not split every drive.
 func userAction(ev *Event) bool {
 	if ev.Nav != "" {
 		return false
 	}
 	switch ev.Kind {
-	case KClick, KInput, KKey, KNavigate, KReload, KBack, KForward:
+	case KClick, KFocus, KBlur, KInput, KKey, KNavigate, KReload, KBack, KForward:
 		return true
 	}
 	return false
@@ -1356,7 +1356,7 @@ func (m *matcher) evMatch(n *Node, ev *Event, c *mctx) (map[string]string, bool)
 		}
 		binds, ok, err := recordMatch(n.Query, ev.Fields, c.f)
 		return binds, ok && err == nil
-	case KClick, KHover:
+	case KClick, KFocus, KBlur, KHover:
 		return actionQuery(n.Query, ev.Target, c)
 	case KInput:
 		binds, ok := actionQuery(n.Query, ev.Target, c)

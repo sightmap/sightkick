@@ -143,7 +143,7 @@ func TestHoverIsRecognizedFromACapture(t *testing.T) {
 func TestCaptureRefusesAnUnknownActionKind(t *testing.T) {
 	l := loadRun(t, "hover")
 	_, err := l.Record(&SessionCapture{Actions: []CaptureAction{{At: 1, Kind: "scroll", Target: "TodoItem"}}})
-	if err == nil || !strings.Contains(err.Error(), "click, hover, input, key and navigate") {
+	if err == nil || !strings.Contains(err.Error(), "click, focus, blur, hover, input, key and navigate") {
 		t.Fatalf("err = %v", err)
 	}
 }
