@@ -315,7 +315,8 @@ and leaves it there, for what a page shows only while something is hovered (a ca
 button, a row's delete icon, a menu that opens on hover). It takes the same modifiers as `click`
 (`gate:`, `within:`, `after:`, `as:`), a capture in its query binds a parameter, and the CLI driver
 performs it with `sightmap browser hover` once the target is actionable. An environment that
-drives it lists `hover` in `causes:`.
+drives it lists `hover` in `causes:`; an iOS environment (`platform: ios`) can't, since a
+touch screen has no pointer to rest over anything.
 
 ```yaml
 - name: QuickAdd

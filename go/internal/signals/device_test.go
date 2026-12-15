@@ -235,6 +235,36 @@ func TestIOSEnvironmentRefusesAViewport(t *testing.T) {
 	}
 }
 
+func TestIOSEnvironmentRefusesHover(t *testing.T) {
+	app := t.TempDir()
+	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(app, ".sightkick"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	yaml := "version: 1\nenvironments:\n  phone:\n    platform: ios\n    causes: [click, hover]\n  web:\n    causes: [click, hover]\n"
+	if err := os.WriteFile(filepath.Join(app, ".sightkick", "signals.yaml"), []byte(yaml), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Load(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	for _, d := range l.Diagnostics() {
+		if d.Code == "resolve.platform-hover" {
+			n++
+			if !strings.Contains(d.Message, `"phone"`) {
+				t.Errorf("the hover error names the wrong environment: %s", d.Message)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("want one platform-hover error, for the iOS environment only: %v", l.Diagnostics())
+	}
+}
+
 // fakeScript writes a `sightmap` that answers each subcommand from a canned table, so DeviceBackend's
 // command line and its reading of the answers are tested without a simulator.
 func fakeScript(t *testing.T, answers map[string]string) string {
