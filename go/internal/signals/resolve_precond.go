@@ -568,12 +568,12 @@ func (r *resolver) binding(e *Environment, b *Binding, name string, params []str
 				r.s.unknown(b.Pos, "resolve.request", "request", b.Intercept, names(r.x.reqs), "in the `driver:` binding of %s", name)
 			}
 		}
-		for _, f := range []struct{ k, v string }{{"status", b.Status}, {"delay", b.Delay}} {
+		for _, f := range []struct{ k, v string }{{"status", b.Status}, {"delay", b.Delay}, {"nth", b.Nth}} {
 			if f.v == "" || len(bindTplRe.FindAllString(f.v, -1)) > 0 {
 				continue
 			}
-			if n, err := strconv.Atoi(f.v); err != nil || n < 0 {
-				r.s.errorf(b.Pos, "binding.driver", "`%s: %s` of the driver binding of %s is not a whole number", f.k, f.v, name)
+			if n, err := strconv.Atoi(f.v); err != nil || n < 0 || (f.k == "nth" && n < 1) {
+				r.s.errorf(b.Pos, "binding.driver", "`%s: %s` of the driver binding of %s is not a whole number (`nth` counts from 1)", f.k, f.v, name)
 			}
 		}
 	}

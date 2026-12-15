@@ -1,0 +1,30 @@
+# A fault on only the nth matching request.
+version: 1
+
+signals:
+  - name: AddOne
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+
+conditions:
+  - name: failSecond
+    params: [request]
+    observed: {response: '{{request}}[status>=500]'}
+
+environments:
+  test-generic:
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+    condition:
+      failSecond: {driver: {intercept: '{{request}}', status: 500, nth: 2}}
+
+checks:
+  - name: second-add-fails
+    env: test-generic
+    condition: {failSecond: AddTodo}
+    drive: {signal: AddOne, with: {text: x}}

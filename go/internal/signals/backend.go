@@ -81,6 +81,10 @@ type InterceptRule struct {
 	Status  int
 	DelayMs int
 	Abort   bool
+	// Nth, when set, limits the rule to the nth matching request (1 is the
+	// first): the earlier ones go through untouched, and only that one is
+	// answered. 0 is every match.
+	Nth int
 }
 
 // Interceptor is a Backend that can intercept requests (sightmap's
@@ -479,6 +483,9 @@ func (b *CLIBackend) Intercept(r InterceptRule) (string, error) {
 	}
 	if r.Abort {
 		args = append(args, "--abort")
+	}
+	if r.Nth > 0 {
+		args = append(args, "--skip", strconv.Itoa(r.Nth-1), "--times", "1")
 	}
 	so, se, code, err := b.run(cmdLimit, args...)
 	if err != nil {

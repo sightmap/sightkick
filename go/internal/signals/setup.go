@@ -277,7 +277,7 @@ func (r *Runner) interceptRule(b *Binding, cu *CondUse) (InterceptRule, error) {
 		raw string
 		dst *int
 		k   string
-	}{{b.Status, &rule.Status, "status"}, {b.Delay, &rule.DelayMs, "delay"}} {
+	}{{b.Status, &rule.Status, "status"}, {b.Delay, &rule.DelayMs, "delay"}, {b.Nth, &rule.Nth, "nth"}} {
 		if f.raw == "" {
 			continue
 		}
