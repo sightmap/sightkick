@@ -2,8 +2,10 @@ package signals
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -165,13 +167,28 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 		if err := r.actionable(n.Query, qs, timeout); err != nil {
 			return err
 		}
-		r.beforeAct()
 		if n.Kind == KHover {
+			r.beforeAct()
 			if err := r.B.Hover(qs); err != nil {
 				return err
 			}
 			did = "hovered " + qs
+		} else if n.At != nil {
+			pc, ok := r.B.(PointClicker)
+			if !ok {
+				return failf("this driver can't click at a point: `click: %s` with `at:`", qs)
+			}
+			x, y, err := r.pointIn(qs, n.At)
+			if err != nil {
+				return err
+			}
+			r.beforeAct()
+			if err := pc.ClickAt(x, y); err != nil {
+				return err
+			}
+			did = fmt.Sprintf("clicked %s at (%d,%d), %g,%g of its box", qs, x, y, n.At.X, n.At.Y)
 		} else {
+			r.beforeAct()
 			if err := r.B.Click(qs); err != nil {
 				return err
 			}
@@ -271,6 +288,35 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 		r.OnAct(&Event{At: at, Kind: n.Kind, Desc: did, Target: target, URL: loadedURL, In: focus, Key: keyName(n), Value: value})
 	}
 	return nil
+}
+
+// pointIn is the viewport point a fraction of a target's box stands for. The
+// target is one element: sightmap would refuse to click an ambiguous query too.
+func (r *Runner) pointIn(qs string, at *Point) (x, y int, err error) {
+	rows, err := r.B.Get(qs, []string{"left", "top", "width", "height"})
+	if err != nil {
+		return 0, 0, err
+	}
+	if len(rows) != 1 {
+		return 0, 0, &failure{want: qs + " to be one element to click at a point in", saw: fmt.Sprintf("%d matches (add a predicate or #N)", len(rows))}
+	}
+	var box [4]float64
+	for i, k := range []string{"left", "top", "width", "height"} {
+		if box[i], err = strconv.ParseFloat(rows[0][k], 64); err != nil {
+			return 0, 0, fmt.Errorf("%s has no %s to place a point in: %q", qs, k, rows[0][k])
+		}
+	}
+	return pixelIn(box[0], box[2], at.X), pixelIn(box[1], box[3], at.Y), nil
+}
+
+// pixelIn is the pixel at a fraction of a span: the first pixel for 0, the last
+// one inside the span for 1.
+func pixelIn(start, size, frac float64) int {
+	p := int(math.Floor(start + frac*size))
+	if last := int(math.Ceil(start+size)) - 1; p > last {
+		p = last
+	}
+	return p
 }
 
 // gate waits for a state the target alone doesn't show.

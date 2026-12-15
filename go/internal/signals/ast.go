@@ -68,17 +68,17 @@ func (k Kind) isComposite() bool {
 
 // Node is one element of a pattern. Which fields are set depends on Kind:
 //
-//	seq next each one any  Children
-//	opt rep                Children (exactly one); rep also Min, Max
-//	signal                 Name, With
-//	click hover input      Query (input also Value)
-//	submit                 Query
-//	appear vanish          Query
-//	key                    Name (the key), In
-//	navigate               Query (a view, or *)
-//	request response       Query (a request, or *)
-//	message                Query (a message, or *)
-//	state                  State
+//		seq next each one any  Children
+//		opt rep                Children (exactly one); rep also Min, Max
+//		signal                 Name, With
+//	   click hover            Query (click also At)
+//	   input submit           Query (input also Value)
+//		appear vanish          Query
+//		key                    Name (the key), In
+//		navigate               Query (a view, or *)
+//		request response       Query (a request, or *)
+//		message                Query (a message, or *)
+//		state                  State
 //
 // The modifiers (As, Within, After, Hold, Where, Gate, Without) may sit on any
 // node they make sense for.
@@ -95,6 +95,9 @@ type Node struct {
 	Value *Val
 	With  []Bind
 	State *State
+	// At is where in the element's box a click lands (click only): fractions
+	// of its width and height from the top left. Nil clicks its center.
+	At *Point
 
 	As      string
 	Within  *Timing
@@ -234,6 +237,10 @@ func (s *State) Describe() string {
 	}
 	return string(s.Form)
 }
+
+// Point is a place in an element's box, as fractions of its width and height
+// from the top left corner: {0, 0} is the corner, {0.5, 0.5} the center.
+type Point struct{ X, Y float64 }
 
 // Timing is `within:`, `after:` or `hold:`.
 type Timing struct {

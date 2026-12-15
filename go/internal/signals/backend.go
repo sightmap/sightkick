@@ -90,6 +90,13 @@ type Interceptor interface {
 	InterceptClear() error
 }
 
+// PointClicker is a Backend that can click at absolute viewport coordinates
+// (CSS pixels): what `click: Q` with `at:` needs, once the runner has worked
+// out where in Q's box the point is.
+type PointClicker interface {
+	ClickAt(x, y int) error
+}
+
 // Historian is a Backend that can say how the page's most recent navigation
 // changed the session history: what a `{history: ...}` state is about.
 type Historian interface {
@@ -324,6 +331,28 @@ func (b *CLIBackend) input(args ...string) error {
 
 func (b *CLIBackend) Click(q string) error { return b.input("browser", "click", q) }
 func (b *CLIBackend) Hover(q string) error { return b.input("browser", "hover", q) }
+
+// ClickAt implements PointClicker over `browser click --x --y`, which clicks
+// whatever is at the point. A point outside the viewport would click nothing, so
+// it is an error here.
+func (b *CLIBackend) ClickAt(x, y int) error {
+	so, se, code, err := b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "innerWidth+','+innerHeight")
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return errors.New(se)
+	}
+	var w, h int
+	if _, err := fmt.Sscanf(strings.Trim(strings.TrimSpace(lastLine(so)), `"`), "%d,%d", &w, &h); err != nil {
+		return fmt.Errorf("the viewport size could not be read from %q", strings.TrimSpace(so))
+	}
+	if x < 0 || y < 0 || x >= w || y >= h {
+		return fmt.Errorf("the point (%d,%d) is outside the %dx%d viewport", x, y, w, h)
+	}
+	return b.input("browser", "click", "--x", strconv.Itoa(x), "--y", strconv.Itoa(y))
+}
+
 func (b *CLIBackend) Fill(q, v string) error {
 	// --clear replaces the field's contents, so a rerun sets the same value.
 	return b.input("browser", "fill", q, v, "--clear")

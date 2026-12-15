@@ -39,7 +39,7 @@ var headKeys = func() map[string]Kind {
 	return m
 }()
 
-var modifierKeys = []string{"as", "within", "after", "hold", "from", "where", "gate", "without", "value", "in", "with", "min", "max", "negate", "yields"}
+var modifierKeys = []string{"as", "within", "after", "hold", "from", "where", "gate", "without", "value", "in", "with", "min", "max", "negate", "yields", "at"}
 
 func nodeKeys() []string {
 	var ks []string
@@ -598,6 +598,9 @@ func (p *parser) node(n *yaml.Node, path string) *Node {
 	if v, ok := only("value", KInput); ok {
 		nd.Value = p.val(v, join(path, "value"))
 	}
+	if v, ok := only("at", KClick); ok {
+		nd.At = p.point(v, join(path, "at"))
+	}
 	if v, ok := only("in", KKey); ok {
 		nd.In = p.queryFrom(v, join(path, "in"), QComponent)
 	}
@@ -1025,4 +1028,43 @@ func (p *parser) query(raw string, kind QueryKind, pos Pos) *Query {
 		q.Parts = append(q.Parts, qp)
 	}
 	return q
+}
+
+// point reads `at: {x: 0.05, y: 0.95}`: a place in an element's box as
+// fractions of its width and height, from the top left.
+func (p *parser) point(v *yaml.Node, path string) *Point {
+	m := p.mapping(v, path, "`at`", "x", "y")
+	if m == nil {
+		return nil
+	}
+	var pt Point
+	ok := true
+	for _, k := range []struct {
+		key string
+		dst *float64
+	}{{"x", &pt.X}, {"y", &pt.Y}} {
+		kv, has := m.take(k.key)
+		if !has {
+			p.sink.errorf(p.pos(v, path), "node.at", "`at:` names both `x` and `y`, fractions of the element's box from its top left (0 to 1)")
+			ok = false
+			continue
+		}
+		s, sok := p.str(kv, join(path, k.key), "`"+k.key+"`")
+		if !sok {
+			ok = false
+			continue
+		}
+		f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+		if err != nil || f < 0 || f > 1 || f != f {
+			p.sink.errorf(p.pos(kv, join(path, k.key)), "node.at", "`at: {%s: %s}` is not a fraction of the element's box from 0 to 1", k.key, s)
+			ok = false
+			continue
+		}
+		*k.dst = f
+	}
+	m.finish()
+	if !ok {
+		return nil
+	}
+	return &pt
 }
