@@ -38,14 +38,18 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	asJSON := fset.Bool("json", false, "Print the results as one JSON object instead of lines.")
 	keepGoing := fset.Bool("keep-going", false, "Run the remaining checks after one fails or errors (default: stop at the first).")
 	envName := fset.String("env", "", "Run only the checks of this environment (default: all).")
+	var files, matches stringList
+	fset.Var(&files, "file", "Run only the checks declared in this .sightkick/ file, e.g. `todo.yaml` (repeatable: any of them).")
+	fset.Var(&matches, "match", "Run only the checks whose name matches this pattern, where `*` matches any run of characters, e.g. 'style/*on lists*' (repeatable: any of them).")
+	shard := fset.String("shard", "", "Run only part I of N (`I/N`, from 1) of the selected checks: every N-th one, so N runs with I = 1..N cover the selection exactly once.")
 	on := fset.String("on", "", "Run every check in this environment instead of its own `env:` (an iOS environment drives `sightmap device`): the same checks on another platform. A check the environment can't perform is skipped.")
 	verbose := fset.Bool("v", false, "Also print each check's drive trace.")
 	var captures stringList
 	fset.Var(&captures, "capture", "Judge the checks over a captured session instead of driving them (repeatable): a natural\nexperiment. Finds every instance of each check in the captures and judges it; no browser.")
 	fset.Usage = func() {
-		fmt.Fprintln(errOut, "usage: sightkick signals check <app-dir> [names...] [flags]")
+		fmt.Fprintln(errOut, "usage: sightkick signals check <app-dir> [names...] [--file F] [--match PATTERN] [--shard I/N] [flags]")
 		fmt.Fprintln(errOut, "       sightkick signals check <app-dir> [names...] --capture FILE [--capture FILE ...] [--json]")
-		fmt.Fprintln(errOut, "\nrun the named checks (default: all) against the running `sightmap browser` session for")
+		fmt.Fprintln(errOut, "\nrun the named checks (default: all; --file, --match and --env narrow them further) against the running `sightmap browser` session for")
 		fmt.Fprintln(errOut, "the app's corpus. Each check clears storage and reloads the app first, drives its `drive:`,")
 		fmt.Fprintln(errOut, "then judges the trace: `expect:` is recognized in what the drive did and showed, and no")
 		fmt.Fprintln(errOut, "`without:` signal may match. One line per check; exits non-zero on a failure, or when a")
@@ -103,32 +107,20 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 		return fail(fmt.Errorf("the signals have errors (run `sightkick signals lint`):\n  %s", strings.Join(msgs, "\n  ")))
 	}
 	if len(captures) > 0 {
-		if *on != "" || *base != "" || *bin != "" || *envName != "" {
-			return fail(errors.New("--capture judges recorded sessions: it takes no --on, --env, --url or --sightmap"))
+		if *on != "" || *base != "" || *bin != "" || *envName != "" || len(files) > 0 || len(matches) > 0 || *shard != "" {
+			return fail(errors.New("--capture judges recorded sessions: it takes no --on, --env, --file, --match, --shard, --url or --sightmap"))
 		}
 		return runNaturalExperiments(out, l, captures, names, *asJSON)
 	}
-	var checks []*signals.Check
-	if len(names) == 0 {
-		for _, c := range l.Doc.Checks {
-			if *envName == "" || c.Env == *envName {
-				checks = append(checks, c)
-			}
-		}
-		if len(checks) == 0 {
-			return fail(errors.New("the app declares no checks"))
+	sel := signals.Selector{Names: names, Files: files, Match: matches, Env: *envName}
+	if *shard != "" {
+		if _, err := fmt.Sscanf(*shard, "%d/%d", &sel.Shard, &sel.ShardOf); err != nil || sel.Shard < 1 || sel.Shard > sel.ShardOf {
+			return fail(fmt.Errorf("--shard %q: want I/N with 1 <= I <= N, e.g. 2/4", *shard))
 		}
 	}
-	for _, n := range names {
-		if c := l.CheckNamed(n); c != nil {
-			checks = append(checks, c)
-			continue
-		}
-		var have []string
-		for _, c := range l.Doc.Checks {
-			have = append(have, c.Name)
-		}
-		return fail(fmt.Errorf("no check %q (have: %s)", n, strings.Join(have, ", ")))
+	checks, err := l.SelectChecks(sel)
+	if err != nil {
+		return fail(err)
 	}
 
 	if *on != "" && !l.HasEnv(*on) {

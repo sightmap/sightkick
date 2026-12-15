@@ -116,3 +116,25 @@ func TestSignalsCheckCapture(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// TestSignalsCheckSelection: the selectors are validated before any browser is
+// needed, and --capture, which judges recorded sessions, takes none of them.
+func TestSignalsCheckSelection(t *testing.T) {
+	app := naturalApp(t)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--shard", "5/4"}, "--shard"},
+		{[]string{"--shard", "x"}, "--shard"},
+		{[]string{"--file", "nope.yaml"}, "files declaring checks: signals.yaml"},
+		{[]string{"--match", "zzz*"}, "no checks to run"},
+		{[]string{"--capture", "x.json", "--file", "signals.yaml"}, "--capture"},
+	} {
+		var out, errOut bytes.Buffer
+		err := runSignalsCheck(&out, &errOut, append([]string{app}, tc.args...))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%v: got %v, want an error with %q", tc.args, err, tc.want)
+		}
+	}
+}
