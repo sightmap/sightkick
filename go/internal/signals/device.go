@@ -115,6 +115,11 @@ func (b *DeviceBackend) act(args ...string) error {
 // Click implements Backend.
 func (b *DeviceBackend) Click(q string) error { return b.act("click", q) }
 
+// Hover implements Backend: a touch screen has no pointer to rest over anything.
+func (b *DeviceBackend) Hover(q string) error {
+	return errors.New("a device has no pointer to hover with: `hover:` is a web act")
+}
+
 // Fill implements Backend. `--clear` replaces the contents, so a rerun sets the same value.
 func (b *DeviceBackend) Fill(q, v string) error {
 	if err := b.act("fill", q, v, "--clear"); err != nil {

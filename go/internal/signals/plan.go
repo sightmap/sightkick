@@ -20,7 +20,7 @@ import (
 type Op string
 
 const (
-	OpAct     Op = "act"     // a caused event: click, input, key, navigate, reload, back, forward
+	OpAct     Op = "act"     // a caused event: click, hover, input, key, navigate, reload, back, forward
 	OpObserve Op = "observe" // an observed event: request, response, message, appear, vanish, navigate
 	OpState   Op = "state"   // a zero-width assertion, or a read
 	OpGroup   Op = "group"   // a composite with a span: `without:`, a total `within:`, an unordered `each:`

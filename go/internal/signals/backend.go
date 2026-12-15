@@ -22,9 +22,12 @@ import (
 // out to `sightmap browser`; tests substitute a scripted one. Everything the
 // runner knows about the page it learns through these methods.
 type Backend interface {
-	// Click, Fill and Keys perform caused events. Queries are component
-	// queries with every capture already substituted.
+	// Click, Hover, Fill and Keys perform caused events. Queries are
+	// component queries with every capture already substituted. Hover moves
+	// the pointer over the target and leaves it there, for what a page shows
+	// only while it is hovered.
 	Click(query string) error
+	Hover(query string) error
 	Fill(query, value string) error
 	Keys(key, focus string) error
 	// Load navigates to url and returns once the new document has replaced
@@ -235,6 +238,7 @@ func (b *CLIBackend) act(args ...string) error {
 }
 
 func (b *CLIBackend) Click(q string) error { return b.act("browser", "click", q) }
+func (b *CLIBackend) Hover(q string) error { return b.act("browser", "hover", q) }
 func (b *CLIBackend) Fill(q, v string) error {
 	// --clear replaces the field's contents, so a rerun sets the same value.
 	return b.act("browser", "fill", q, v, "--clear")

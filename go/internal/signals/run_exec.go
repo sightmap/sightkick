@@ -156,7 +156,7 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 	var did, value string
 	var target, focus *Query
 	switch n.Kind {
-	case KClick:
+	case KClick, KHover:
 		qs, _, _, err := buildQuery(n.Query, f, false)
 		if err != nil {
 			return err
@@ -165,10 +165,17 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 			return err
 		}
 		r.netCur, r.conCur = r.cursorNow()
-		if err := r.B.Click(qs); err != nil {
-			return err
+		if n.Kind == KHover {
+			if err := r.B.Hover(qs); err != nil {
+				return err
+			}
+			did = "hovered " + qs
+		} else {
+			if err := r.B.Click(qs); err != nil {
+				return err
+			}
+			did = "clicked " + qs
 		}
-		did = "clicked " + qs
 		target = parseLiteralQuery(qs, QComponent)
 	case KInput:
 		qs, _, _, err := buildQuery(n.Query, f, false)

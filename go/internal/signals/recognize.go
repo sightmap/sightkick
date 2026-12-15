@@ -892,7 +892,7 @@ func (m *matcher) seq(ns []*Node, c *mctx, p pos, k kont, strict bool) bool {
 	})
 }
 
-// readsBeforeAction: a state written right before a click, input or key is the
+// readsBeforeAction: a state written right before a click, hover, input or key is the
 // page the person was looking at when they acted (`$was` in ToggleTodo), not a
 // state to wait for. In a timeline it is read at the instant of the action;
 // waiting for it in a window after the previous element would let it see the
@@ -907,7 +907,7 @@ func (m *matcher) readsBeforeAction(ns []*Node, p pos, strict bool) bool {
 		return false
 	}
 	switch ns[1].Kind {
-	case KClick, KInput, KKey:
+	case KClick, KHover, KInput, KKey:
 		return true
 	}
 	return false
@@ -1117,7 +1117,11 @@ func (m *matcher) event(n *Node, c *mctx, p pos, k kont) bool {
 	return m.fail(p, "no event matched %s", n.Describe())
 }
 
-// userAction says whether an event kind is something a person did.
+// userAction says whether an event kind is something a person did that ends
+// what came before: it interrupts a drive between two of its actions and
+// settles the page for the action before it. A hover is matched where a pattern
+// names it, but is not one of these: a pointer passes over many things on its
+// way to a click, and a recorder that logs that must not split every drive.
 func userAction(k Kind) bool {
 	switch k {
 	case KClick, KInput, KKey, KNavigate, KReload, KBack, KForward:
@@ -1150,7 +1154,7 @@ func (m *matcher) evMatch(n *Node, ev *Event, c *mctx) (map[string]string, bool)
 		}
 		binds, ok, err := recordMatch(n.Query, ev.Fields, c.f)
 		return binds, ok && err == nil
-	case KClick:
+	case KClick, KHover:
 		return actionQuery(n.Query, ev.Target, c)
 	case KInput:
 		binds, ok := actionQuery(n.Query, ev.Target, c)

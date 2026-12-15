@@ -103,7 +103,7 @@ type CaptureCover struct {
 	To   int64 `json:"to"`
 }
 
-// CaptureAction is one thing the person did: click, input, key or navigate.
+// CaptureAction is one thing the person did: click, hover, input, key or navigate.
 // Target and In are component queries (navigate: a view name), literal.
 type CaptureAction struct {
 	At     int64  `json:"at"`
@@ -132,9 +132,9 @@ func (l *Loaded) Record(c *SessionCapture) (*Record, error) {
 	for i, a := range c.Actions {
 		e := &Event{At: time.UnixMilli(a.At), Kind: a.Kind, Key: a.Key, Value: a.Value}
 		switch a.Kind {
-		case KClick, KInput, KNavigate, KKey:
+		case KClick, KHover, KInput, KNavigate, KKey:
 		default:
-			return nil, fmt.Errorf("action %d: a capture records click, input, key and navigate, not %q", i, a.Kind)
+			return nil, fmt.Errorf("action %d: a capture records click, hover, input, key and navigate, not %q", i, a.Kind)
 		}
 		if a.Target != "" {
 			if e.Target = parseLiteralQuery(a.Target, QComponent); e.Target == nil {
@@ -149,6 +149,8 @@ func (l *Loaded) Record(c *SessionCapture) (*Record, error) {
 		switch a.Kind {
 		case KClick:
 			e.Desc = "clicked " + a.Target
+		case KHover:
+			e.Desc = "hovered " + a.Target
 		case KInput:
 			e.Desc = fmt.Sprintf("filled %s with %s", a.Target, quoteVal(a.Value))
 		case KNavigate:
