@@ -1,0 +1,50 @@
+# Signals whose states read captures: off any row that satisfies them, and off
+# components above the last. Asserted by state_read_test.go on todo's corpus.
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  # The first item is Seed, so `where:` fails there: some other row satisfies it.
+  - name: ClickAnotherItem
+    match:
+      seq:
+        - state: 'TodoItem[text=$text][id=$id]'
+          where: $text != Seed
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+
+  # `$id` is on the ancestor and `$text` on the last component; both bind from
+  # one match, and the ancestor with no TodoText under it doesn't count.
+  - name: ClickWalk
+    match:
+      seq:
+        - state: 'TodoItem[id=$id][completed=false] TodoText[text=$text]'
+          where: $text == Walk
+        - click: 'TodoItem[id=$id] TodoDeleteButton'
+
+  # Only the ancestor reads; some match of the whole query must lie under it.
+  - name: ClickDelete
+    match:
+      seq:
+        - state: 'TodoItem[id=$id] TodoDeleteButton'
+        - click: 'TodoItem[id=$id] TodoDeleteButton'
+
+  # An ancestor capture bound before must agree with the one below.
+  - name: SameItem
+    match:
+      seq:
+        - state: 'TodoItem[id=$id]'
+          where: $id == i3
+        - state: 'TodoItem[id=$id] TodoText[text=$text]'
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+
+  # A capture asserts the property is there: a row without `completed` is no
+  # candidate.
+  - name: ClickWithStatus
+    match:
+      seq:
+        - state: 'TodoItem[id=$id][completed=$was]'
+        - click: 'TodoItem[id=$id] TodoCheckbox'

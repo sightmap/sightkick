@@ -1602,9 +1602,10 @@ func (m *matcher) holdsFor(n *Node, o *Obs, t time.Time, c *mctx, unseen *string
 
 // judgeRows says whether a sample satisfies a state, and with what each way of
 // satisfying it binds. A capture on a state binds *some* matching row, so
-// every row that matches is a candidate: the rest of the pattern (the drive,
-// which acts on one row) decides which. (A driver reads the first match; in a
-// recognition nobody picked the row, so the one acted on is the one that counts.)
+// every row that matches, `where:` included, is a candidate: the rest of the
+// pattern (the drive, which acts on one row) decides which. The driver reads
+// the first such row (readState); in a recognition nobody picked the row, so
+// the one acted on is the one that counts.
 func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) ([]*mctx, string) {
 	st := n.State
 	if st.Form == SStorage {

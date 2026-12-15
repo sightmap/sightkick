@@ -1,0 +1,244 @@
+package signals
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// page is a scripted DOM for the state reads: a list of todo items, each with
+// the children it has. It answers the queries the runner sends, which are the
+// only forms these tests use: `TodoItem[...]` and `TodoItem[...] CHILD[...]`.
+type pageItem struct {
+	props    map[string]string // id, text, completed (absent when the row lacks it)
+	children map[string]map[string]string
+}
+
+type page []pageItem
+
+var (
+	compoundRe = regexp.MustCompile(`(\w+)((?:\[[^\]]*\])*)`)
+	predRe     = regexp.MustCompile(`\[(\w+)="((?:[^"\\]|\\.)*)"\]`)
+)
+
+func holdsAll(q string, props map[string]string) bool {
+	for _, m := range predRe.FindAllStringSubmatch(q, -1) {
+		if v, ok := props[m[1]]; !ok || v != m[2] {
+			return false
+		}
+	}
+	return true
+}
+
+// rows answers a query with the properties asked, in document order.
+func (p page) rows(q string, want []string) []map[string]string {
+	parts := compoundRe.FindAllStringSubmatch(q, -1)
+	var out []map[string]string
+	for _, it := range p {
+		if !holdsAll(parts[0][2], it.props) {
+			continue
+		}
+		rows := []map[string]string{it.props}
+		if len(parts) > 1 {
+			rows = nil
+			if c, ok := it.children[parts[1][1]]; ok && holdsAll(parts[1][2], c) {
+				rows = append(rows, c)
+			}
+		}
+		for _, r := range rows {
+			row := map[string]string{}
+			for _, w := range want {
+				if v, ok := r[w]; ok {
+					row[w] = v
+				}
+			}
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+func (p page) backend() *fakeBackend {
+	f := &fakeBackend{}
+	f.rows = p.rows
+	f.expect = func(q string, o ExpectOpts) ExpectResult {
+		if len(p.rows(q, nil)) == 0 {
+			return ExpectResult{Msg: "expect: timed out"}
+		}
+		return ExpectResult{OK: true}
+	}
+	return f
+}
+
+func item(id, text, completed string, children ...string) pageItem {
+	it := pageItem{props: map[string]string{"id": id, "text": text}, children: map[string]map[string]string{}}
+	if completed != "" {
+		it.props["completed"] = completed
+	}
+	for _, c := range children {
+		it.children[c] = map[string]string{}
+	}
+	it.children["TodoText"] = map[string]string{"text": text}
+	return it
+}
+
+func todos() page {
+	return page{
+		item("i1", "Seed", "true", "TodoCheckbox"),
+		item("i2", "Buy", "false", "TodoCheckbox", "TodoDeleteButton"),
+		item("i3", "Walk", "false", "TodoCheckbox", "TodoDeleteButton"),
+	}
+}
+
+// commands are every command the run sent, in order.
+func commands(tr *Trace) string {
+	var out []string
+	for _, st := range tr.Steps {
+		out = append(out, st.Commands...)
+	}
+	return strings.Join(out, "\n")
+}
+
+// A state holds when some match satisfies the captures and the `where:`
+// together: the first row, Seed, fails it, and the next is read.
+func TestStateReadsPastARowWhereRejects(t *testing.T) {
+	l := loadRun(t, "statereads")
+	f := todos().backend()
+	tr := runSignal(t, l, f, "ClickAnotherItem", Options{})
+	if !tr.OK {
+		t.Fatalf("failed: %+v", tr.Failure)
+	}
+	if got := tr.Steps[0].Binds; got["id"] != "i2" || got["text"] != "Buy" {
+		t.Errorf("binds = %v: want the first row that satisfies where", got)
+	}
+	has(t, commands(tr), `click TodoItem[id="i2"] TodoCheckbox`)
+}
+
+// Where no row satisfies it, the step fails and says which rows it tried.
+func TestStateReadNoRowSatisfiesWhere(t *testing.T) {
+	l := loadRun(t, "statereads")
+	f := page{item("i1", "Seed", "true")}.backend()
+	tr := runSignal(t, l, f, "ClickAnotherItem", Options{})
+	if tr.OK {
+		t.Fatal("the only row is Seed: where can't hold")
+	}
+	has(t, tr.Failure.Want, "where: $text != Seed")
+	has(t, tr.Failure.Saw, `$text = "Seed"`)
+}
+
+// A row that satisfies where after the state first holds is waited for.
+func TestStateReadWaitsForARowThatSatisfiesWhere(t *testing.T) {
+	l := loadRun(t, "statereads")
+	p := page{item("i1", "Seed", "true")}
+	f := p.backend()
+	f.expect = func(q string, o ExpectOpts) ExpectResult {
+		if len(p.rows(q, nil)) == 0 {
+			return ExpectResult{Msg: "expect: timed out"}
+		}
+		return ExpectResult{OK: true}
+	}
+	polls := 0
+	f.rows = func(q string, want []string) []map[string]string {
+		if polls++; polls == 3 {
+			p = append(p, item("i2", "Buy", "false", "TodoCheckbox"))
+		}
+		return p.rows(q, want)
+	}
+	tr := runSignal(t, l, f, "ClickAnotherItem", Options{})
+	if !tr.OK {
+		t.Fatalf("failed: %+v", tr.Failure)
+	}
+	has(t, commands(tr), `TodoItem[id="i2"]`)
+}
+
+// Every compound's captures bind, from the ancestor that matched.
+func TestStateReadsBindAncestorCaptures(t *testing.T) {
+	l := loadRun(t, "statereads")
+	f := todos().backend()
+	tr := runSignal(t, l, f, "ClickWalk", Options{})
+	if !tr.OK {
+		t.Fatalf("failed: %+v", tr.Failure)
+	}
+	if got := tr.Steps[0].Binds; got["id"] != "i3" || got["text"] != "Walk" {
+		t.Errorf("binds = %v", got)
+	}
+	has(t, commands(tr), `click TodoItem[id="i3"] TodoDeleteButton`)
+}
+
+// An ancestor with nothing under it that completes the query is not the match:
+// i1 has no delete button.
+func TestStateReadsAncestorOnlyMustHaveTheRestUnderIt(t *testing.T) {
+	l := loadRun(t, "statereads")
+	f := todos().backend()
+	tr := runSignal(t, l, f, "ClickDelete", Options{})
+	if !tr.OK {
+		t.Fatalf("failed: %+v", tr.Failure)
+	}
+	if got := tr.Steps[0].Binds; got["id"] != "i2" {
+		t.Errorf("binds = %v: i1 has no TodoDeleteButton", got)
+	}
+	has(t, commands(tr), `click TodoItem[id="i2"] TodoDeleteButton`)
+}
+
+// A capture bound earlier is compared on an ancestor, not read again.
+func TestStateReadsCompareBoundAncestorCaptures(t *testing.T) {
+	l := loadRun(t, "statereads")
+	f := todos().backend()
+	tr := runSignal(t, l, f, "SameItem", Options{})
+	if !tr.OK {
+		t.Fatalf("failed: %+v", tr.Failure)
+	}
+	has(t, commands(tr), `get TodoItem[id="i3"] TodoText`)
+	if got := tr.Steps[1].Binds; got["text"] != "Walk" {
+		t.Errorf("binds = %v", got)
+	}
+}
+
+// A capture on a property asserts it is present: a row without it is no
+// candidate, however early it comes.
+func TestStateReadSkipsRowsLackingTheProperty(t *testing.T) {
+	l := loadRun(t, "statereads")
+	f := page{item("i0", "Nameless", ""), item("i2", "Buy", "false", "TodoCheckbox")}.backend()
+	tr := runSignal(t, l, f, "ClickWithStatus", Options{})
+	if !tr.OK {
+		t.Fatalf("failed: %+v", tr.Failure)
+	}
+	if got := tr.Steps[0].Binds; got["id"] != "i2" || got["was"] != "false" {
+		t.Errorf("binds = %v", got)
+	}
+
+	f = page{item("i0", "Nameless", "")}.backend()
+	if tr := runSignal(t, l, f, "ClickWithStatus", Options{}); tr.OK {
+		t.Fatal("no row shows completed: the state can't hold")
+	}
+}
+
+// Recognition reads the same way: a state holds when some row of the sample
+// satisfies the captures and the `where:` together, and the click that
+// follows decides which row it was.
+func TestRecognizeStateConsidersEveryRow(t *testing.T) {
+	l := loadRun(t, "statereads")
+	rows := ob("TodoItem", 0, row("id", "i1", "text", "Seed"), row("id", "i2", "text", "Buy"))
+	on := func(id string) *Record {
+		return rec([]*Event{click(t, 100, `TodoItem[id="`+id+`"] TodoCheckbox`)}, rows)
+	}
+	if res := l.RecognizeSignal(on("i2"), "ClickAnotherItem"); len(res.Matches) != 1 || res.Matches[0].Binds["id"] != "i2" {
+		t.Fatalf("a click on the row where allows: %+v %v", res.Matches, res.Why)
+	}
+	if res := l.RecognizeSignal(on("i1"), "ClickAnotherItem"); len(res.Matches) != 0 {
+		t.Fatalf("Seed is the row where rejects: %+v", res.Matches)
+	}
+}
+
+// A capture on a component above the last can't be read from a sample, which
+// holds the rows of the last component alone: the state is reported as
+// unrecognizable, not judged on a guess.
+func TestRecognizeAncestorCaptureIsUnjudgeable(t *testing.T) {
+	l := loadRun(t, "statereads")
+	res := l.RecognizeSignal(rec([]*Event{click(t, 100, `TodoItem[id="i3"] TodoDeleteButton`)},
+		ob("TodoText", 0, row("text", "Walk"))), "ClickWalk")
+	if len(res.Matches) != 0 || len(res.Unjudged) == 0 {
+		t.Fatalf("%+v", res)
+	}
+	has(t, strings.Join(res.Unjudged, "\n"), "a component above the last")
+}

@@ -38,9 +38,13 @@ func substVal(v *Val, f *Frame) (string, error) {
 	return out, err
 }
 
-// readBind is a capture on a state's last component that nothing bound yet:
-// the run reads the property from the first match.
-type readBind struct{ prop, capture string }
+// readBind is a capture in a state's query that nothing bound yet: the run
+// reads the property off the page once the state holds. part is the compound
+// of the query (0 is the outermost) the predicate sits on.
+type readBind struct {
+	part          int
+	prop, capture string
+}
 
 // quoteVal writes a value the way sightmap's query grammar reads it.
 func quoteVal(s string) string {
@@ -52,14 +56,21 @@ func quoteVal(s string) string {
 // buildQuery renders a component query for the CLI with every bound capture
 // substituted. With reads allowed, a predicate whose capture is not yet bound
 // is dropped from the query and returned as a read (taken from the page once
-// the state holds); a predicate that asks for the empty string is returned as
-// an empty-property check, because sightmap omits an empty value (the
-// property is absent).
+// the state holds), on any compound of the query; a predicate on the last
+// compound that asks for the empty string is returned as an empty-property
+// check, because sightmap omits an empty value (the property is absent).
 func buildQuery(q *Query, f *Frame, reads bool) (string, []readBind, []string, error) {
+	return renderQuery(q, f, nil, len(q.Parts), reads)
+}
+
+// renderQuery is buildQuery for the first upto compounds, with the captures
+// in local (what a read has chosen so far) bound as well as the frame's. A
+// prefix carries no `#N`: the index counts matches of the whole query.
+func renderQuery(q *Query, f *Frame, local map[string]string, upto int, reads bool) (string, []readBind, []string, error) {
 	var b strings.Builder
 	var rb []readBind
 	var empties []string
-	for pi, part := range q.Parts {
+	for pi, part := range q.Parts[:upto] {
 		last := pi == len(q.Parts)-1
 		if pi > 0 {
 			b.WriteByte(' ')
@@ -72,13 +83,16 @@ func buildQuery(q *Query, f *Frame, reads bool) (string, []readBind, []string, e
 			val := ""
 			if pr.Val != nil && pr.Val.Capture != "" {
 				x, ok := f.lookup(pr.Val.Capture)
+				loc, chosen := local[pr.Val.Capture]
 				switch {
 				case ok && x.List:
 					return "", nil, nil, fmt.Errorf("`$%s` is a list, not a value for [%s]", pr.Val.Capture, pr.Prop)
 				case ok:
 					val = x.S
-				case reads && last && pr.Op == "=":
-					rb = append(rb, readBind{pr.Prop, pr.Val.Capture})
+				case chosen:
+					val = loc
+				case reads && pr.Op == "=":
+					rb = append(rb, readBind{pi, pr.Prop, pr.Val.Capture})
 					continue
 				default:
 					return "", nil, nil, fmt.Errorf("`$%s` has no value yet", pr.Val.Capture)
@@ -101,7 +115,7 @@ func buildQuery(q *Query, f *Frame, reads bool) (string, []readBind, []string, e
 			fmt.Fprintf(&b, "[%s%s%s%s]", pr.Prop, pr.Op, quoteVal(val), ci)
 		}
 	}
-	if q.Index >= 0 {
+	if q.Index >= 0 && upto == len(q.Parts) {
 		fmt.Fprintf(&b, "#%d", q.Index)
 	}
 	return b.String(), rb, empties, nil
