@@ -26,6 +26,7 @@ Usage:
   sightkick call <app-dir> <tool> [--param k=v ...] [--via webmcp|cli] [--timeout-ms N]
   sightkick runtime [-o out.js]
   sightkick skills install [--target DIR]
+  sightkick version
 
   outline  read the tool layer at plan time, cheaply: journeys + every tool's
            one-line summary, grouped by view (stdout, or --json). The
@@ -68,7 +69,8 @@ Usage:
                                items, modal buttons) that the runtime's
                                synthetic clicks do not.
   runtime  emit the runtime bundle to inject into a live page (stdout, or -o out.js).
-  skills   install the embedded agent skills (default ~/.agents/skills).`)
+  skills   install the embedded agent skills (default ~/.agents/skills).
+  version  print the version (also --version) and exit.`)
 	os.Exit(2)
 }
 
@@ -79,6 +81,10 @@ func main() {
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		usage()
+	}
+	if args[0] == "version" || args[0] == "--version" || args[0] == "-v" {
+		fmt.Printf("sightkick version %s\n", Version)
+		return
 	}
 	if args[0] == "skills" {
 		if err := runSkills(args[1:]); err != nil {
