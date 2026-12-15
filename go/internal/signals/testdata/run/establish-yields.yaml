@@ -1,0 +1,44 @@
+# An establishing binding hands the check a value no page state shows.
+version: 1
+
+signals:
+  - name: AddOne
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+
+preconditions:
+  - name: OnList
+    holds:
+      - state: FilterBar
+
+  # `former` is no page's: the app knows it, so each binding says it.
+  - name: HasFormer
+    extends: OnList
+    holds:
+      - state: 'TodoItem[id=$id]'
+    yields: {id: $id, former: $former}
+
+environments:
+  analytics:
+    causes: []
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+  test-url:
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+    establish:
+      OnList:    {url: '/?fixture=seed'}
+      HasFormer: {url: '/?fixture=seed', yields: {former: WEB-77}}
+
+checks:
+  - name: reads-the-supplied-value
+    given: HasFormer
+    drive: {signal: AddOne, with: {text: $former}}
+  - name: ignores-it
+    given: HasFormer
+    drive: {signal: AddOne, with: {text: plain}}

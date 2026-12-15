@@ -170,6 +170,14 @@ func (r *resolver) recognizable(c *Check, e *Environment) Runnability {
 		add("without: ", ev.recognize(w))
 	}
 	if c.Given != "" && r.preconds[c.Given] != nil {
+		// A value a binding supplies is in no page, so none is in a captured
+		// session: a check that reads one can't be recognized.
+		read := checkCaptures(c)
+		for _, y := range r.Supplied(c.Given) {
+			if read[y] {
+				why = append(why, fmt.Sprintf("it reads `$%s`, which an environment's binding of %s supplies and no page shows: a captured session has no such value", y, c.Given))
+			}
+		}
 		if !holdsObservable(r, ev, c.Given) {
 			why = append(why, fmt.Sprintf("%s can't observe what %s holds", e.Name, c.Given))
 		}
@@ -192,4 +200,38 @@ func (l *Loaded) Runs(c *Check, env string) Runnability {
 		return Runnability{Mode: ModeNone, TestReasons: []string{"no environment " + env}}
 	}
 	return l.r.runnability(c, e)
+}
+
+// checkCaptures lists the captures a check's patterns read or bind.
+func checkCaptures(c *Check) map[string]bool {
+	out := map[string]bool{}
+	visit := func(n *Node, _ bool) {
+		for _, name := range capturesOfNode(n) {
+			out[name] = true
+		}
+		for _, name := range interpCaptures(n) {
+			out[name] = true
+		}
+		for _, w := range n.With {
+			if w.Val != nil {
+				if w.Val.Capture != "" {
+					out[w.Val.Capture] = true
+				}
+				for _, u := range w.Val.Interp {
+					out[u] = true
+				}
+			}
+		}
+		if n.Where != nil {
+			for _, name := range n.Where.Caps {
+				out[name] = true
+			}
+		}
+	}
+	walkNodes(c.Drive, visit)
+	walkNodes(c.Expect, visit)
+	for _, w := range c.Without {
+		walkNodes(w, visit)
+	}
+	return out
 }

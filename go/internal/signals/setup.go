@@ -108,6 +108,13 @@ func (r *Runner) Setup(envName, given string, conds []*CondUse) *SetupResult {
 		if p := r.verifyHolds(env, given, res); p != nil {
 			return fail(*p)
 		}
+		// What no state shows, the binding says (nearer links win).
+		for _, lk := range links {
+			for _, y := range lk.Binding.YieldOrder {
+				res.Captures[y] = str(lk.Binding.Yields[y])
+				res.Notes = append(res.Notes, fmt.Sprintf("%s supplies %s", lk.Name, y))
+			}
+		}
 	}
 
 	// Then cause the conditions. A hook the app reads at load (`url:`, `launch:`)
