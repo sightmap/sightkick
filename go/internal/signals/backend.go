@@ -610,6 +610,28 @@ func (b *CLIBackend) BeginNavigations() (string, error) {
 	return u, nil
 }
 
+// Storage implements StorageReader with `sightmap browser storage get NAME`:
+// the value (a JSON path into a JSON value works, and an exact key containing
+// dots wins over a path into a shorter one), whether anything is stored there.
+func (b *CLIBackend) Storage(name string) (string, bool, error) {
+	so, se, code, err := b.run(cmdLimit, "browser", "storage", "get", name)
+	if err != nil {
+		return "", false, err
+	}
+	if code != 0 {
+		msg := strings.TrimPrefix(strings.TrimSpace(se), "sightmap browser: ")
+		// sightmap says "storage get: no localStorage "KEY"" for a key that
+		// isn't there and "... with no .path" for a path that isn't in the value:
+		// both are an absence. Anything else (storage not readable on this page,
+		// an old sightmap with no such verb) is an error.
+		if strings.HasPrefix(msg, "storage get: no localStorage ") || strings.Contains(msg, ", with no .") {
+			return "", false, nil
+		}
+		return "", false, fmt.Errorf("reading storage %s: %s", name, firstLine(msg))
+	}
+	return strings.TrimSuffix(so, "\n"), true, nil
+}
+
 // DrainNavigations implements NavigationLog.
 func (b *CLIBackend) DrainNavigations() ([]Navigation, error) {
 	so, se, code, err := b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "(window."+navLogVar+" || []).splice(0)")

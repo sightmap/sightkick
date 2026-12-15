@@ -178,6 +178,9 @@ type Watch struct {
 	Key   string
 	Query string
 	Props []string
+	// Storage, when set, makes this a read of web storage (the name `storage
+	// get` is asked for) rather than a query of the page's components.
+	Storage string
 }
 
 // watchKey says how a state is sampled. A state is judged on rows of the last
@@ -227,6 +230,9 @@ func watchKey(q *Query) (key string, props []string, ok bool) {
 }
 
 func stateWatch(s *State) (Watch, bool) {
+	if s != nil && s.Form == SStorage {
+		return storageWatch(s)
+	}
 	if s == nil || (s.Form != SQuery && s.Form != SList) {
 		return Watch{}, false
 	}
@@ -299,7 +305,7 @@ func (l *Loaded) Watches(roots ...*Node) []Watch {
 // samples are a change-driven timeline (dense: it declares coverage,
 // timeline.go) shows state edges and a state held over an interval; one whose
 // samples are reads at instants shows neither.
-func (l *Loaded) unsupported(n *Node, dense bool) string {
+func (l *Loaded) unsupported(n *Node, dense, storage bool) string {
 	switch n.Kind {
 	case KRep:
 		return "`rep:` isn't recognized yet"
@@ -318,7 +324,17 @@ func (l *Loaded) unsupported(n *Node, dense bool) string {
 			return "a state with no form"
 		}
 		switch n.State.Form {
-		case SStorage, SHistory:
+		case SStorage:
+			// A driver reads web storage; a capture can't see it. A record says
+			// which it is by holding reads of storage or not.
+			if !storage {
+				return fmt.Sprintf("%s isn't in this record: a capture can't see web storage, and only a driven record samples it", n.State.Describe())
+			}
+			if _, ok := stateWatch(n.State); !ok {
+				return fmt.Sprintf("%s names no storage key", n.State.Describe())
+			}
+			return ""
+		case SHistory:
 			return fmt.Sprintf("%s isn't sampled from the page yet", n.State.Describe())
 		case SAt:
 			// Read from the record's navigations (state() below), not sampled.
@@ -394,19 +410,25 @@ func yieldCapture(sg *Signal, in *info, key string) (string, bool) {
 // CanJudge lists why a pattern can't be recognized soundly: constructs the
 // matcher doesn't cover. Empty means it can. (Whether the trace observed what
 // a state needs is only known once it is matched: see Recognition.Unjudged.)
-func (l *Loaded) CanJudge(root *Node) []string { return l.canJudge(root, false) }
+func (l *Loaded) CanJudge(root *Node) []string { return l.canJudgeWith(root, false, true) }
 
 // CanJudgeIn is CanJudge for a record: what it refuses depends on whether the
 // record's samples are a change-driven timeline.
-func (l *Loaded) CanJudgeIn(rec *Record, root *Node) []string { return l.canJudge(root, rec.Dense()) }
+func (l *Loaded) CanJudgeIn(rec *Record, root *Node) []string {
+	return l.canJudgeWith(root, rec.Dense(), rec.readsStorage())
+}
 
-func (l *Loaded) canJudge(root *Node, dense bool) []string {
+// canJudge is CanJudge for a pattern that will be recognized in a capture: one
+// that took no reads of web storage.
+func (l *Loaded) canJudge(root *Node, dense bool) []string { return l.canJudgeWith(root, dense, false) }
+
+func (l *Loaded) canJudgeWith(root *Node, dense, storage bool) []string {
 	var out []string
 	seen := map[string]bool{}
 	var visit func(n *Node, where string)
 	visit = func(n *Node, where string) {
 		walkNodes(n, func(x *Node, _ bool) {
-			if why := l.unsupported(x, dense); why != "" {
+			if why := l.unsupported(x, dense, storage); why != "" {
 				out = appendUnique(out, where+why)
 			}
 			if x.Kind == KSignal && !seen[x.Name] {
@@ -744,7 +766,7 @@ func (m *matcher) node(n *Node, c *mctx, p pos, k kont) bool {
 		}
 		return m.event(n, c, p, k)
 	}
-	if why := m.l.unsupported(n, m.rec.Dense()); why != "" {
+	if why := m.l.unsupported(n, m.rec.Dense(), m.rec.readsStorage()); why != "" {
 		m.note(&m.unsup, why)
 		return false
 	}
@@ -1567,6 +1589,9 @@ func (m *matcher) holdsFor(n *Node, o *Obs, t time.Time, c *mctx, unseen *string
 // recognition nobody picked the row, so the one acted on is the one that counts.)
 func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) ([]*mctx, string) {
 	st := n.State
+	if st.Form == SStorage {
+		return m.judgeStorage(n, o, c)
+	}
 	if st.Form == SList {
 		vals := make([]string, 0, len(o.Rows))
 		for _, row := range o.Rows {

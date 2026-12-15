@@ -349,6 +349,10 @@ func (r *Runner) state(s *Step, ts *TraceStep) error {
 		if err := r.historyState(n, st, f, w, ts); err != nil {
 			return err
 		}
+	case SStorage:
+		if err := r.storageState(n, st, f, w, ts); err != nil {
+			return err
+		}
 	default:
 		return failf("the CLI driver can't check a %s state yet", st.Form)
 	}

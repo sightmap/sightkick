@@ -216,7 +216,17 @@ func (s *State) Describe() string {
 	case SAt:
 		return "{at: " + raw + "}"
 	case SStorage:
-		return "{storage: " + s.StorageKey + "}"
+		out := "{storage: " + s.StorageKey
+		if s.Path != "" {
+			out += ", path: " + s.Path
+		}
+		switch {
+		case s.Absent:
+			out += ", absent: true"
+		case s.Equals != nil:
+			out += ", equals: " + s.Equals.Raw
+		}
+		return out + "}"
 	case SHistory:
 		return "{history: " + s.History + "}"
 	case SList:
