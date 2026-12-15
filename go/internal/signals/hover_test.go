@@ -180,3 +180,28 @@ func TestIncidentalHoverDoesNotInterruptADrive(t *testing.T) {
 		t.Fatalf("a click in between is a different session of the page: %+v", c)
 	}
 }
+
+// Under strict `next:` matching, a hover the pattern doesn't name is skipped like
+// a derived edge, so a recorder that starts logging hovers doesn't break a match.
+// A click in between still does.
+func TestIncidentalHoverDoesNotBreakNextMatching(t *testing.T) {
+	l := loadRun(t, "hover")
+	matches := func(between *Event) int {
+		evs := []*Event{click(t, 100, "TodoItem[id=n1] TodoDeleteButton")}
+		if between != nil {
+			evs = append(evs, between)
+		}
+		evs = append(evs, resp(300, "DeleteTodo", "DELETE → 204", row("status", "204")))
+		return len(l.RecognizeSignal(rec(evs), "DeleteRightAway").Matches)
+	}
+	if n := matches(nil); n != 1 {
+		t.Fatalf("click then response is the signal: %d matches", n)
+	}
+	hov := &Event{At: at(200), Kind: KHover, Target: query(t, "TodoItem[id=n2]"), Desc: "hovered TodoItem[id=n2]"}
+	if n := matches(hov); n != 1 {
+		t.Fatalf("an unnamed hover between the two does not interrupt next: %d matches", n)
+	}
+	if n := matches(click(t, 200, "AddButton")); n != 0 {
+		t.Fatalf("a click between the two does: %d matches", n)
+	}
+}

@@ -1043,11 +1043,15 @@ func (m *matcher) event(n *Node, c *mctx, p pos, k kont) bool {
 		lo, hi = m.start, m.start+1
 	case p.strict:
 		// `next:` means nothing the app or user did in between; edges derived from
-		// samples are not something that happened, so they don't interrupt it.
-		if n.Kind != KAppear && n.Kind != KVanish {
-			for lo < hi && m.rec.Events[lo].Kind == KEdge {
-				lo++
+		// samples are not something that happened, so they don't interrupt it. Nor
+		// does a hover the element doesn't name: a recorder may log the pointer
+		// crossing other things, and that is not another action (see userAction).
+		for lo < hi {
+			k := m.rec.Events[lo].Kind
+			if !(k == KEdge && n.Kind != KAppear && n.Kind != KVanish) && !(k == KHover && n.Kind != KHover) {
+				break
 			}
+			lo++
 		}
 		hi = min(hi, lo+1)
 	}

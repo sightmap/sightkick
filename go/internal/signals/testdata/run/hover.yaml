@@ -25,6 +25,14 @@ signals:
         - response: 'DeleteTodo[status=204]'
           within: 3s
 
+  # Strict: the delete's response comes right after the click. A hover the pattern doesn't name,
+  # logged by a recorder in between, is not something that happened to the page.
+  - name: DeleteRightAway
+    match:
+      next:
+        - click: 'TodoItem[id=$id] TodoDeleteButton'
+        - response: 'DeleteTodo[status=204]'
+
 checks:
   - name: delete-by-hover
     drive: {signal: DeleteByHover, with: {id: n1}}

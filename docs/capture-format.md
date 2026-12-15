@@ -37,8 +37,9 @@ recorder that stamps an action when its effects have settled puts the effect bef
 `kind` is one of `click`, `hover`, `input`, `key`, `navigate`; a reload, back or forward is a
 `navigate`. A `hover` is the pointer coming to rest over a component (stamp it at the
 `pointerenter`); log it where a signal names one (`hover:`). It is matched where a pattern names
-it and otherwise ignored: unlike a click it doesn't end the span of the action before it, so a
-recorder may log every hover without splitting drives. `sightmap browser watch` records no
+it and otherwise ignored: unlike a click it doesn't end the span of the action before it, and
+under strict `next:` matching it is skipped like a derived edge, so a recorder may log every
+hover without splitting drives or breaking a `next:` match. `sightmap browser watch` records no
 actions at all, so a recorder built on it adds hovers itself or has none.
 
 ## network and console
