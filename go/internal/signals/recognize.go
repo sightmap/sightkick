@@ -1317,8 +1317,19 @@ func actionQuery(pat, got *Query, c *mctx) (map[string]string, bool) {
 					have = &gp.Preds[j]
 				}
 			}
-			if have == nil || pr.Op != "=" {
+			if have == nil {
 				return nil, false
+			}
+			if pr.Op != "=" {
+				// `!=`, `^=` and the orderings hold of the literal the action
+				// used, when the pattern's value is one too.
+				if pr.Val == nil || pr.Val.Capture != "" || have.Val == nil {
+					return nil, false
+				}
+				if !cmpPred(pr.Op, have.Val.Raw, true, pr.Val.Raw, pr.CI) {
+					return nil, false
+				}
+				continue
 			}
 			var ok bool
 			if binds, ok = bindLiteral(pr.Val, have.Val.Raw, binds, c); !ok {

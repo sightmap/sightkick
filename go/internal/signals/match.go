@@ -153,11 +153,13 @@ func consoleFields(e ConsoleEntry) map[string]string {
 }
 
 // cmpPred applies one predicate operator. `=` `^=` `*=` read strings;
-// the orderings read numbers when both sides are numbers. A property the
-// record lacks satisfies only `!=`.
+// the orderings read numbers when both sides are numbers, and strings
+// otherwise. A property the record lacks satisfies only `!=`, and not even that
+// when the operand is empty: sightmap omits a property whose value is empty, so
+// `[note!=""]` asks for a note that is there.
 func cmpPred(op string, have string, ok bool, want string, ci bool) bool {
 	if !ok {
-		return op == "!="
+		return op == "!=" && want != ""
 	}
 	a, b := have, want
 	if ci {

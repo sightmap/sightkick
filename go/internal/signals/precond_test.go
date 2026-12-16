@@ -104,7 +104,8 @@ func rowMatchesQuery(q string, row map[string]string) bool {
 		return true
 	}
 	for _, pr := range parsed.Parts[len(parsed.Parts)-1].Preds {
-		if pr.Op == "=" && row[pr.Prop] != pr.Val.Raw {
+		have, ok := row[pr.Prop]
+		if !cmpPred(pr.Op, have, ok, pr.Val.Raw, pr.CI) {
 			return false
 		}
 	}

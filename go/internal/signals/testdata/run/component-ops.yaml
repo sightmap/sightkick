@@ -1,0 +1,36 @@
+# Component predicates with `!=` and the orderings, in states, lists, clicks and
+# recognition.
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  # A state that holds while some row isn't done, and the list of those rows.
+  - name: OpenRows
+    match:
+      seq:
+        - state: 'TodoItem[completed!=true]'
+        - state: {list: 'TodoItem[completed!=true]', field: id, as: $ids}
+          where: count($ids) >= 1
+
+  - name: TwoOrMoreLeft
+    match:
+      state: 'ItemCount[count>=2]'
+
+  - name: TickAnOpenRow
+    match:
+      seq:
+        - click: 'TodoItem[completed!=true] TodoCheckbox'
+        - state: 'ItemCount[count<5]'
+          within: 1s
+
+  - name: NotThisOne
+    match:
+      click: 'TodoItem[text!=x][id>=seed-2]'
+
+checks:
+  - name: open-rows
+    drive: {signal: OpenRows}

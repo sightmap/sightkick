@@ -260,3 +260,23 @@ func TestQueryNonDescendantFallbackWarns(t *testing.T) {
 		t.Fatalf("expected compile.query-descendant warning; got:\n%s", Format(diags))
 	}
 }
+
+// A tool's query is resolved by the in-page runtime, which knows `=`, `^=` and
+// `*=`. The comparison operators sightmap's query grammar gained are for
+// signals; a tool that used one would silently match as `=`, so it is refused.
+func TestToolQueryRefusesComparisonOperators(t *testing.T) {
+	c := oneViewCorpus(sm.ComponentDef{Name: "Row", Selectors: []string{".row"}})
+	for _, q := range []string{`Row[n>=2]`, `Row[n!=x]`, `Row[n<3]`} {
+		m := &Manifest{
+			Version: 1, Name: "t", Corpus: ".",
+			Tools: []ToolDef{{
+				Name: "x", Mode: "live", EnsureView: "V",
+				Steps: []map[string]StepBody{{"click": {Query: q}}},
+			}},
+		}
+		_, diags := Compile(m, c)
+		if findDiag(diags, "compile.query-op") == nil && findDiag(diags, "compile.query-parse") == nil {
+			t.Errorf("%s: expected a refusal; got:\n%s", q, Format(diags))
+		}
+	}
+}

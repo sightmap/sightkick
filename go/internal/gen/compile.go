@@ -494,6 +494,14 @@ func (cc *compiler) compileQuery(queryStr string, comps map[string]sm.ComponentD
 		return nil, sm.ComponentDef{}, false
 	}
 	ok := true
+	for _, part := range q.Parts {
+		for _, pr := range part.Preds {
+			if pr.Op != "=" && pr.Op != "^=" && pr.Op != "*=" {
+				cc.errf("compile.query-op", toolName, "tool %q query %q: the tool runtime matches `=`, `^=` and `*=`; `%s` is for signals (`sightkick signals`)", toolName, queryStr, pr.Op)
+				return nil, sm.ComponentDef{}, false
+			}
+		}
+	}
 	var parts []PathPart
 	var targetDef sm.ComponentDef // last part's component = the target
 	havePrev := false
