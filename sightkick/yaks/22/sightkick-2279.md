@@ -1,7 +1,7 @@
 ---
 id: sightkick-2279
 title: 'signals run --human: pace acts within a procedure and pass --human to sightmap'
-status: hairy
+status: shaving
 type: feature
 priority: 3
 created: '2026-12-16T22:03:38Z'
@@ -19,3 +19,9 @@ The sightkick half of sightmap-71d0 (human-like input in `sightmap browser`).
 - Think about timeouts: a humanised act takes seconds, so `--wait-ms`-style budgets need to allow for it.
 
 Depends on the `sightmap browser --human` flag (sightmap-71d0).
+
+#### 2026-12-16T22:37:02Z
+
+*Joel Webber · kind: move · from: hairy · to: shaving*
+
+moved: hairy -> shaving
