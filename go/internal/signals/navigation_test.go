@@ -23,6 +23,11 @@ views:
     route: "/team/:team/triage"
   - name: Issue
     route: "/issue/:id"
+  - name: Inbox
+    route: "/inbox"
+    properties:
+      - name: issue
+        extract: {from: url.query, path: issue}
 `
 
 func loadNav(t *testing.T, signals string) *Loaded {
@@ -668,5 +673,158 @@ func TestCaptureBeginsOnItsURL(t *testing.T) {
 	r, _ = l.Record(c)
 	if res := l.RecognizeSignal(r, "OnATab"); len(res.Matches) != 0 || len(res.Unjudged) == 0 {
 		t.Fatalf("a capture that says nothing about where it began can't judge: %+v", res)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// view properties read from the query string
+
+const querySignals = `version: 1
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+signals:
+  - name: InboxIssue
+    match:
+      seq:
+        - navigate: Inbox
+        - state: {at: 'Inbox[issue=$issue]'}
+          within: 1s
+    yields: {issue: $issue}
+  - name: InboxIssueIsWeb130
+    match:
+      seq:
+        - navigate: Inbox
+        - state: {at: 'Inbox[issue=WEB-130]'}
+          within: 1s
+  - name: InboxIssueBoundThenCompared
+    match:
+      seq:
+        - navigate: Inbox
+        - state: {at: 'Inbox[issue=$issue]'}
+          within: 1s
+        - state: {at: 'Inbox[issue=$issue]'}
+          within: 1s
+  - name: TeamIssue
+    match:
+      seq:
+        - navigate: Home
+        - state: {at: 'Issue[id=$id]'}
+          within: 1s
+    yields: {id: $id}
+`
+
+// urlBackend is a page at a URL: the one the driver loaded, then, after
+// `later`, whatever the app moves it to.
+type urlBackend struct {
+	*fakeBackend
+	url        string
+	then       string
+	after      time.Duration
+	afterReads int // or after this many reads of the page
+	reads      int
+	loaded     time.Time
+	expects    []string
+}
+
+func (u *urlBackend) Load(raw string) error {
+	u.loaded = u.now
+	return u.fakeBackend.Load(raw)
+}
+
+func (u *urlBackend) Page() (PageInfo, error) {
+	u.reads++
+	if u.then != "" && (u.afterReads > 0 && u.reads > u.afterReads || u.afterReads == 0 && !u.now.Before(u.loaded.Add(u.after))) {
+		return PageInfo{URL: u.then}, nil
+	}
+	return PageInfo{URL: u.url}, nil
+}
+
+func (u *urlBackend) Expect(q string, o ExpectOpts) (ExpectResult, error) {
+	if o.URL != "" {
+		u.expects = append(u.expects, o.URL)
+	}
+	return u.fakeBackend.Expect(q, o)
+}
+
+func runQuery(t *testing.T, sig string, b *urlBackend) *Trace {
+	t.Helper()
+	l := loadNav(t, querySignals)
+	b.fakeBackend = &fakeBackend{}
+	return newRunnerOn(l, b, b.fakeBackend).Run(mustInvert(t, l, sig, Options{}))
+}
+
+// A view property declared `from: url.query` is read off the page's URL by the
+// driver, as a route parameter is: a capture binds to it ("" when the query has
+// no such key), and a literal or bound value is waited for.
+func TestDriverReadsViewPropertiesFromTheQuery(t *testing.T) {
+	b := &urlBackend{url: "http://app/inbox?issue=WEB-130&fixture=seed"}
+	tr := runQuery(t, "InboxIssue", b)
+	if !tr.OK || tr.Results["issue"] != "WEB-130" {
+		t.Fatalf("%+v %v", tr.Failure, tr.Results)
+	}
+	if len(b.expects) == 0 || b.expects[len(b.expects)-1] != "/inbox" {
+		t.Errorf("the route is waited for by its path alone: %v", b.expects)
+	}
+	// No such key: the property is "", not an error.
+	tr = runQuery(t, "InboxIssue", &urlBackend{url: "http://app/inbox?fixture=seed"})
+	if !tr.OK || tr.Results["issue"] != "" {
+		t.Fatalf("an unset query property binds the empty string: %+v %v", tr.Failure, tr.Results)
+	}
+	// A literal that the URL carries holds; one it doesn't, doesn't, and the
+	// failure says what the URL was.
+	if tr := runQuery(t, "InboxIssueIsWeb130", &urlBackend{url: "http://app/inbox?issue=WEB-130"}); !tr.OK {
+		t.Fatalf("%+v", tr.Failure)
+	}
+	tr = runQuery(t, "InboxIssueIsWeb130", &urlBackend{url: "http://app/inbox?issue=WEB-131"})
+	if tr.OK {
+		t.Fatal("the page is at issue WEB-131")
+	}
+	has(t, tr.Failure.Want, "Inbox[issue=\"WEB-130\"]")
+	has(t, tr.Failure.Saw, "/inbox?issue=WEB-131")
+	// The app sets the query a moment after the load: the state waits for it.
+	b = &urlBackend{url: "http://app/inbox", then: "http://app/inbox?issue=WEB-130", after: 300 * time.Millisecond}
+	if tr := runQuery(t, "InboxIssueIsWeb130", b); !tr.OK {
+		t.Fatalf("a query that arrives 300ms after the load: %+v", tr.Failure)
+	}
+	// A bound capture is compared afterwards.
+	if tr := runQuery(t, "InboxIssueBoundThenCompared", &urlBackend{url: "http://app/inbox?issue=WEB-130"}); !tr.OK {
+		t.Fatalf("%+v", tr.Failure)
+	}
+	b = &urlBackend{url: "http://app/inbox?issue=WEB-130", then: "http://app/inbox?issue=WEB-9", afterReads: 1}
+	if tr := runQuery(t, "InboxIssueBoundThenCompared", b); tr.OK {
+		t.Fatal("the second read of $issue is another issue")
+	}
+}
+
+// A route parameter still binds as before.
+func TestDriverStillReadsRouteParameters(t *testing.T) {
+	tr := runQuery(t, "TeamIssue", &urlBackend{url: "http://app/issue/WEB-7"})
+	if !tr.OK || tr.Results["id"] != "WEB-7" {
+		t.Fatalf("%+v %v", tr.Failure, tr.Results)
+	}
+}
+
+// Recognition reads the query by the same rule, off the navigation's URL.
+func TestAtReadsViewPropertiesFromTheQueryInARecord(t *testing.T) {
+	l := loadNav(t, querySignals)
+	with := func(raw string) *Record {
+		return rec([]*Event{loadEv(0, "http://app/", "Home"), navEv(50, NavReplaced, raw, "Inbox")})
+	}
+	res := l.RecognizeSignal(with("http://app/inbox?issue=WEB-130&fixture=seed"), "InboxIssue")
+	if len(res.Matches) != 1 || res.Matches[0].Binds["issue"] != "WEB-130" {
+		t.Fatalf("%+v %v", res.Matches, res.Why)
+	}
+	// With no query the driver binds ""; so does the recognizer.
+	res = l.RecognizeSignal(rec([]*Event{loadEv(0, "http://app/inbox?fixture=seed", "Inbox")}), "InboxIssue")
+	if len(res.Matches) != 1 || res.Matches[0].Binds["issue"] != "" {
+		t.Fatalf("%+v %v %v", res.Matches, res.Why, res.Unjudged)
+	}
+	if res := l.RecognizeSignal(with("http://app/inbox?issue=WEB-131"), "InboxIssueIsWeb130"); len(res.Matches) != 0 {
+		t.Fatalf("WEB-131 is not WEB-130: %+v", res.Matches)
+	}
+	if res := l.RecognizeSignal(with("http://app/inbox?issue=WEB-130"), "InboxIssueIsWeb130"); len(res.Matches) != 1 {
+		t.Fatalf("%v", res.Why)
 	}
 }

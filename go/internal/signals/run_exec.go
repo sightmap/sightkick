@@ -560,65 +560,6 @@ func (r *Runner) timingNote(n *Node) string {
 	return " (" + strings.Join(parts, ", ") + ")"
 }
 
-// at checks the route of a view with parameters, binding what the URL holds.
-func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
-	v := r.viewByName(st.Query.Parts[0].Name)
-	if v == nil {
-		return failf("no view %q in the corpus", st.Query.Parts[0].Name)
-	}
-	path, _, _ := strings.Cut(v.Route, "?")
-	segs := strings.Split(path, "/")
-	vals := map[string]string{}
-	var unbound []readBind
-	for _, pr := range st.Query.Parts[0].Preds {
-		if pr.Val != nil && pr.Val.Capture != "" {
-			if x, ok := f.lookup(pr.Val.Capture); ok {
-				vals[pr.Prop] = x.S
-			} else {
-				unbound = append(unbound, readBind{0, pr.Prop, pr.Val.Capture})
-			}
-			continue
-		}
-		x, err := substVal(pr.Val, f)
-		if err != nil {
-			return err
-		}
-		vals[pr.Prop] = x
-	}
-	for i, seg := range segs {
-		if m := routeParamRe.FindStringSubmatch(seg); m != nil {
-			if x, ok := vals[m[1]]; ok {
-				segs[i] = x
-			} else {
-				segs[i] = "*"
-			}
-		}
-	}
-	glob := strings.Join(segs, "/")
-	res, err := r.B.Expect("", ExpectOpts{URL: glob, Timeout: w.Timeout, For: w.For, NotBefore: w.NotBefore})
-	if err != nil {
-		return err
-	}
-	if !res.OK {
-		return &failure{want: "the route " + glob + r.timingNote(n), saw: res.Msg}
-	}
-	if len(unbound) > 0 {
-		page, err := r.B.Page()
-		if err != nil {
-			return err
-		}
-		u, _ := url.Parse(page.URL)
-		bound, _ := routeParamValues(path, u.Path)
-		for _, rb := range unbound {
-			if err := r.bindVal(f, rb.capture, str(bound[rb.prop])); err != nil {
-				return err
-			}
-		}
-	}
-	ts.Did = "route " + glob
-	return nil
-}
-
 // historyState waits for the page's most recent navigation to have been the
 // push or replace the state names. "Most recent" is literal: a redirect after a
 // load is the navigation, and the load before it no longer is. `hold:` asks for
