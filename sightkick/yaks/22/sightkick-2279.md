@@ -1,0 +1,21 @@
+---
+id: sightkick-2279
+title: 'signals run --human: pace acts within a procedure and pass --human to sightmap'
+status: hairy
+type: feature
+priority: 3
+created: '2026-12-16T22:03:38Z'
+tags:
+- doppelganger
+---
+
+The sightkick half of sightmap-71d0 (human-like input in `sightmap browser`).
+
+`signals run` (and `check`) can perform several acts in one procedure, and today they go back to back: `internal/signals/backend.go` starts one `sightmap browser click|hover|fill|keys` process per act, with no pause in between. A person pauses between acts, so sightkick owns the pacing *between* acts, and sightmap owns the motion *within* one.
+
+- Add `--human` (and `--seed N`) to `signals run`/`check`. With it, sightkick puts a seeded, jittered pause between consecutive acts. A first cut could be a lognormal of a few hundred ms to a couple of seconds, longer after a navigation or a reveal, and nothing after a wait-only step.
+- Pass `--human` plus a seed derived per act down to each `sightmap browser` call. That is the only way it is switched on, with no environment variable, so there is one way to do it (Joel, on sightmap-71d0).
+- Callers that drive whole steps (fs-simulacra's executor) only add the flag. The harness's own think-time pause (the persona's dwell) stays between steps and is separate from this.
+- Think about timeouts: a humanised act takes seconds, so `--wait-ms`-style budgets need to allow for it.
+
+Depends on the `sightmap browser --human` flag (sightmap-71d0).
