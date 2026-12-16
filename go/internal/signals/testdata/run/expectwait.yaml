@@ -1,0 +1,50 @@
+# An expect: that says how long the app may take is watched that long (expect_wait_test.go).
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  - name: Click
+    match: {click: AddButton}
+
+  # The app shows "empty" some time after the click.
+  - name: ShowsEmptyWithin3s
+    match:
+      seq:
+        - click: AddButton
+        - state: 'ListStatus[status=empty]'
+          within: 3s
+
+  - name: ShowsEmpty
+    match:
+      seq:
+        - click: AddButton
+        - state: 'ListStatus[status=empty]'
+
+  # No events: a sequence of states in time, not a conjunction on the settled page.
+  - name: LoadingThenEmpty
+    match:
+      seq:
+        - state: 'ListStatus[status=loading]'
+          within: 1s
+        - state: 'ListStatus[status=empty]'
+          within: 8s
+
+checks:
+  - name: late-but-within
+    drive: {signal: Click}
+    expect: {signal: ShowsEmptyWithin3s}
+
+  - name: never
+    drive: {signal: Click}
+    expect: {signal: ShowsEmptyWithin3s}
+
+  - name: untimed
+    drive: {signal: Click}
+    expect: {signal: ShowsEmpty}
+
+  - name: loads-then-empties
+    expect: {signal: LoadingThenEmpty}
