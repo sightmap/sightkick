@@ -19,6 +19,7 @@ type fakeBackend struct {
 	cmds    []string
 	filled  string
 	onClick func(f *fakeBackend, q string)
+	onHover func(f *fakeBackend, q string)
 	onFill  func(f *fakeBackend, q, v string)
 	expect  func(q string, o ExpectOpts) ExpectResult
 	rows    func(q string, props []string) []map[string]string
@@ -41,6 +42,13 @@ func (f *fakeBackend) Click(q string) error {
 	f.cmds = append(f.cmds, "click "+q)
 	if f.onClick != nil {
 		f.onClick(f, q)
+	}
+	return nil
+}
+func (f *fakeBackend) Hover(q string) error {
+	f.cmds = append(f.cmds, "hover "+q)
+	if f.onHover != nil {
+		f.onHover(f, q)
 	}
 	return nil
 }

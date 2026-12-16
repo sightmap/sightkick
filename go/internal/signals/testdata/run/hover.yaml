@@ -1,0 +1,38 @@
+# `hover:`, a caused event like `click:` (hover_test.go). On todo's corpus a row's delete button is
+# taken as one the app shows only while the row is hovered; nothing here describes todo itself.
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, hover, input, key, navigate, reload, end]
+    observes: [click, hover, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+  clicks-only:
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+  analytics:
+    causes: []
+    observes: [click, hover, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  # Hover the row, and its delete button is there to click (the driver waits for the click's
+  # target to be actionable). $id binds on the hover: a parameter.
+  - name: DeleteByHover
+    match:
+      seq:
+        - hover: 'TodoItem[id=$id]'
+          gate: 'TodoItem[id=$id][completed=false]'
+        - click: 'TodoItem[id=$id] TodoDeleteButton'
+        - response: 'DeleteTodo[status=204]'
+          within: 3s
+
+  # Strict: the delete's response comes right after the click. A hover the pattern doesn't name,
+  # logged by a recorder in between, is not something that happened to the page.
+  - name: DeleteRightAway
+    match:
+      next:
+        - click: 'TodoItem[id=$id] TodoDeleteButton'
+        - response: 'DeleteTodo[status=204]'
+
+checks:
+  - name: delete-by-hover
+    drive: {signal: DeleteByHover, with: {id: n1}}

@@ -179,6 +179,9 @@ func (r *resolver) environments() {
 				r.s.unknown(e.Pos, "resolve.cause-kind", "event kind", t, causeTokens, "in `causes:` (only these can be caused)")
 			}
 		}
+		if e.Platform == PlatformIOS && contains(e.Causes, string(KHover)) {
+			r.s.errorf(e.Pos, "resolve.platform-hover", "environment %q is an iOS environment and causes `hover`: a touch screen has no pointer to rest over anything", e.Name)
+		}
 		for _, t := range e.Observes {
 			if !contains(observeTokens, t) {
 				r.s.unknown(e.Pos, "resolve.observe-kind", "event or state kind", t, observeTokens, "in `observes:`")

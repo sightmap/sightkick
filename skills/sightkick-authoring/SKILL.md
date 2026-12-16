@@ -310,6 +310,30 @@ The line is *signals versus testing*: a signal says what the app does and could 
 recording; nothing in it names a seed value, a hook or a fault. The look of an app is not a layer of
 its own: it is checks like any other, over computed-style predicates (below).
 
+**Hover** is an event like `click`: `hover: QUERY` moves the pointer over the matched component
+and leaves it there, for what a page shows only while something is hovered (a card's quick-add
+button, a row's delete icon, a menu that opens on hover). It takes the same modifiers as `click`
+(`gate:`, `within:`, `after:`, `as:`), a capture in its query binds a parameter, and the CLI driver
+performs it with `sightmap browser hover` once the target is actionable. An environment that
+drives it lists `hover` in `causes:`; an iOS environment (`platform: ios`) can't, since a
+touch screen has no pointer to rest over anything.
+
+```yaml
+- name: QuickAdd
+  match:
+    seq:
+      - hover: 'ProductCard[product_slug=$slug]'
+      - click: 'ProductCard[product_slug=$slug] QuickAddButton'
+      - state: 'CartButton[item_count=$before]'
+        negate: true
+        within: 3s
+```
+
+Recognized from a capture's `hover` actions (`docs/capture-format.md`), which `sightmap browser
+watch` does not record: it samples state, not the pointer. A recorder that logs hovers can add
+them; one that doesn't leaves a hover-led signal with no natural instance, never a failure. A
+hover a pattern doesn't name doesn't interrupt a drive the way another click does.
+
 **A precondition** is a state a check starts from, in the signal grammar. It may capture and extend
 another:
 
@@ -352,8 +376,8 @@ left are sightkick's; everything on the right is the app's (or a generic driver'
 environments:
   test-cli:
     viewport: {width: 1280, height: 800}      # optional: the browser size this environment runs at
-    causes: [click, input, key, submit, navigate, reload, end]
-    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+    causes: [click, hover, input, key, submit, navigate, reload, end]
+    observes: [click, hover, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
     establish:
       OnList:    {url: '/?fixture=seed'}      # load a URL (an app hook)
       EmptyList: {http: {method: POST, path: '/api/__fixture__?name=empty'}}   # call an endpoint

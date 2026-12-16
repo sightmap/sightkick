@@ -559,7 +559,7 @@ func (p *parser) node(n *yaml.Node, path string) *Node {
 		if v, ok := m.take("with"); ok {
 			nd.With = p.with(v, join(path, "with"))
 		}
-	case KClick, KInput, KSubmit, KAppear, KVanish:
+	case KClick, KHover, KInput, KSubmit, KAppear, KVanish:
 		nd.Query = p.queryFrom(hv, hp, QComponent)
 	case KKey:
 		nd.Name, _ = p.str(hv, hp, "`key`")
