@@ -458,11 +458,16 @@ func (r *Runner) isInput(child *Frame, key string) bool {
 	return ok && (kind == CParam || kind == CBranch || kind == CRead || kind == CList && (of == CParam || of == CRead))
 }
 
-// leave unifies what the part yielded with the caller's captures.
+// leave unifies what the part yielded with the caller's captures. What a part
+// yields is what it bound (a result), what its `yields:` names, and a read the
+// caller asked for with a capture nothing has bound yet: `with: {until: $until}`
+// (or `yields: {until: $until}`) on a call, where `until` is read off the page
+// inside, is how the caller learns it. The capture is then bound, and every
+// later step compares with it.
 func (r *Runner) leave(s *Step) error {
 	var pending []Bind
 	for _, b := range s.Binds {
-		if b.Val != nil && !r.isInput(s.Child, b.Key) {
+		if b.Val != nil && r.returned(s, b) {
 			pending = append(pending, b)
 		}
 	}
@@ -486,6 +491,34 @@ func (r *Runner) leave(s *Step) error {
 		}
 	}
 	return r.fin(ts, nil)
+}
+
+// returned says whether a call's bind carries a value back from the part: a
+// result, a capture of the signal's own `yields:`, or a read the caller has no
+// value for (a parameter it has none for is an error elsewhere, not a yield).
+func (r *Runner) returned(s *Step, b Bind) bool {
+	if !r.isInput(s.Child, b.Key) || r.yielded(s.Child, b.Key) {
+		return true
+	}
+	kind, of, _ := r.L.r.lookupAny(s.Child.info, b.Key)
+	read := kind == CRead || kind == CList && of == CRead
+	if !read || b.Val == nil || b.Val.Capture == "" {
+		return false
+	}
+	_, bound := s.Frame.lookup(b.Val.Capture)
+	return !bound
+}
+
+// yielded says whether the signal the frame is of names key in its `yields:`.
+func (r *Runner) yielded(f *Frame, key string) bool {
+	if sg := r.L.r.sigs[f.Sig]; sg != nil && sg.YieldsSet {
+		for _, y := range sg.Yields {
+			if y.Name == key {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // yieldValue reads a signal's yield from the frame it ran in.
