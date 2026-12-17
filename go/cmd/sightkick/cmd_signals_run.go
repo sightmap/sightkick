@@ -96,16 +96,9 @@ func runSignalsRun(out, errOut io.Writer, args []string) error {
 		return fail(err)
 	}
 	b := mk()
-	if *human {
-		cb, ok := b.(*signals.CLIBackend)
-		if !ok {
-			return fail(errors.New("--human drives `sightmap browser` only; this environment is not a web one"))
-		}
-		s := *seed
-		if s == 0 {
-			s = time.Now().UnixNano()
-		}
-		cb.Human = signals.NewHumanPace(s)
+	cb, isCLI := b.(*signals.CLIBackend)
+	if *human && !isCLI {
+		return fail(errors.New("--human drives `sightmap browser` only; this environment is not a web one"))
 	}
 	run := &signals.Runner{L: l, B: b, Base: url, Wait: time.Duration(*waitMs) * time.Millisecond}
 	if *given != "" || len(uses) > 0 {
@@ -126,6 +119,16 @@ func runSignalsRun(out, errOut io.Writer, args []string) error {
 	plan, err := signals.Invert(l, name, opts)
 	if err != nil {
 		return fail(err)
+	}
+	if *human {
+		// Paced from here, after any setup: a precondition or condition established through the UI
+		// runs at machine speed and does not use up the pace, so the procedure's first act has no
+		// pause before it and its acts get the same seeds whatever the setup did.
+		s := *seed
+		if s == 0 {
+			s = time.Now().UnixNano()
+		}
+		cb.Human = signals.NewHumanPace(s)
 	}
 	tr := run.Run(plan)
 	tr.Params = opts.Params
