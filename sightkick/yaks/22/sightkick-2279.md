@@ -31,3 +31,9 @@ moved: hairy -> shaving
 *delta:Doppelganger*
 
 Built: `signals run --human --seed` on branch `joel/human-pace` (bc13bb0, local). Pauses between acts plus `--human --seed N` per sightmap call; `TestHumanPacePausesBetweenActs`. Used end to end by fs-simulacra run s4001-20261217T020008 (23 steps ok). `signals check` doesn't take --human yet. Details on sightmap-71d0.
+
+#### 2026-12-17T02:27:49Z
+
+*delta:Doppelganger*
+
+PR: sightmap/sightkick#50 (branch joel/human-pace, changeset signals-run-human.md, minor). Depends on sightmap/sightmap#625.
