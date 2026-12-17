@@ -37,3 +37,9 @@ Built: `signals run --human --seed` on branch `joel/human-pace` (bc13bb0, local)
 *delta:Doppelganger*
 
 PR: sightmap/sightkick#50 (branch joel/human-pace, changeset signals-run-human.md, minor). Depends on sightmap/sightmap#625.
+
+#### 2026-12-17T16:43:14Z
+
+*delta:Doppelganger*
+
+Released in sightkick v0.10.0 (#50 signals run --human; Version Packages #48).
