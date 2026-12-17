@@ -25,3 +25,9 @@ Depends on the `sightmap browser --human` flag (sightmap-71d0).
 *Joel Webber · kind: move · from: hairy · to: shaving*
 
 moved: hairy -> shaving
+
+#### 2026-12-17T02:11:15Z
+
+*delta:Doppelganger*
+
+Built: `signals run --human --seed` on branch `joel/human-pace` (bc13bb0, local). Pauses between acts plus `--human --seed N` per sightmap call; `TestHumanPacePausesBetweenActs`. Used end to end by fs-simulacra run s4001-20261217T020008 (23 steps ok). `signals check` doesn't take --human yet. Details on sightmap-71d0.
