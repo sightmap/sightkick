@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"math/rand"
 	"net/http"
 	"net/url"
 	"os"
@@ -169,6 +171,9 @@ type CLIBackend struct {
 	Bin       string // the sightmap binary
 	CorpusDir string // absolute
 	Dir       string // working directory for sightmap
+	// Human, when set, makes the acts human-like: a pause between one act and the
+	// next, and `--human --seed N` on each sightmap input command.
+	Human *HumanPace
 
 	mu  sync.Mutex
 	log []string
@@ -237,18 +242,63 @@ func (b *CLIBackend) act(args ...string) error {
 	return nil
 }
 
-func (b *CLIBackend) Click(q string) error { return b.act("browser", "click", q) }
-func (b *CLIBackend) Hover(q string) error { return b.act("browser", "hover", q) }
+// input runs a command that sends input to the page, paced and humanised when
+// b.Human is set.
+func (b *CLIBackend) input(args ...string) error {
+	if b.Human != nil {
+		args = append(args, b.Human.next()...)
+	}
+	return b.act(args...)
+}
+
+func (b *CLIBackend) Click(q string) error { return b.input("browser", "click", q) }
+func (b *CLIBackend) Hover(q string) error { return b.input("browser", "hover", q) }
 func (b *CLIBackend) Fill(q, v string) error {
 	// --clear replaces the field's contents, so a rerun sets the same value.
-	return b.act("browser", "fill", q, v, "--clear")
+	return b.input("browser", "fill", q, v, "--clear")
 }
 func (b *CLIBackend) Keys(key, focus string) error {
 	args := []string{"browser", "keys", key}
 	if focus != "" {
 		args = append(args, "--focus", focus)
 	}
-	return b.act(args...)
+	return b.input(args...)
+}
+
+// HumanPace paces the acts of a procedure the way a person spaces them (`signals
+// run --human`): a short, varied pause before every act but the first, and a seed
+// for each act's own human-like motion, which sightmap carries out (`--human
+// --seed N`). The pause between acts is sightkick's; the pointer path, scroll and
+// typing within one act are sightmap's. Everything comes from one seed, so a run
+// can be repeated.
+type HumanPace struct {
+	rng   *rand.Rand
+	acted bool
+	// Sleep waits out a pause; tests replace it.
+	Sleep func(time.Duration)
+}
+
+// NewHumanPace returns a pace seeded with seed.
+func NewHumanPace(seed int64) *HumanPace {
+	return &HumanPace{rng: rand.New(rand.NewSource(seed)), Sleep: time.Sleep}
+}
+
+// Gap draws the pause before the next act: a lognormal with a median of 600 ms,
+// held between 150 ms and 3 s (a glance at what changed, a moment to find the
+// next thing).
+func (h *HumanPace) Gap() time.Duration {
+	d := time.Duration(float64(600*time.Millisecond) * math.Exp(0.5*h.rng.NormFloat64()))
+	return max(150*time.Millisecond, min(3*time.Second, d))
+}
+
+// next pauses when an act came before, and returns the flags for the act about to
+// run.
+func (h *HumanPace) next() []string {
+	if h.acted {
+		h.Sleep(h.Gap())
+	}
+	h.acted = true
+	return []string{"--human", "--seed", strconv.FormatInt(h.rng.Int63()|1, 10)}
 }
 func (b *CLIBackend) Resize(w, h int) error {
 	return b.act("browser", "tabs", "resize", strconv.Itoa(w), strconv.Itoa(h))

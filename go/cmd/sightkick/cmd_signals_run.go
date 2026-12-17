@@ -27,6 +27,8 @@ func runSignalsRun(out, errOut io.Writer, args []string) error {
 	waitMs := fset.Int("wait-ms", 5000, "How long the driver waits for a target or an untimed event.")
 	asJSON := fset.Bool("json", false, "Print the trace as one JSON object instead of text.")
 	reset := fset.Bool("reset", false, "Clear storage and reload the app's home page before driving (implied by --given and --condition).")
+	human := fset.Bool("human", false, "Act like a person: a short, varied pause between the procedure's acts, and sightmap's --human pointer, scroll and typing within each (web only).")
+	seed := fset.Int64("seed", 0, "Seed for --human, so a run can be repeated (0: from the clock).")
 	fset.Usage = func() {
 		fmt.Fprintln(errOut, "usage: sightkick signals run <app-dir> <signal> [flags]")
 		fmt.Fprintln(errOut, "\nderive the procedure that performs a signal (parameters from --param, policy first)")
@@ -93,7 +95,19 @@ func runSignalsRun(out, errOut io.Writer, args []string) error {
 	if err != nil {
 		return fail(err)
 	}
-	run := &signals.Runner{L: l, B: mk(), Base: url, Wait: time.Duration(*waitMs) * time.Millisecond}
+	b := mk()
+	if *human {
+		cb, ok := b.(*signals.CLIBackend)
+		if !ok {
+			return fail(errors.New("--human drives `sightmap browser` only; this environment is not a web one"))
+		}
+		s := *seed
+		if s == 0 {
+			s = time.Now().UnixNano()
+		}
+		cb.Human = signals.NewHumanPace(s)
+	}
+	run := &signals.Runner{L: l, B: b, Base: url, Wait: time.Duration(*waitMs) * time.Millisecond}
 	if *given != "" || len(uses) > 0 {
 		su := run.Setup(*envName, *given, uses)
 		defer run.Teardown(su)
