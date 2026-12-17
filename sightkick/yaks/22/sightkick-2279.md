@@ -1,7 +1,7 @@
 ---
 id: sightkick-2279
 title: 'signals run --human: pace acts within a procedure and pass --human to sightmap'
-status: shaving
+status: shorn
 type: feature
 priority: 3
 created: '2026-12-16T22:03:38Z'
@@ -43,3 +43,9 @@ PR: sightmap/sightkick#50 (branch joel/human-pace, changeset signals-run-human.m
 *delta:Doppelganger*
 
 Released in sightkick v0.10.0 (#50 signals run --human; Version Packages #48).
+
+#### 2026-12-17T16:43:16Z
+
+*delta:Doppelganger · kind: move · from: shaving · to: shorn · thread: ksQQioEFr9_SRoyNMgG0_HUW_pLOALXeCZIBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: shaving -> shorn
