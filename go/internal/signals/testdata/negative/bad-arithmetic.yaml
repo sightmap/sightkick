@@ -1,0 +1,17 @@
+# want: expr.type (a list and a word in arithmetic, a single value where first() wants a list)
+version: 1
+signals:
+  - name: Bad
+    match:
+      seq:
+        - state: {list: TodoItem, field: text, as: $xs}
+          where: $xs + 1 == 2
+        - input: NewTodoField
+          value: $a
+          where: $a + 'x' == 1
+        - input: NewTodoField
+          value: $b
+          where: first($b) == 'x'
+        - input: NewTodoField
+          value: $c
+          where: contains($c, 'x') and $c - 1 == 2   # fine: a parameter may be a number

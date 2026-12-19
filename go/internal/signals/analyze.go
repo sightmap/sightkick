@@ -1,7 +1,9 @@
 package signals
 
 import (
+	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -519,6 +521,21 @@ func (w *walker) causes(n *Node, before bool) (bool, bool) {
 	return before, before
 }
 
+// listArgs is how many leading arguments of a list built-in are lists.
+var listArgs = map[string]int{"seq": 1, "set": 1, "count": 1, "sorted_by": 1, "before": 1, "first": 1, "same_relative_order": 2, "disjoint": 2}
+
+func isNumber(s string) bool {
+	_, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	return err == nil
+}
+
+func describeOperand(x *ExprNode) string {
+	if x.Kind == XList {
+		return "a list"
+	}
+	return fmt.Sprintf("%q", x.Text)
+}
+
 // checkExpr checks a `where:` against what is bound at that element.
 func (w *walker) checkExpr(n *Node, st *wstate, without bool) {
 	ex := n.Where
@@ -533,16 +550,27 @@ func (w *walker) checkExpr(n *Node, st *wstate, without bool) {
 		if x == nil {
 			return
 		}
-		if x.Kind == XCall {
-			need := 0
-			switch x.Text {
-			case "seq", "set", "count", "sorted_by", "before":
-				need = 1
-			case "same_relative_order":
-				need = 2
+		if x.Kind == XBin && (x.Text == "+" || x.Text == "-") {
+			// Arithmetic reads numbers: a list, or a word that isn't one, is
+			// a mistake (it would evaluate to "not a number", which no
+			// comparison holds for).
+			for _, a := range x.Args {
+				switch {
+				case a.Kind == XList, a.Kind == XStr && !isNumber(a.Text):
+					w.a.s.errorf(ex.Pos, "expr.type", "`%s` reads numbers, but %s is not one", x.Text, describeOperand(a))
+				case a.Kind == XCap:
+					if c := st.bound[a.Text]; c != nil && c.Kind == CList && c.Name != "" && c.Source != "" {
+						w.a.s.errorf(ex.Pos, "expr.type", "`%s` reads numbers, but `$%s` is a list (count($%s) is its number)", x.Text, a.Text, a.Text)
+					}
+				}
 			}
-			for i := 0; i < need && i < len(x.Args); i++ {
+		}
+		if x.Kind == XCall {
+			for i := 0; i < listArgs[x.Text] && i < len(x.Args); i++ {
 				a := x.Args[i]
+				if a.Kind == XList && i > 0 && x.Text == "disjoint" {
+					continue // a list written out: disjoint($ids, ['z'])
+				}
 				if a.Kind != XCap {
 					w.a.s.errorf(ex.Pos, "expr.type", "%s() reads a list: argument %d must be a list capture such as `$xs`", x.Text, i+1)
 					continue

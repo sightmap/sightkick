@@ -16,7 +16,7 @@
 ⚠ [no-failure] UpdateTodo: PATCH /api/todos/:id: no signal has a `response:` of it with a failing status
 ⚠ [no-failure] DeleteTodo: DELETE /api/todos/:id: no signal has a `response:` of it with a failing status
 ⚠ [no-failure] ClearCompleted: POST /api/todos/clear-completed: no signal has a `response:` of it with a failing status
-⚠ [unordered] TodoItem: read as a list by ChooseFilter, EmptyFilter, but no checked signal reads its order (seq, before, sorted_by, same_relative_order)
+⚠ [unordered] TodoItem: read as a list by ChooseFilter, EmptyFilter, but no checked signal reads its order (seq, first, before, sorted_by, same_relative_order)
 ⚠ [unread] NewTodoField.placeholder: component property that no signal reads
 ⚠ [unread] AddButton.label: component property that no signal reads
 ⚠ [unread] TodoListBody: component that no signal reads

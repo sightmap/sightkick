@@ -14,7 +14,8 @@ import (
 //	or      := and ('or' and)*
 //	and     := not ('and' not)*
 //	not     := 'not' not | cmp
-//	cmp     := term (('==' | '!=' | '<' | '<=' | '>' | '>=') term)?
+//	cmp     := sum (('==' | '!=' | '<' | '<=' | '>' | '>=') sum)?
+//	sum     := term (('+' | '-') term)*
 //	term    := number | 'string' | "string" | $capture | name | name '(' args ')' | '[' args ']' | '(' expr ')'
 //
 // A bare `name` is a field of the element the `where:` sits on (`level` of a
@@ -52,10 +53,12 @@ type ExprNode struct {
 	Args []*ExprNode // call args, list items, bin operands (2), not operand (1)
 }
 
-// Scalar and list built-ins. Every one is total.
+// Scalar and list built-ins, with their arity. Every one is total. `contains`
+// reads its first argument as a list (membership) when it is one, and as a
+// string (substring) otherwise.
 var (
-	scalarFuncs = map[string]int{"trim": 1, "lower": 1, "len": 1}
-	listFuncs   = map[string]int{"seq": 2, "set": 2, "count": 1, "sorted_by": 2, "before": 3, "same_relative_order": 2}
+	scalarFuncs = map[string]int{"trim": 1, "lower": 1, "len": 1, "contains": 2}
+	listFuncs   = map[string]int{"seq": 2, "set": 2, "count": 1, "sorted_by": 2, "before": 3, "same_relative_order": 2, "first": 1, "disjoint": 2}
 )
 
 func funcNames() []string {
@@ -84,6 +87,11 @@ func lex(s string) ([]token, error) {
 			i++
 		case c == '(' || c == ')' || c == '[' || c == ']' || c == ',':
 			out = append(out, token{kind: string(c), pos: i})
+			i++
+		case c == '+' || (c == '-' && !(i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9' && !endsValue(out))):
+			// `-` before a digit is a negative number only where a value can
+			// start: after a value (`$n -1`, `$n-1`) it is subtraction.
+			out = append(out, token{kind: "arith", text: string(c), pos: i})
 			i++
 		case c == '=' || c == '!' || c == '<' || c == '>':
 			j := i + 1
@@ -144,6 +152,19 @@ func lex(s string) ([]token, error) {
 		}
 	}
 	return append(out, token{kind: "eof", pos: len(s)}), nil
+}
+
+// endsValue says whether the tokens so far end in a value, so that a `-` after
+// them is an operator.
+func endsValue(toks []token) bool {
+	if len(toks) == 0 {
+		return false
+	}
+	switch toks[len(toks)-1].kind {
+	case "num", "str", "cap", "name", ")", "]":
+		return true
+	}
+	return false
 }
 
 func isIdentByte(c byte) bool {
@@ -232,13 +253,13 @@ func (e *exprParser) not() (*ExprNode, error) {
 }
 
 func (e *exprParser) cmp() (*ExprNode, error) {
-	l, err := e.term()
+	l, err := e.sum()
 	if err != nil {
 		return nil, err
 	}
 	if t := e.peek(); t.kind == "op" {
 		e.next()
-		r, err := e.term()
+		r, err := e.sum()
 		if err != nil {
 			return nil, err
 		}
@@ -248,6 +269,19 @@ func (e *exprParser) cmp() (*ExprNode, error) {
 		}
 	}
 	return l, nil
+}
+
+// sum is left-associative: `$a - $b + 1` is `($a - $b) + 1`.
+func (e *exprParser) sum() (*ExprNode, error) {
+	l, err := e.term()
+	for err == nil && e.peek().kind == "arith" {
+		op := e.next().text
+		var r *ExprNode
+		if r, err = e.term(); err == nil {
+			l = &ExprNode{Kind: XBin, Text: op, Args: []*ExprNode{l, r}}
+		}
+	}
+	return l, err
 }
 
 func (e *exprParser) term() (*ExprNode, error) {

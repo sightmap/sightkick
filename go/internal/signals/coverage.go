@@ -517,7 +517,7 @@ func corpusRequests(c *sm.Corpus) []sm.RequestDef {
 
 // orderFuncs are the list predicates that care about order; `set` and `count`
 // don't.
-var orderFuncs = map[string]bool{"seq": true, "sorted_by": true, "before": true, "same_relative_order": true}
+var orderFuncs = map[string]bool{"seq": true, "sorted_by": true, "before": true, "same_relative_order": true, "first": true}
 
 func (c *coverage) unordered() []Finding {
 	type use struct {
@@ -564,7 +564,7 @@ func (c *coverage) unordered() []Finding {
 	for _, comp := range order {
 		if u := uses[comp]; !u.ordered {
 			out = append(out, Finding{Kind: CovUnordered, Subject: comp, Pos: Pos{},
-				Detail: "read as a list by " + strings.Join(u.sigs, ", ") + ", but no checked signal reads its order (seq, before, sorted_by, same_relative_order)"})
+				Detail: "read as a list by " + strings.Join(u.sigs, ", ") + ", but no checked signal reads its order (seq, first, before, sorted_by, same_relative_order)"})
 		}
 	}
 	return out
