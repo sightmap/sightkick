@@ -451,3 +451,97 @@ func TestCLIBackendDrainsNavigations(t *testing.T) {
 		t.Error("the persisted script must keep the log")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// the page a record begins on
+
+const landSignals = `version: 1
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+signals:
+  - name: OnATab
+    match:
+      seq:
+        - state: {at: 'Issues[team=$team][tab=$tab]'}
+        - click: AddButton
+    yields: {tab: $tab}
+  - name: GoesHome
+    match:
+      seq:
+        - navigate: Home
+        - click: AddButton
+  - name: Click
+    match: {click: AddButton}
+checks:
+  - name: lands-on-a-tab
+    drive: {signal: Click}
+    expect: {signal: OnATab}
+  - name: ends-on-a-tab
+    expect: {state: {at: 'Issues[tab=active]'}}
+  - name: lands-home
+    drive: {signal: Click}
+    expect: {state: {at: Home}}
+`
+
+// pageAt is a page that is somewhere when the drive starts: what a `url:`
+// binding's load left.
+type pageAt struct {
+	*fakeBackend
+	url string
+}
+
+func (p pageAt) Page() (PageInfo, error) { return PageInfo{URL: p.url}, nil }
+
+// A check whose `given:` was set up by a load has no navigation of the drive's
+// to say where the page was. The record begins with the page the setup left, so
+// `{at: VIEW}` reads it: before the first event, and as the settled page.
+func TestRecordBeginsOnTheLandedPage(t *testing.T) {
+	l := loadNav(t, landSignals)
+	run := func(name, url string) *CheckResult {
+		f := &fakeBackend{}
+		return (&Checker{R: newRunnerOn(l, pageAt{f, url}, f)}).Run(l.CheckNamed(name))
+	}
+	if res := run("lands-on-a-tab", "http://app/team/WEB/backlog?fixture=seed"); res.Status != StatusPass {
+		t.Fatalf("%s: %+v", res.Status, res.Problems)
+	}
+	if res := run("lands-on-a-tab", "http://app/"); res.Status != StatusFail {
+		t.Fatalf("a page at Home is not on a tab: %s %+v", res.Status, res.Problems)
+	}
+	if res := run("ends-on-a-tab", "http://app/team/WEB/active"); res.Status != StatusPass {
+		t.Fatalf("a drive-less check reads the settled page: %s %+v", res.Status, res.Problems)
+	}
+	// The drive's click is the only thing the person did: landing isn't an event
+	// the drive caused, and a pattern's `navigate:` doesn't take it for one.
+	res := run("lands-home", "http://app/")
+	if res.Status != StatusPass {
+		t.Fatalf("%s: %+v", res.Status, res.Problems)
+	}
+	ev := res.Record.Events[0]
+	if ev.Kind != KNavigate || ev.Nav != NavLanded || ev.URL != "http://app/" || ev.Target == nil || ev.Target.Parts[0].Name != "Home" || userAction(ev) {
+		t.Errorf("the record begins with %+v", ev)
+	}
+	if got := l.RecognizeSignal(rec([]*Event{ev, click(t, 100, "AddButton")}), "GoesHome"); len(got.Matches) != 0 {
+		t.Fatalf("the landing is not a `navigate:`: %+v", got.Matches)
+	}
+}
+
+// A capture says the page it began on with `url`.
+func TestCaptureBeginsOnItsURL(t *testing.T) {
+	l := loadNav(t, landSignals)
+	c := &SessionCapture{Start: at(0).UnixMilli(), URL: "http://app/team/WEB/all", Actions: []CaptureAction{{At: at(500).UnixMilli(), Kind: KClick, Target: "AddButton"}}}
+	r, err := l.Record(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := l.RecognizeSignal(r, "OnATab")
+	if len(res.Matches) != 1 || res.Matches[0].Binds["tab"] != "all" {
+		t.Fatalf("%v %v", res.Why, res.Unjudged)
+	}
+	c.URL = ""
+	r, _ = l.Record(c)
+	if res := l.RecognizeSignal(r, "OnATab"); len(res.Matches) != 0 || len(res.Unjudged) == 0 {
+		t.Fatalf("a capture that says nothing about where it began can't judge: %+v", res)
+	}
+}

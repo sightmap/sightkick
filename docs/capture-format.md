@@ -10,6 +10,7 @@ and does the rest.
 ```jsonc
 {
   "start": 1700000000000,            // Unix ms; the session's first moment
+  "url": "http://localhost:6996/",   // optional: the page the session began on
   "actions":  [ ... ],               // what the person did
   "network":  [ ... ],               // requests and responses
   "console":  [ ... ],               // console output and exceptions
@@ -41,6 +42,10 @@ it and otherwise ignored: unlike a click it doesn't end the span of the action b
 under strict `next:` matching it is skipped like a derived edge, so a recorder may log every
 hover without splitting drives or breaking a `next:` match. `sightmap browser watch` records no
 actions at all, so a recorder built on it adds hovers itself or has none.
+
+A capture that does not begin with a `navigate` says the page it began on in the top-level `"url"`:
+that is where `{at: VIEW}` reads before the first action. (It is not an action and no `navigate:`
+matches it.)
 
 A `navigate` may also carry `"url"` (where the page went, absolute) and `"history"`:
 

@@ -366,6 +366,12 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 	}
 
 	rec := NewRecord(r.Now())
+	// The page the drive begins on is where `{at: VIEW}` reads before the drive
+	// has navigated anywhere: a `url:` binding landed it (setup's load isn't the
+	// drive's).
+	if page, err := r.B.Page(); err == nil && page.URL != "" {
+		rec.Add(landedEvent(l, rec.Start, page.URL))
+	}
 	r.OnAct = func(e *Event) { rec.Add(e) }
 	r.navLog, r.acts = nil, nil
 	defer func() { r.OnAct, r.navLog = nil, nil }()

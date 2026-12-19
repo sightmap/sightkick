@@ -848,3 +848,15 @@ func (r *Runner) viewForURL(u string) *sm.ViewDef {
 	}
 	return r.L.Corpus.ViewForURL(u)
 }
+
+// landedEvent is the page a record begins on, as a navigate event nobody made
+// (NavLanded), at the record's start.
+func landedEvent(l *Loaded, at time.Time, rawURL string) *Event {
+	ev := &Event{At: at, Kind: KNavigate, Nav: NavLanded, URL: rawURL, Desc: "the page began at " + requestURI(rawURL)}
+	if l.Corpus != nil {
+		if v := l.Corpus.ViewForURL(rawURL); v != nil {
+			ev.Target = viewTarget(v.Name)
+		}
+	}
+	return ev
+}

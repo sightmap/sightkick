@@ -1164,7 +1164,7 @@ func (m *matcher) evMatch(n *Node, ev *Event, c *mctx) (map[string]string, bool)
 	if n.Kind == KAppear || n.Kind == KVanish {
 		return edgeBinds(n, ev, c)
 	}
-	if ev.Kind != n.Kind {
+	if ev.Kind != n.Kind || (ev.Nav == NavLanded && n.Kind == KNavigate) {
 		return nil, false
 	}
 	switch n.Kind {

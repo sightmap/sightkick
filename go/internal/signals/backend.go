@@ -107,6 +107,11 @@ const (
 	NavPushed    = "pushed"
 	NavReplaced  = "replaced"
 	NavTraversed = "traversed"
+	// NavLanded is not a navigation: it is the page the record begins on (what
+	// setup left, or the first document of a capture). It tells `{at: VIEW}`
+	// where the page was before anything the record holds happened, and is
+	// otherwise not an event: no `navigate:` matches it and nobody did it.
+	NavLanded = "landed"
 )
 
 // Navigation is one change the page made to its session history inside a

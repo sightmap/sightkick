@@ -82,7 +82,10 @@ func (r *Record) MarshalJSON() ([]byte, error) {
 // capture is not a Record: the logs still have to be classified by the corpus,
 // which is what Record does.
 type SessionCapture struct {
-	Start   int64           `json:"start"`
+	Start int64 `json:"start"`
+	// URL is the page the session began on, when it did not begin with a
+	// `navigate` action: where `{at: VIEW}` reads before the first one.
+	URL     string          `json:"url,omitempty"`
 	Actions []CaptureAction `json:"actions"`
 	Network []NetEntry      `json:"network"`
 	Console []ConsoleEntry  `json:"console"`
@@ -138,6 +141,9 @@ func (l *Loaded) Record(c *SessionCapture) (*Record, error) {
 		return nil, fmt.Errorf("the corpus could not be loaded")
 	}
 	rec := NewRecord(time.UnixMilli(c.Start))
+	if c.URL != "" {
+		rec.Add(landedEvent(l, rec.Start, c.URL))
+	}
 	for i, a := range c.Actions {
 		e := &Event{At: time.UnixMilli(a.At), Kind: a.Kind, Key: a.Key, Value: a.Value, URL: a.URL, Nav: a.History}
 		switch a.Kind {
