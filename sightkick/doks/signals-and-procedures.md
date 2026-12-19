@@ -1744,3 +1744,9 @@ samples removed, nothing passes or fails (0 of 12 judged); with coverage ending 
 - A mutation observer can miss a state shorter than one read (tens of ms on a big page); documented
   in `browser watch`. A recorder should treat very short states as unwatched.
 - A Fullstory adapter: produce the capture from its DOM stream (`docs/capture-format.md`, last section).
+
+#### 2026-12-19T17:05:55Z
+
+*batch-c*
+
+Brought up to date with the `tack` branch (batch-c): §2 (comparison operators, state `where:`, ancestor captures, `{at:}` query properties, storage/history, list rows, `hover`/`focus`/`blur`/`click at:`, a call carries reads back), §3 (arithmetic and `contains`/`first`/`disjoint`), §8 (a `where:` never chooses a value), §13 (navigating at any point, more caused events, history watcher once per session, `run --human`), §14 (`--file/--match/--shard`, page navigations and the landing page in the record, expect watched for `within:`, `hold:` over polled reads, storage), §19 (`extends:`, `establish` yields, `driver nth:`, `holds:` `where:`, the lint signature and `yields.unknown`), §20 (capture format additions).
