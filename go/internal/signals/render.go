@@ -39,6 +39,7 @@ func (r *Report) Render(w io.Writer) {
 	fmt.Fprintf(w, "\n## Captures\n")
 	for _, s := range r.Signals {
 		fmt.Fprintf(w, "\n%s\n", s.signature())
+		fmt.Fprintf(w, "  params: %s  reads: %s  results: %s\n", roles(s.Params), roles(s.Reads), roles(s.Results))
 		if len(s.Captures) == 0 {
 			fmt.Fprintln(w, "  (no captures)")
 		}
@@ -191,6 +192,14 @@ func dash(s string) string {
 		return "—"
 	}
 	return s
+}
+
+// roles lists the captures of one role for the signature line, `-` for none.
+func roles(names []string) string {
+	if len(names) == 0 {
+		return "-"
+	}
+	return strings.Join(names, ", ")
 }
 
 // signature renders `Name(params) → {yields}`.
