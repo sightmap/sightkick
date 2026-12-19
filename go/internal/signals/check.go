@@ -235,6 +235,103 @@ func describeObserved(n *Node) string {
 	return string(n.Kind) + " [" + strings.Join(parts, ", ") + "]"
 }
 
+// HoldWatches are the reads of the states the check's patterns ask to `hold:`.
+func (l *Loaded) HoldWatches(chk *Check) []Watch {
+	var out []Watch
+	seen := map[string]bool{}
+	sigs := map[string]bool{}
+	var visit func(n *Node)
+	visit = func(n *Node) {
+		walkNodes(n, func(x *Node, _ bool) {
+			if x.Kind == KSignal {
+				if sg := l.r.sigs[x.Name]; sg != nil && !sigs[x.Name] {
+					sigs[x.Name] = true
+					visit(sg.Match)
+				}
+				return
+			}
+			if x.Kind != KState || x.Hold == nil {
+				return
+			}
+			if w, ok := stateWatch(x.State); ok && !seen[w.Key] {
+				seen[w.Key] = true
+				out = append(out, w)
+			}
+		})
+	}
+	if chk.Expect != nil {
+		visit(chk.Expect)
+	}
+	for _, w := range chk.Without {
+		visit(w)
+	}
+	for _, cu := range chk.Condition {
+		if cu.Observed != nil {
+			visit(cu.Observed)
+		}
+	}
+	return out
+}
+
+// sampleHolds reads the states a check asks to hold, and only those, again and
+// again for as long as the longest hold lasts, once the page has settled. The
+// rounds of the settle read every watched query and are too far apart to show
+// half a second of a state (a hold's window opens at a read and has to be read
+// through to its end); a read of the few states that must hold is as quick as
+// the driver's own `--for` polling.
+func (c *Checker) sampleHolds(ws []Watch, d time.Duration, rec *Record) {
+	if len(ws) == 0 || d <= 0 {
+		return
+	}
+	r := c.R
+	end := r.Now().Add(d)
+	for {
+		for _, w := range ws {
+			if rows, err := readWatch(r.B, w); err == nil {
+				rec.Sample(w.Key, r.Now(), rows)
+			}
+		}
+		if !r.Now().Before(end) {
+			return
+		}
+		r.Sleep(r.Poll)
+	}
+}
+
+// LongestHold is the longest `hold:` any state of the check's `expect:`,
+// `without:` and conditions asks for, through the signals they name.
+func (l *Loaded) LongestHold(chk *Check) time.Duration {
+	var longest time.Duration
+	seen := map[string]bool{}
+	var visit func(n *Node)
+	visit = func(n *Node) {
+		walkNodes(n, func(x *Node, _ bool) {
+			if x.Kind == KSignal {
+				if sg := l.r.sigs[x.Name]; sg != nil && !seen[x.Name] {
+					seen[x.Name] = true
+					visit(sg.Match)
+				}
+				return
+			}
+			if x.Hold != nil && x.Hold.Dur > longest {
+				longest = x.Hold.Dur
+			}
+		})
+	}
+	if chk.Expect != nil {
+		visit(chk.Expect)
+	}
+	for _, w := range chk.Without {
+		visit(w)
+	}
+	for _, cu := range chk.Condition {
+		if cu.Observed != nil {
+			visit(cu.Observed)
+		}
+	}
+	return longest
+}
+
 // CheckWatches are the reads a check needs while it drives, so that the states
 // its `expect:` and `without:` mention can be judged: the driver's own states
 // are judged by the driver.
@@ -391,6 +488,7 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 	smp.stop()
 	if tr.OK {
 		c.settle(watches, rec, net0)
+		c.sampleHolds(l.HoldWatches(chk), l.LongestHold(chk), rec)
 	}
 	// What the page did to its own history after the drive's last step (a
 	// redirect the drive didn't wait for) is part of what it showed.

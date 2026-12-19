@@ -364,3 +364,48 @@ func bindsEqual(a, b map[string]string) bool {
 	}
 	return true
 }
+
+// holdPollGap is the longest stretch between two reads of a polled record that
+// still counts as having watched a state hold: a driver that samples while it
+// drives reads again and again, about as often as `browser expect --for` does,
+// but has no change-driven timeline (no coverage) to say it missed nothing.
+const holdPollGap = 500 * time.Millisecond
+
+// polledWindow is what a record of reads at instants shows over [from, to] for
+// a state that has to hold throughout it (`hold:`): the read in force at from,
+// then every read up to to. full says the reads are close enough to stand for
+// the whole window: at least two of them lie inside it, the first within
+// holdPollGap of from, no two further apart, the last within holdPollGap of to,
+// and the record itself reaches to (within half a gap). A stretch with fewer or sparser reads is
+// unobserved, and so a state shorter than the gap can be missed, as it can by
+// the driver's own `--for`.
+func (r *Record) polledWindow(key string, from, to time.Time) (obs []*Obs, full bool) {
+	var inside int
+	prev := from
+	full = true
+	for _, o := range r.samplesOf(key) {
+		switch {
+		case o.At.Before(from):
+			obs = []*Obs{o} // the read in force at from
+		case !o.At.After(to):
+			obs = append(obs, o)
+			inside++
+			if o.At.Sub(prev) > holdPollGap {
+				full = false
+			}
+			prev = o.At
+		}
+	}
+	// The record must reach (nearly) the end of the window: nothing is known past
+	// it, and the last read stands for no more than half a gap beyond itself.
+	full = full && inside >= 2 && to.Sub(prev) <= holdPollGap && to.Sub(r.End) <= holdPollGap/2
+	return obs, full
+}
+
+// polledWhy says, when the record is polled, why its reads may not be enough.
+func polledWhy(r *Record) string {
+	if r.Dense() {
+		return ""
+	}
+	return fmt.Sprintf(": its reads are instants, and a hold needs one at least every %s", holdPollGap)
+}
