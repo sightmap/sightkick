@@ -50,6 +50,20 @@ OptionButton[label=steak][selected]'`, `PaymentDeclinedBanner`. `{at: Checkout}`
 route matches the view. In a pattern a state is a **zero-width assertion**, like regex `^`: it
 consumes no event; it must hold at that point, or within a stated time.
 
+A component predicate compares with `=`, `^=`, `*=`, `!=`, `>=`, `<=`, `>` and `<`
+(`IssueRow[state_type!=canceled]`, `ItemCount[count>=2]`). The orderings compare as numbers when
+both sides are numbers and as strings otherwise, so ISO dates order. A missing property satisfies
+only `!=` (and not `!=""`: sightmap omits an empty property). A capture under anything but `=`
+reads a value and can't bind one.
+
+A state holds when **some match satisfies its captures and its `where:` together**, and its
+captures bind from the first such match. A capture on a component above the last binds too
+(`IssueRow[group=$group] StatusIcon`): the driver reads each row's ancestors' properties, and a
+record carries them (sightmap's `Component.property` sample fields). Recognition judges one once
+an earlier step has bound the capture; it refuses an index (`#N`) with a capture above the last, a
+computed read (`style:`, `box:`) on such a component, and two components of one name above the
+last.
+
 **A negated state** is written `state: QUERY` with `negate: true`: a level that is false now
 ("`ListStatus[status=loading]` no longer matches", "no `TodoItem[completed=true]` remains"). It is
 distinct from `vanish:`, which is an event (the query *went* from matching to not matching, at a
@@ -59,9 +73,22 @@ itself is the thing that happened. A list state can't be negated.
 Other state forms:
 
 - **A view with route parameters:** `{at: 'Triage[issue=$sel]'}` holds while the route matches the
-  view, binding or comparing its parameters.
+  view, binding or comparing its parameters. A view property the corpus reads from the query
+  string (`extract: {from: url.query, path: issue}`) is read the same way, `{at:
+  'Inbox[issue=$issue]'}`, by the driver and by recognition from one function. Where the page was
+  is read from the record's navigations: the loads the driver or a person made, the navigations
+  the page made itself (a redirect's `replaceState`, a router's push), and the page the record
+  began on (§14).
 - **Browser storage:** `{storage: plumb.draft, path: values.title, equals: Half}`, or `absent: true`.
-- **History:** `{history: replaced}` / `{history: pushed}`, about the most recent navigation.
+  A driven record samples it (`sightmap browser storage get`), so `expect:` can judge it; a
+  captured session can't see storage.
+- **History:** `{history: replaced}` / `{history: pushed}`, about the most recent navigation: the
+  last one that committed in the current document, whether the driver's load, an app's redirect or
+  push, or Back and Forward. A new document starts from how it was loaded (a load or a link reads
+  `pushed`, a reload `reloaded`, Back or Forward `traversed`; `location.replace` looks like a push
+  there). A redirect after a load is therefore the most recent navigation, which is how a signal
+  says that Back never returns to the page that redirected. The CLI driver reads it from a script
+  persisted with the session (§13).
 - **A list:** `{list: QUERY, field: F, as: $xs}` reads a property from every match, in document
   order, as a list. Lists are judged with a small fixed set of total predicates in `where:`:
   `seq($xs, [..])` (exactly, in order), `set($xs, [..])` (same members), `count($xs)`,
@@ -70,23 +97,30 @@ Other state forms:
   vacuously true** (every member of nothing is in the set), so a filter that shows no rows
   satisfies `set($flags, ['false'])`; a signal that cares about the empty case says it separately
   (`count($xs) == 0`).
+  The query may name an ancestor an earlier step bound, and its predicates, with the captures
+  bound so far substituted, select the rows, in the driver and in recognition; a capture the query
+  uses that nothing has bound is an error.
 
 A state that reads storage or history is visible to a test driver but not in a Fullstory capture;
 lint reports it as unrecognizable there (§5.7).
+(Storage is sampled in a driven record, so a check's `expect:` can judge it; history is read while
+driving only.)
 
 ### Events
 
 | Kind | Written | Notes |
 |---|---|---|
-| `click` | `click: QUERY` | |
+| `click` | `click: QUERY`, optional `at: {x, y}` | `at` is a point in the element's box (fractions, 0 to 1), for an element whose centre is covered |
+| `hover` | `hover: QUERY` | the pointer rests over a component, for what shows only while it does; caused like a click; a device has no pointer |
+| `focus` / `blur` | `focus: QUERY` | keyboard focus given to an element, or taken off it; where focus *is* is the component property `focused` (sightmap's `dom.state: focused`); a device can't move focus |
 | `input` | `input: QUERY`, `value:` | a field's value changes |
 | `key` | `key: Enter`, optional `in: QUERY` | |
 | `submit` | `submit: QUERY` | the browser's form submit |
-| `navigate` | `navigate: VIEW` | |
+| `navigate` | `navigate: VIEW` | the driver loads the view's URL when nothing but a load came before it, and only observes it after an action (the page's answer, §13); in a record, a person's load or the page's own push, replace or back/forward (§14) |
 | `request` / `response` | `response: REQUEST[props]` | props are the request's declared properties |
 | `message` | `message: MESSAGE` | console output and exceptions |
 | `appear` / `vanish` | `appear: QUERY` | a query starts or stops matching (§2.1) |
-| `reload` / `back` / `forward` | `reload:` | browser navigation that isn't a link |
+| `reload` / `back` / `forward` | `reload:` | browser navigation that isn't a link; `back:` and `forward:` go one step through the history, and an environment lists them under `causes:` |
 | `end` | `end: session` | |
 | `scenario` | `scenario: {NAME: ARGS}`, `scenario: {clear: NAME}` | arm or clear a scenario (§5.7) |
 
@@ -121,6 +155,13 @@ Where a capture binds decides what it becomes in a procedure (§7):
   taken from the page when driving and available to later elements. A read is neither supplied by
   the caller nor returned, unless `yields:` says so.
 
+**A call carries reads back.** `signal: PickSnoozeOption` with `yields: {until: $until}` names
+`until`, which the part reads off a state: the caller's `$until` takes that value if it had none,
+and if it already had one the value is passed in and compared. Either way a later step that says
+`$until` is compared with what the page showed (a response that sent something else fails). A
+call-site `yields:` names only yields of the callee (a parameter is a `with:`): lint refuses any
+other key (`yields.unknown`), with the callee's own yields as the hint (§19, Lint).
+
 **Repetition rebinds.** Inside `rep:`, a capture binds afresh on each iteration; equality holds
 within one iteration, and outside the `rep:` the capture is the list of its values.
 
@@ -152,12 +193,18 @@ press"). Each anchor is one clock, so this stays a timed regular expression.
 **`where:` expressions** are straight-line and total: every function is defined for every input and
 nothing loops. The built-ins are a fixed set, and a call to anything else is an error:
 
-- scalar functions: `trim($s)`, `lower($s)`, `len($s)`;
+- scalar functions: `trim($s)`, `lower($s)`, `len($s)`, `contains($s, $t)` (substring, case
+  sensitive; with a list as the first argument, membership);
+- arithmetic: `+` and `-` on numbers (`$after == $before + 1`). An operand that isn't a number
+  makes the result "not a number", which no comparison holds for, `!=` included; lint checks the
+  operand types;
 - comparisons: `==`, `!=`, `<`, `<=`, `>`, `>=` (numbers compare as numbers, anything else as
   strings);
 - connectives: `and`, `or`, `not`;
 - list predicates, over a list capture (`$xs` from `rep:` or a `{list: …}` state): `seq`, `set`,
-  `count`, `sorted_by`, `before`, `same_relative_order` (§2, States).
+  `count`, `sorted_by`, `before`, `same_relative_order`, `first($xs)` (the first member, `''` for
+  an empty list) and `disjoint($xs, $ys)` (no member in common; true when either list is empty;
+  the second list may be written out, `disjoint($ids, ['z'])`) (§2, States).
 
 A bare word is a field of the element the `where:` sits on when it is one (`level` of a message,
 `status` of a response) and otherwise a string (`level == error`). Extension is by Go (§8).
@@ -566,6 +613,14 @@ rejects, which is what a check reports.
 - Arithmetic and aggregates are straight-line, over finished captures. Nothing computed steers
   matching or repetition; a counter that steered repetition would cross into Minsky-machine
   territory.
+- **A `where:` never chooses a value.** It is a test, not a generator: no parameter is derived
+  from it, and it never steers matching or repetition. Over parameters (a `where:` on a caused
+  event whose captures the caller has all supplied) it is checked **before driving**, and a
+  violation is refused at planning, naming the clause. Otherwise it is **asserted after the values
+  are read**: on what a response said or the page showed, as a judgement of what the app did. A
+  state's `where:` is the same kind of test: it filters the matches the page already has (the
+  state holds when some match satisfies its captures and the `where:` together, §2) and supplies
+  no value the page doesn't show.
 - Procedures bound every repetition and every wait. Recognizers may use unbounded `rep:`, since
   they read a finite stream.
 - Absence is bounded by a span or a time.
@@ -798,7 +853,44 @@ dead log reads as a dead session and not as an app that sent nothing.
 timeout, `expect`'s own message (what the page showed), then the requests and console errors since the step
 before. A signal's `description:` is printed with it: `AddFails` says it is expected to fail today.
 
-**Open after this build:** edges for `appear`/`vanish`; `storage` and `history` states; a total `within:`
+**Navigating.** `navigate: VIEW` loads the view's URL in the running session (the route's `:name`
+segments and `url.query` properties filled from its predicates), carrying the query the conditions
+in effect put there. It is the driver's own load **at any point of a flow**: `navigate: A`, a
+state, `navigate: B`, a state is driven as written, and each load is its own action in the record,
+stamped when it began. It is only the page's answer, and only observed, when an action (a click, a
+key, an input, `back:`, ...) was the last thing done before it: `click: Link` then `navigate:
+View` reads "the link took you there". After a load, or when nothing has been done, a `navigate:`
+is a load. Lint, the planner and the analysis of each signal's captures share the one rule (`causedNow`), so the
+route parameters of a later load are parameters, and recognition matches a person's loads, and the
+page's own pushes and redirects, against the same element (a navigation the page made is never one
+of a person's actions, §14). A signal that another calls reads its `navigate:` in the caller's
+context: after an action it is observed, though the signal alone starts with a load.
+
+**More caused events.** `hover: QUERY` is `sightmap browser hover` (the pointer rests there; a
+hover a pattern doesn't name doesn't interrupt a drive); `focus:` and `blur:` are `browser focus`
+and `blur`; `click:` with `at: {x, y}` clicks a point in the element's box, as fractions of its
+width and height from the top left, for an element whose centre something covers (the driver reads
+`left`, `top`, `width`, `height` and clicks absolute pixels with `browser click --x --y`); `back:`
+and `forward:` go through `browser back` and `forward`, which wait for the page and fail when the
+history has no entry (`history.back()` over `eval` stands in for a sightmap without them). Each
+needs its kind under `causes:`, and a device can't hover, move focus or click at a point (lint
+says so).
+
+**The history watcher.** To read `{history: ...}` and to record the page's own navigations, the
+driver registers one script with the session (`sightmap browser inject --persist`) that keeps the
+Navigation API's account of each navigation from the start of every document. The daemon keeps
+persisted scripts for the life of the session, so a run first looks for the script among `browser
+inject --list` (by its size: the list carries no source) and registers it only if it is missing:
+any number of `signals check` runs against one long-lived browser leave one copy, not one per run.
+A sightmap that can't list persisted scripts gets it registered as before.
+
+**`run --human`** paces a procedure's acts like a person: a short, varied pause before every act
+but the first (lognormal, median 600 ms, 150 ms to 3 s), and `--human --seed N` on each sightmap
+input command, so the pointer path, scroll and typing within an act are sightmap's. One seed
+drives both, so a run can be repeated. The pace starts after setup (a `--given` or `--condition`
+established through the UI doesn't use it up). Web environments only.
+
+**Open after this build:** edges for `appear`/`vanish`; a total `within:`
 over caused events; `idempotent`, the only policy besides `first` the dok mentions; the daemon doesn't report
 URL-derived properties (a sightmap gap, handled in Go).
 
@@ -818,6 +910,14 @@ runs each named check (default all). A check is **setup, drive, judge**:
 3. **Record.** What the drive did and saw becomes a **Record**: the actions it took, every network
    and console entry since the drive began, and **samples** of the page (below). The record knows
    nothing of where it came from.
+   It begins with the page setup left, as a navigation nobody made (`landed`: `{at: VIEW}` reads
+   it, no `navigate:` matches it, and it is not a person's action), and it holds every
+   **navigation the page makes itself**: the driver reads the watcher's log (`push`, `replace`,
+   `traverse`, §13) before it replaces the page and when the drive is over, and records each as a
+   `navigate` event with its URL and how the page navigated. `{at: VIEW}` therefore sees an app's
+   redirect (`replaceState` after `navigate: Root`) and a tab link's `pushState`, and reads and
+   binds the route parameters off the URL by the corpus's most-specific-route rule. A driver's
+   load is stamped when it began, so the redirect during it comes after it.
 4. **Judge.** `expect:` is *recognized* in the record, not driven again. Each `without:` signal is
    recognized over the whole record, and any match fails the check.
 
@@ -825,6 +925,12 @@ One line per check: `pass`, `fail` (the app didn't behave as the check says), `e
 couldn't be judged), `xfail` or `xpass`; then each failing element with `want:` and `saw:`. Exit is
 non-zero if any check fails, errors or xpasses. By default the run stops at the first one;
 `--keep-going` runs the rest.
+
+`--file F` (the checks declared in that `.sightkick/` file), `--match PATTERN` (a name pattern;
+`*` matches any run of characters) and `--shard I/N` (every N-th check of the selection, so N runs
+cover it once between them, for judging in parallel browser sessions) narrow what runs, together
+with `--env` and `names`, all repeatable; a selection that comes out empty is an error, not a
+pass.
 
 **Expect is recognition, not a second drive.** `Judge(check, record)` is a pure function of the
 record. The unit tests feed it scripted records, and a recognizer over a Fullstory capture would
@@ -865,11 +971,35 @@ enough: a drive that ends the moment a response is seen leaves the page unchange
 request (a write is followed by a reload of the list) is in flight, and a record sealed then lacks the
 response the check's `expect:` is about.
 
+**A drive that takes time.** The settle that ends a drive stops at two equal reads and 250 ms of
+network quiet, which can fall between two things the app does (it asks the server five times, a
+second apart, and shows its answer after the fifth). The checker therefore goes on sampling until
+the longest `within:` of the signals the check expects has run out, counted from the end of the
+drive, or until the expectation already holds in what it has recorded, whichever is first. A check
+with no `within:` settles as before. A pattern with **no events whose states carry `within:` or
+`after:`** is a sequence in time and is read as one, from the first instant every query it watches
+has been read, each state waited for from the one before (it used to be a conjunction on the
+settled page, which no page satisfies); a state-only pattern with no timing is a conjunction on
+the settled page still.
+
+**A driven record is polled, so `hold:` is judged over reads.** A hold (a positive state, or a
+negated one, "not there for 500 ms") holds when the reads over its window are close enough to
+stand for it: at least two inside it, none further than 500 ms apart, the record reaching its end,
+and every read satisfying the state. Fewer or sparser reads are *unobserved*, never a pass; a
+state shorter than the gap can be missed, as it can by the driver's own `--for`. After the drive
+the checker reads the states that must hold, and only those, through the longest hold. A record
+with a timeline (§20) is judged as before.
+
+**Web storage** is sampled too: `sightmap browser storage get` while the drive runs and once the
+page has settled (a sample is one row, `{value}`, or none for an absence), and the recognizer
+judges those samples like any state: within the state's wait, binding a capture that `equals:`
+names, an absence as an observed no-row. A pattern that reads storage is still refused for
+captured sessions.
+
 **What the matcher refuses**, as `can't judge`, up front (`CanJudge`), because a loose match would
-pass for the wrong reason: `rep:`; `appear:` and `vanish:` (edges, which samples can't show); `at`,
-`storage` and `history` states (not sampled yet); a state whose query puts a capture or an index on
-a component above the last (it can't be read before it is bound); `hold:` (needs continuous
-observation); a total `within:` or `after:` over a composite; `submit:`/`end:`; a state inside a
+pass for the wrong reason: `rep:`; `appear:` and `vanish:` (edges, which samples can't show);
+`history` states (not sampled yet); a state whose query puts a capture or an index on
+a component above the last (it can't be read before it is bound); `hold:` over a record with neither a timeline nor close reads (below); a total `within:` or `after:` over a composite; `submit:`/`end:`; a state inside a
 `without:`; `each:` over more than five elements; a `with:` key that isn't a capture the signal binds.
 A `without:` signal that can't be recognized is `can't judge`, not "none happened".
 
@@ -896,7 +1026,7 @@ choice. As built: a *signal* adds none; a *drive* adds `with:` (parameters and p
 everywhere. `scenario:` on a check and on the drive head both arm before driving.
 
 **Open after this build:** a recognizer over Fullstory captures (build its Record; the matcher is
-here); `rep:`, edges and `hold:` in the matcher; a `with:` on `expect:` that states results (the
+here); `rep:` in the matcher (edges and `hold:` came with the timeline of §20); a `with:` on `expect:` that states results (the
 matcher binds them but a check can't yet compare them with a literal); `idempotent`; and the CLI
 driver's reset is `navigate` plus a settle, which under a heavily loaded machine has once left a
 click landing before the app was ready (seen once, not reproduced).
@@ -1279,6 +1409,13 @@ takes (a component query with predicates, `{list: ..., field: ..., as: $xs}`, `s
 on a known seed is deterministic and in a capture is exactly "some open row". `extends:` chains (a
 cycle is an error). `yields:` names what a check may read.
 
+A `holds:` item takes a `where:` like any state: `- state: 'Team[id=$team]'` with `where: $team !=
+$primary`, or `- {list: Project, field: team, as: $teams}` with `where: count($teams) > 1`. The
+state holds when some match satisfies its captures and the `where:` together (the first such match
+binds); a precondition whose `where:` nothing satisfies is "precondition not met", and `given:` is
+recognized the same way at the start of a span. Lint checks the `where:` against what the states
+before it bind.
+
 A check says `given: HasOpenTodo`. The yields are in scope for its `drive:` (`with: {id: $id}`) and
 its `expect:` / `without:`. A drive step may name a result for later steps with
 `yields: {id: $older}` (it is `with: {id: $older}` on a result), which is how
@@ -1342,6 +1479,55 @@ A binding for a name that doesn't exist, a template that names no parameter, `la
 environment, `url:` on a device, a procedure cycle, a `from:` that isn't a precondition: each is a lint
 error with a did-you-mean where a name was wrong.
 
+**`establish:` may yield.** A binding may carry `yields:`, values the app knows and no state of
+the page shows: `HasFormer: {url: '/issue/WEB-77?fixture=seed', yields: {former: WEB-77}}`. A
+precondition yields it like any capture (`yields: {former: $former}`) when no state binds
+`$former`; every environment that establishes the precondition must then say it, and a check given
+the precondition reads `$former` as usual. A yield a state shows can't also be supplied. A check
+that reads a supplied value can't be recognized in a captured session (lint says so under the
+table, and `signals recognize` refuses it).
+
+**`driver:` takes `nth:`.** `driver: {intercept: '{{request}}', status: 500, nth: 2}` intercepts
+only the Nth matching request (from 1); the earlier ones go through untouched, so a check can let
+an archive through and refuse its Undo, which is the same request. It runs as `sightmap browser
+intercept add REQUEST --skip N-1 --times 1`; lint checks that `nth` is a whole number from 1.
+
+**An environment can extend another.** Environments that differ in a viewport and a binding or two
+needn't repeat a hundred bindings:
+
+```yaml
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, navigate, request, response, message, state]
+    viewport: {width: 1280, height: 800}
+    establish:
+      OnList: {url: '/?fixture=seed'}
+    condition:
+      fail: {url: '?fail={{path(request)}}'}
+  test-mobile:
+    extends: test-cli
+    viewport: {width: 390, height: 844}
+    establish:
+      OnList: {url: '/?fixture=seed&mobile=1'}   # replaces the parent's, by name
+```
+
+The child inherits the parent's `establish:` and `condition:` bindings, adds its own, and
+**overrides a binding by its key**: a name both bind keeps the parent's place in the order and
+takes the child's binding. `causes:`, `observes:`, `viewport:` and `platform:` are inherited
+unless the child sets them, and then the child's value **replaces** the parent's whole (`causes:
+[]` is a value: it causes nothing). Anything else environment-level follows the same rule, a child
+replaces. Environments chain (`extends:` a child). An unknown parent (`env.extends-unknown`, with
+a did-you-mean) or a cycle (`env.extends-cycle`, naming it) is a lint error, and the environment
+that names it inherits nothing.
+
+The environment is resolved once, as the file is loaded, so lint, the runner, coverage and
+recognition all see the resolved environment and `extends:` is not looked at again. An inherited
+binding is checked once, in the environment that wrote it, not again in each child, with two
+exceptions: a `procedure:` binding (its `from:` chain runs in the child's bindings) and any
+binding where the child changes `platform:` (a `url:` that is right on the web is an error on a
+device).
+
 **Order, as built.** Reset (clear storage, resize); establish the precondition on a *healthy* app
 (the hook, then any procedures, which run without the condition so a fault can't break the setup);
 verify `holds:`; then cause the conditions (a `url:` or `launch:` condition is carried by the drive's
@@ -1374,6 +1560,15 @@ isn't `test` there. Coverage: a precondition no check is given (and none that ex
 condition no check runs under, is `unused` (and `out-of-scope: {unused: NAME, why: ...}` excuses it).
 The fixture classification (`values` / `setup` / `relational`) is gone; captures replace it. A check
 that reads a list's order inline counts for the `unordered` finding.
+
+**The signature.** `signals lint` prints, under each signal's name, one line of what it is made of
+for a caller: `params: … reads: … results: …` (`-` for none; a list capture is `name[]`). *Params*
+are what the caller supplies, *reads* what the procedure takes off the page before acting (and a
+caller may pin, §6), *results* what the app decides, as §7 sorts them, so a reader sees at a
+glance that `ChoosePickerOption` has `reads: property, label`. `--json` carries the same three
+lists on each signal (`params`, `reads`, `results`). A call-site `yields:` that names something
+the callee doesn't yield is a lint error, `yields.unknown`, as a `with:` that names nothing the
+callee can take is `with.unknown`; a check's `drive:` steps are held to both.
 
 ### What the exemplar showed
 
@@ -1444,6 +1639,15 @@ rule that fixes it, without weakening it:
   watch every change honest: omit `coverage`, get "unobserved", never a wrong pass.
 
 The format is `docs/capture-format.md` in sightkick: the contract a Fullstory adapter targets.
+
+A capture's `navigate` may carry `url` and `history` (`pushed` or `replaced`), and a top-level
+`url` names the page it began on; a `navigate` with no URL says which view, and a state that reads
+a route parameter is *unobserved* on it. `{at: VIEW}` is judged from these. Its actions may
+include `hover`, `focus` and `blur`, which are recognized like a click, and a sample of a
+component may carry the properties of the components above it (sightmap's `Component.property`,
+from `browser get --props Row.prop`), which is what lets a state under an ancestor an earlier step
+bound be judged; a sample that carries none says so rather than listing nothing. Storage and
+history states still can't be judged: a capture can't see them.
 
 ### Edges and negations, as built
 
