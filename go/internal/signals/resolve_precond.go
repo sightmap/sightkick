@@ -263,7 +263,7 @@ func (r *resolver) parseObserved(c *Condition, repl func(name string) string) (*
 	}
 	if n != nil {
 		walkNodes(n, func(x *Node, _ bool) {
-			if x.Kind != KSignal && !x.Kind.isComposite() && x.Kind != KState && causedNow(x.Kind, false) && x.Kind != KNavigate {
+			if x.Kind != KSignal && !x.Kind.isComposite() && x.Kind != KState && causedNow(x.Kind, causeNone) && x.Kind != KNavigate {
 				tmp.errorf(x.Pos, "condition.observed", "`observed:` is what a record shows when the condition holds, not something the driver does: `%s:` is a caused event", x.Kind)
 			}
 		})

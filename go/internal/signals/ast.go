@@ -385,19 +385,51 @@ const (
 	CBranch CaptureKind = "branch"
 )
 
+// cause is what a walk through a pattern has made the procedure do so far.
+// It decides whether a `navigate:` is the driver's own load or the page's
+// answer, and whether a state is read before acting or observed after.
+type cause uint8
+
+const (
+	causeNone cause = iota // nothing yet
+	causeLoad              // the last thing done was a page load (navigate, reload)
+	causeAct               // the last thing done was an action: a click, a key, back...
+)
+
+// any says whether the procedure has done something.
+func (c cause) any() bool { return c != causeNone }
+
+// merge is the state after either of two branches: an action in one of them
+// is an action, since a navigation after it may be its consequence.
+func (c cause) merge(o cause) cause { return max(c, o) }
+
 // causedNow says whether a leaf event is something the procedure does, given
-// whether it already did something. A click, hover, input, key, submit, reload,
-// back, forward or end is always done. A navigation is done only when nothing was
-// done before it (the load that starts the flow); after a caused event it is
-// that event's consequence, and only observed.
-func causedNow(k Kind, causedSoFar bool) bool {
+// what it did before. A click, hover, input, key, submit, reload, back,
+// forward or end is always done. A navigation is a load the driver performs
+// unless the last thing done was an action: after a click it is that click's
+// consequence, and only observed. So a flow can start with a navigation and
+// load another view later (navigate, assert, navigate, assert), while
+// `click: Link` then `navigate: View` still reads "the link took you there".
+func causedNow(k Kind, so cause) bool {
 	switch k {
 	case KClick, KHover, KInput, KKey, KSubmit, KReload, KBack, KForward, KEnd:
 		return true
 	case KNavigate:
-		return !causedSoFar
+		return so != causeAct
 	}
 	return false
+}
+
+// after is the state once an element of kind k has been walked: unchanged
+// unless the element is something the procedure does.
+func (c cause) after(k Kind) cause {
+	switch {
+	case !causedNow(k, c):
+		return c
+	case k == KNavigate || k == KReload:
+		return causeLoad
+	}
+	return causeAct
 }
 
 // walkNodes visits n and everything under it, including `without:` patterns,
