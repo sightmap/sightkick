@@ -251,6 +251,12 @@ func (e *envEval) inv(n *Node, caused, optional bool) (inv, bool) {
 			break
 		}
 		c := e.cell(n.Name)
+		if !c.Invert.OK && e.observesOnly(n.Name, caused, optional) {
+			// A signal that causes nothing (a state or a response it waits for) is an
+			// assertion inside a procedure, not a procedure of its own: the planner
+			// inlines it as observations, so it needs nothing caused.
+			break
+		}
 		if !c.Invert.OK {
 			out.ok = false
 			for _, rs := range c.Invert.Reasons {
@@ -284,6 +290,19 @@ func (e *envEval) inv(n *Node, caused, optional bool) (inv, bool) {
 		}
 	}
 	return out, caused
+}
+
+// observesOnly says whether the named signal inverts cleanly but performs
+// nothing: an assertion a procedure can embed.
+func (e *envEval) observesOnly(name string, caused, optional bool) bool {
+	sg := e.r.sigs[name]
+	if sg == nil || sg.Match == nil || sg.Cyclic || e.busy[name] {
+		return false
+	}
+	e.busy[name] = true
+	r, _ := e.inv(sg.Match, caused, optional)
+	delete(e.busy, name)
+	return r.ok && !r.acts
 }
 
 // leaf inverts a single event or state.
