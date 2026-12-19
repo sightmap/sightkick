@@ -404,6 +404,16 @@ func (r *resolver) driveWith(drive *Node, scope map[string]bool) {
 				}
 				continue
 			}
+			if b.Yield {
+				// A step's `yields:` names what the signal hands back, nothing else
+				// (a parameter is `with:`).
+				if _, _, found := r.an.lookupYield(in, b.Key); !found {
+					r.s.unknownYield(b.Pos, n.Name, b.Key, in)
+				} else if b.Val.Capture != "" {
+					scope[b.Val.Capture] = true
+				}
+				continue
+			}
 			kind, of, ok := r.lookupAny(in, b.Key)
 			isInput := kind == CParam || kind == CBranch || kind == CRead || kind == CList && (of == CParam || of == CRead)
 			switch {

@@ -324,9 +324,16 @@ func (w *walker) signalRef(n *Node, st *wstate, without bool) {
 		var tk, of CaptureKind
 		found := false
 		if tgt != nil {
-			tk, of, found = w.a.lookup(tgt, b.Key)
-			if !found {
-				w.a.s.unknownWith(b.Pos, n.Name, b.Key, tgt, w.a)
+			if b.Yield {
+				tk, of, found = w.a.lookupYield(tgt, b.Key)
+				if !found {
+					w.a.s.unknownYield(b.Pos, n.Name, b.Key, tgt)
+				}
+			} else {
+				tk, of, found = w.a.lookup(tgt, b.Key)
+				if !found {
+					w.a.s.unknownWith(b.Pos, n.Name, b.Key, tgt, w.a)
+				}
 			}
 		}
 		if b.Val == nil {
@@ -418,6 +425,39 @@ func (a *analyzer) lookup(in *info, key string) (kind, of CaptureKind, ok bool) 
 		}
 	}
 	return "", "", false
+}
+
+// lookupYield is lookup for a call-site `yields:`, which names only what the
+// callee hands back: a yield of it, or `Part.name` for a yield of a part it calls.
+func (a *analyzer) lookupYield(in *info, key string) (kind, of CaptureKind, ok bool) {
+	for _, y := range in.yields {
+		if y.Name == key {
+			return y.Kind, y.Of, true
+		}
+	}
+	if part, rest, cut := strings.Cut(key, "."); cut && contains(in.refs, part) {
+		if sub := a.infos[part]; sub != nil {
+			return a.lookupYield(sub, rest)
+		}
+	}
+	return "", "", false
+}
+
+// unknownYield reports a call-site `yields:` key the callee doesn't yield.
+func (s *sink) unknownYield(pos Pos, target, key string, in *info) {
+	var have []string
+	for _, y := range in.yields {
+		have = append(have, y.Name)
+	}
+	hint := hintFor(key, have)
+	if len(have) == 0 {
+		hint = "the signal yields nothing"
+	}
+	if c, ok := in.byName[key]; ok {
+		s.hinted(pos, "yields.unknown", hint, "`yields:` can't name %q of %q: it is a %s, which the signal doesn't yield", key, target, c.Kind)
+		return
+	}
+	s.hinted(pos, "yields.unknown", hint, "signal %q has no yield %q", target, key)
 }
 
 func (s *sink) unknownWith(pos Pos, target, key string, in *info, a *analyzer) {
