@@ -92,6 +92,7 @@ func Load(target string) (*Loaded, error) {
 	for _, e := range d.Environments {
 		r.envs[e.Name] = e
 	}
+	r.extendEnvironments()
 
 	// The corpus.
 	corpus := d.Corpus

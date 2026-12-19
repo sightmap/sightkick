@@ -310,6 +310,17 @@ type Environment struct {
 	// Platform is what the environment drives: "" or "web" is `sightmap browser`, "ios" is
 	// `sightmap device` in the iOS Simulator (device.go).
 	Platform string
+
+	// Extends names the environment this one builds on (`extends:`), with the
+	// place it is written. Loading resolves it: after that the environment holds
+	// what it inherited (extend.go), and own says which of its single-valued
+	// keys it set itself.
+	Extends    string
+	ExtendsPos Pos
+	own        map[string]bool
+	// skipCheck holds the inherited bindings that need no second look in this
+	// environment (extend.go).
+	skipCheck map[*Binding]bool
 }
 
 // Check is drive plus judge.

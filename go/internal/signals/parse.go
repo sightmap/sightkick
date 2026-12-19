@@ -350,15 +350,20 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 		v, _ := m.take(name)
 		p.in = "environment " + name
 		path := join("environments", name)
-		em := p.mapping(v, path, "an environment", "description", "causes", "observes", "establish", "condition", "viewport", "platform")
+		em := p.mapping(v, path, "an environment", "description", "extends", "causes", "observes", "establish", "condition", "viewport", "platform")
 		if em == nil {
 			continue
 		}
-		e := &Environment{Pos: p.pos(m.keys[name], path), Name: name}
+		e := &Environment{Pos: p.pos(m.keys[name], path), Name: name, own: map[string]bool{}}
 		em.take("description")
+		if xv, ok := em.take("extends"); ok {
+			e.Extends, _ = p.str(xv, join(path, "extends"), "`extends`")
+			e.ExtendsPos = p.pos(xv, join(path, "extends"))
+		}
 		list := func(key string, dst *[]string) {
 			if lv, ok := em.take(key); ok {
 				*dst, _ = p.strList(lv, join(path, key), "`"+key+"`")
+				e.own[key] = true
 			}
 		}
 		list("causes", &e.Causes)
@@ -375,9 +380,11 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 		}
 		if vv, ok := em.take("viewport"); ok {
 			e.Viewport = p.viewport(vv, join(path, "viewport"))
+			e.own["viewport"] = true
 		}
 		if vv, ok := em.take("platform"); ok {
 			e.Platform, _ = p.str(vv, join(path, "platform"), "`platform`")
+			e.own["platform"] = true
 		}
 		em.finish()
 		d.Environments = append(d.Environments, e)
