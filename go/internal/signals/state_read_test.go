@@ -295,3 +295,61 @@ func TestRecognizeAncestorCaptureIsUnjudgeable(t *testing.T) {
 	}
 	has(t, strings.Join(res.Unjudged, "\n"), "a component above the last")
 }
+
+// A list state's query takes the captures bound before it, so the list is the
+// rows that match them. The page has two items with i2's status.
+func TestListStateSubstitutesBoundCaptures(t *testing.T) {
+	l := loadRun(t, "statereads")
+	f := todos().backend()
+	tr := runSignal(t, l, f, "ClickWhenTwoShareStatus", Options{})
+	if !tr.OK {
+		t.Fatalf("failed: %+v", tr.Failure)
+	}
+	has(t, commands(tr), `TodoItem[completed="false"]`)
+
+	// Seed's status is shared by nobody else.
+	f = page{item("i1", "Seed", "true"), item("i2", "Buy", "false"), item("i3", "Walk", "true")}.backend()
+	if tr := runSignal(t, l, f, "ClickWhenTwoShareStatus", Options{}); tr.OK {
+		t.Fatal("one item has i2's status: the count is 1, not 2")
+	} else {
+		has(t, tr.Failure.Saw, "$ids = [i2]")
+	}
+}
+
+// Recognition reads the same list: the sample holds every item, and the list
+// is the ones with the bound status.
+func TestRecognizeListStateSubstitutesBoundCaptures(t *testing.T) {
+	l := loadRun(t, "statereads")
+	click := click(t, 100, `TodoItem[id="i2"] TodoCheckbox`)
+	rows := func(rs ...map[string]string) *Record {
+		return rec([]*Event{click}, ob("TodoItem", 0, rs...))
+	}
+	three := rows(row("id", "i1", "completed", "true"), row("id", "i2", "completed", "false"), row("id", "i3", "completed", "false"))
+	if res := l.RecognizeSignal(three, "ClickWhenTwoShareStatus"); len(res.Matches) != 1 {
+		t.Fatalf("two of three items are not completed: %+v %v", res.Matches, res.Why)
+	}
+	// Unfiltered the list would have three; with the other item completed
+	// the matching list has one.
+	alone := rows(row("id", "i1", "completed", "true"), row("id", "i2", "completed", "false"), row("id", "i3", "completed", "true"))
+	res := l.RecognizeSignal(alone, "ClickWhenTwoShareStatus")
+	if len(res.Matches) != 0 {
+		t.Fatalf("only i2 is not completed: %+v", res.Matches)
+	}
+	has(t, res.Why, "[i2]")
+	// With every item sharing the status the count is 3, not 2.
+	all := rows(row("id", "i2", "completed", "false"), row("id", "i3", "completed", "false"), row("id", "i4", "completed", "false"))
+	if res := l.RecognizeSignal(all, "ClickWhenTwoShareStatus"); len(res.Matches) != 0 {
+		t.Fatalf("three share the status: %+v", res.Matches)
+	}
+}
+
+// A capture nothing bound before the list can't select its rows.
+func TestRecognizeListStateWithUnboundCapture(t *testing.T) {
+	l := loadRun(t, "statereads")
+	r := rec([]*Event{click(t, 100, `TodoItem[id="i2"] TodoCheckbox`)}, ob("TodoItem", 0, row("id", "i2", "completed", "false")))
+	res := l.RecognizeSignal(r, "ListWithUnboundCapture")
+	if len(res.Matches) != 0 {
+		t.Fatalf("%+v", res.Matches)
+	}
+	has(t, res.Why, "`$never`")
+}

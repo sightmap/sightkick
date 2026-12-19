@@ -1,0 +1,13 @@
+# List states: the rows a query selects, by literal and bound predicates on the
+# last component and on the components above it. Asserted by list_state_test.go
+# on todo's corpus.
+version: 1
+
+signals:
+  # A literal predicate on the last component selects too: one Walk, of three.
+  - name: OneWalkRow
+    match:
+      seq:
+        - state: {list: 'TodoItem TodoText[text=Walk]', field: text, as: $walks}
+          where: seq($walks, [Walk])
+        - click: 'TodoItem[id=i2] TodoCheckbox'

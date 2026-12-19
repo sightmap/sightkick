@@ -1612,9 +1612,27 @@ func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) ([]*mctx, string) {
 		return m.judgeStorage(n, o, c)
 	}
 	if st.Form == SList {
+		// The sample holds every row of the last component: the list is the
+		// rows its predicates select, with the captures bound by now
+		// substituted, as the driver's query does. A capture nothing bound
+		// can't select, in either.
+		last := &Query{Parts: st.Query.Parts[len(st.Query.Parts)-1:]}
+		for _, pr := range last.Parts[0].Preds {
+			if pr.Val != nil && pr.Val.Capture != "" {
+				if _, bound := c.f.lookup(pr.Val.Capture); !bound {
+					return nil, fmt.Sprintf("`$%s` in %s has no value yet", pr.Val.Capture, st.Describe())
+				}
+			}
+		}
 		vals := make([]string, 0, len(o.Rows))
 		for _, row := range o.Rows {
-			vals = append(vals, row[st.Field])
+			_, ok, err := recordMatch(last, rowFields(st.Query, row), c.f)
+			if err != nil {
+				return nil, err.Error()
+			}
+			if ok {
+				vals = append(vals, row[st.Field])
+			}
 		}
 		if cur, ok := c.f.lookup(st.As); ok {
 			if !cur.List || strings.Join(cur.L, "\x00") != strings.Join(vals, "\x00") {
