@@ -332,6 +332,10 @@ func (r *Runner) state(s *Step, ts *TraceStep) error {
 		return r.at(n, st, f, w, ts)
 	case SList:
 		return r.listState(n, st, f, w, ts)
+	case SHistory:
+		if err := r.historyState(n, st, f, w, ts); err != nil {
+			return err
+		}
 	default:
 		return failf("the CLI driver can't check a %s state yet", st.Form)
 	}
@@ -424,6 +428,38 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 	}
 	ts.Did = "route " + glob
 	return nil
+}
+
+// historyState waits for the page's most recent navigation to have been the
+// push or replace the state names. "Most recent" is literal: a redirect after a
+// load is the navigation, and the load before it no longer is.
+func (r *Runner) historyState(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
+	h, ok := r.B.(Historian)
+	if !ok {
+		return failf("this driver can't read the history state")
+	}
+	if n.Hold != nil || n.After != nil {
+		return failf("`hold:` and `after:` don't apply to a history state")
+	}
+	deadline := r.Now().Add(w.Timeout)
+	for {
+		got, err := h.LastNavigation()
+		if err != nil {
+			return err
+		}
+		if (got == st.History) != st.Negate {
+			ts.Did = "the most recent navigation was " + got
+			return nil
+		}
+		if r.Now().After(deadline) {
+			saw := "the most recent navigation was " + got
+			if got == "" {
+				saw = "the page records no navigations: it was loaded before the driver began watching"
+			}
+			return &failure{want: r.desc(n, f) + r.timingNote(n), saw: saw}
+		}
+		r.Sleep(r.Poll)
+	}
 }
 
 // listState reads a field off every match and judges the list with the

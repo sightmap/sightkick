@@ -104,6 +104,11 @@ func (r *Runner) Run(p *Plan) *Trace {
 	if err := r.resetCursors(); err != nil {
 		return finish(err)
 	}
+	if h, ok := r.B.(Historian); ok && usesHistory(p.Root) {
+		if err := h.WatchHistory(); err != nil {
+			return finish(err)
+		}
+	}
 	if len(r.Carry) > 0 && !p.LoadFirst {
 		if err := r.armNow(p); err != nil {
 			return finish(err)
@@ -114,6 +119,22 @@ func (r *Runner) Run(p *Plan) *Trace {
 	}
 	t.Results = r.results(p)
 	return finish(nil)
+}
+
+// usesHistory says whether any step reads a history state, which the page can
+// only answer if it was watching before the navigation.
+func usesHistory(steps []*Step) bool {
+	for _, s := range steps {
+		if s.Op == OpState && s.Node.State != nil && s.Node.State.Form == SHistory || usesHistory(s.Children) {
+			return true
+		}
+		for _, b := range s.Branches {
+			if usesHistory(b.Steps) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // armNow reloads the current page with the conditions' query: the hook is read
