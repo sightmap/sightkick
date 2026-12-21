@@ -96,3 +96,28 @@ preconditions:
 		t.Fatalf("%s", formatAll(rep))
 	}
 }
+
+// A negated state holds when nothing matches, so it binds nothing for a
+// `where:` to read, and the live check, the recorded one and lint would each
+// have meant something else by "no match that satisfies it": the combination
+// is refused where it is written.
+func TestHoldsWhereOnANegatedStateIsRefused(t *testing.T) {
+	src := `version: 1
+preconditions:
+  - name: NoDialog
+    holds:
+      - state: 'Dialog[id=$id]'
+        negate: true
+        where: $id == b
+`
+	rep := lintSrc(t, map[string]string{"x.yaml": src})
+	var found bool
+	for _, d := range rep.Diagnostics {
+		if d.Code == "state.negate-where" && d.Severity == "error" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no state.negate-where error:\n%s", formatAll(rep))
+	}
+}
