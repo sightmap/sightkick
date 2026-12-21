@@ -48,3 +48,11 @@ signals:
       seq:
         - state: 'TodoItem[id=$id][completed=$was]'
         - click: 'TodoItem[id=$id] TodoCheckbox'
+
+  # An empty-property predicate is judged on the row that binds: a row where
+  # `completed` is populated is no candidate, whatever else is on the page.
+  - name: ClickUncompleted
+    match:
+      seq:
+        - state: 'TodoItem[id=$id][completed=""]'
+        - click: 'TodoItem[id=$id] TodoCheckbox'

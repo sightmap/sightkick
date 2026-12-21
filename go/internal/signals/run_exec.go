@@ -365,7 +365,13 @@ func (r *Runner) state(s *Step, ts *TraceStep) error {
 // state with captures on several compounds is searched outside in: the
 // ancestors' candidates come from the query up to that compound, each is
 // substituted into the next, and a candidate whose ancestors have no
-// descendant matching the rest of the query is dropped. A match lacking a
+// descendant matching the rest of the query is dropped. A candidate is a set
+// of captured values, not a node (the driver reads properties, not node
+// identities): the candidates are taken in document order of their first
+// appearance, and when several ancestors carry the same values, the descendant
+// that satisfies the rest may be under a later one of them. What binds is
+// always a complete match; it is the first in document order only among
+// ancestors whose captured values differ. A match lacking a
 // captured property is not a candidate (the capture asserts the property is
 // present). It polls until the deadline, like the wait for the state itself:
 // the rows that satisfy it may render after the first that match.
@@ -415,20 +421,36 @@ type stateSearch struct {
 
 func (s *stateSearch) find(k int, local map[string]string) (map[string]string, error) {
 	pi := s.levels[k]
-	qs, _, _, err := renderQuery(s.q, s.f, local, pi+1, true)
+	qs, _, empties, err := renderQuery(s.q, s.f, local, pi+1, true)
 	if err != nil {
 		return nil, err
 	}
+	props := s.props[pi]
 	if pi == len(s.q.Parts)-1 {
 		s.last = qs
+		// An empty-property predicate (`[prop=""]`) is not in the query: it is
+		// judged on the row that is a candidate, so a row where the property is
+		// populated is no candidate, and the match that binds is one that
+		// satisfies it together with the captures and the `where:`.
+		props = append([]string(nil), props...)
+		for _, e := range empties {
+			props = appendUnique(props, e)
+		}
+	} else {
+		empties = nil
 	}
-	rows, err := s.r.B.Get(qs, s.props[pi])
+	rows, err := s.r.B.Get(qs, props)
 	if err != nil {
 		return nil, err
 	}
 	tried := map[string]bool{}
 rows:
 	for _, row := range rows {
+		for _, e := range empties {
+			if v, ok := row[e]; ok && v != "" {
+				continue rows
+			}
+		}
 		cand := make(map[string]string, len(local)+2)
 		for c, v := range local {
 			cand[c] = v

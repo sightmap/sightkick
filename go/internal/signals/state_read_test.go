@@ -180,6 +180,26 @@ func TestStateReadsAncestorOnlyMustHaveTheRestUnderIt(t *testing.T) {
 	has(t, commands(tr), `click TodoItem[id="i2"] TodoDeleteButton`)
 }
 
+// Ancestors that carry the same captured values are one candidate: what binds
+// is a complete match (the third item has the delete button the first lacks),
+// and the search does not claim a document order between ancestors it can't
+// tell apart.
+func TestStateReadsOfAncestorsThatShareValuesBindACompleteMatch(t *testing.T) {
+	l := loadRun(t, "statereads")
+	f := page{
+		item("i1", "Seed", "true", "TodoCheckbox"),
+		item("i2", "Buy", "false", "TodoCheckbox", "TodoDeleteButton"),
+		item("i1", "Seed", "true", "TodoCheckbox", "TodoDeleteButton"),
+	}.backend()
+	tr := runSignal(t, l, f, "ClickDelete", Options{})
+	if !tr.OK {
+		t.Fatalf("failed: %+v", tr.Failure)
+	}
+	if got := tr.Steps[0].Binds["id"]; got != "i1" && got != "i2" {
+		t.Errorf("binds = %v: a complete match", tr.Steps[0].Binds)
+	}
+}
+
 // A capture bound earlier is compared on an ancestor, not read again.
 func TestStateReadsCompareBoundAncestorCaptures(t *testing.T) {
 	l := loadRun(t, "statereads")
@@ -210,6 +230,27 @@ func TestStateReadSkipsRowsLackingTheProperty(t *testing.T) {
 	f = page{item("i0", "Nameless", "")}.backend()
 	if tr := runSignal(t, l, f, "ClickWithStatus", Options{}); tr.OK {
 		t.Fatal("no row shows completed: the state can't hold")
+	}
+}
+
+// An empty-property predicate is checked on the row the captures bind from:
+// the first row has a completed value, the second has none and is the match.
+func TestStateReadChecksEmptyPropertyOnTheBoundRow(t *testing.T) {
+	l := loadRun(t, "statereads")
+	f := page{item("i1", "Seed", "true", "TodoCheckbox"), item("i2", "Nameless", "", "TodoCheckbox")}.backend()
+	tr := runSignal(t, l, f, "ClickUncompleted", Options{})
+	if !tr.OK {
+		t.Fatalf("failed: %+v", tr.Failure)
+	}
+	if got := tr.Steps[0].Binds; got["id"] != "i2" {
+		t.Errorf("binds = %v: i1 has a completed value", got)
+	}
+	has(t, commands(tr), `click TodoItem[id="i2"] TodoCheckbox`)
+
+	// No row satisfies it: the state fails rather than binding a populated row.
+	f = page{item("i1", "Seed", "true", "TodoCheckbox")}.backend()
+	if tr := runSignal(t, l, f, "ClickUncompleted", Options{}); tr.OK {
+		t.Fatalf("the only row has completed=true: %v", tr.Steps[0].Binds)
 	}
 }
 
