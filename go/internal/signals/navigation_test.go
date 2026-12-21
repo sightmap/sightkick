@@ -285,6 +285,11 @@ type navBackend struct {
 
 func (n *navBackend) WatchHistory() error             { n.watched++; return nil }
 func (n *navBackend) LastNavigation() (string, error) { return "pushed", nil }
+func (n *navBackend) BeginNavigations() (string, error) {
+	n.drains++
+	n.log = nil
+	return "http://app/", nil
+}
 func (n *navBackend) DrainNavigations() ([]Navigation, error) {
 	n.drains++
 	out := n.log
@@ -418,7 +423,7 @@ func TestDriverDiscardsNavigationsBeforeTheDrive(t *testing.T) {
 // not silently without navigations.
 type brokenLog struct{ *navBackend }
 
-func (brokenLog) DrainNavigations() ([]Navigation, error) { return nil, os.ErrClosed }
+func (brokenLog) BeginNavigations() (string, error) { return "", os.ErrClosed }
 
 func TestUnreadableNavigationLogFailsTheRun(t *testing.T) {
 	l := loadNav(t, driveNav)
@@ -428,6 +433,52 @@ func TestUnreadableNavigationLogFailsTheRun(t *testing.T) {
 	r.OnAct = func(*Event) {}
 	if tr := r.Run(mustInvert(t, l, "LoadsThenClicksThenReloads", Options{})); tr.OK || tr.Failure == nil {
 		t.Fatalf("%+v", tr)
+	}
+}
+
+// A navigation the page logged before the drive acts is read before the action,
+// whatever the action does: a click that follows a link replaces the document,
+// and the old document's log goes with it.
+func TestDriverReadsNavigationsBeforeAnActionThatReplacesTheDocument(t *testing.T) {
+	b := &navBackend{}
+	b.then = func(n *navBackend, cmd string) {
+		switch {
+		case strings.HasPrefix(cmd, "load") && n.drains == 2:
+			// the router pushes a route once the page has booted
+			n.push(NavPushed, "http://app/team/WEB/backlog", 10*time.Millisecond)
+		case strings.HasPrefix(cmd, "click"):
+			n.log = nil // the click navigates to a new document: its log is gone
+		}
+	}
+	tr, evs := runNav(t, b, true)
+	if !tr.OK {
+		t.Fatalf("%+v", tr.Failure)
+	}
+	for _, e := range evs {
+		if e.Nav == NavPushed && e.URL == "http://app/team/WEB/backlog" {
+			return
+		}
+	}
+	t.Fatalf("the push before the click was lost with the document: %d events", len(evs))
+}
+
+// The CLI backend starts the log and reads the URL with one eval.
+func TestCLIBackendBeginsNavigationsWithTheURL(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "sightmap")
+	log := filepath.Join(dir, "calls")
+	script := "#!/bin/sh\necho \"$@\" >> " + log + "\n" + `case "$2" in eval) echo '"http://app/team/WEB/active?a=b"';; esac` + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b := &CLIBackend{Bin: bin, CorpusDir: dir, Dir: dir}
+	u, err := b.BeginNavigations()
+	if err != nil || u != "http://app/team/WEB/active?a=b" {
+		t.Fatalf("%q %v", u, err)
+	}
+	calls, _ := os.ReadFile(log)
+	if n := strings.Count(string(calls), "\n"); n != 1 || !strings.Contains(string(calls), "splice(0)") || !strings.Contains(string(calls), "location.href") {
+		t.Errorf("the log is cleared and the URL read in one eval: %q", calls)
 	}
 }
 
@@ -524,6 +575,35 @@ func TestRecordBeginsOnTheLandedPage(t *testing.T) {
 	}
 	if got := l.RecognizeSignal(rec([]*Event{ev, click(t, 100, "AddButton")}), "GoesHome"); len(got.Matches) != 0 {
 		t.Fatalf("the landing is not a `navigate:`: %+v", got.Matches)
+	}
+}
+
+// pageAtRaces is a page whose router moved on between the driver's reading of
+// the page and the log's start: the URL read with the log is the later one.
+type pageAtRaces struct {
+	*navBackend
+	stale, current string
+}
+
+func (p pageAtRaces) Page() (PageInfo, error) { return PageInfo{URL: p.stale}, nil }
+func (p pageAtRaces) BeginNavigations() (string, error) {
+	p.navBackend.log = nil
+	return p.current, nil
+}
+
+// The record begins on the page the log began on, read in the same call as the
+// log's start, so a route change after the setup is not dropped with the log.
+func TestRecordLandedPageIsReadWithTheNavigationLog(t *testing.T) {
+	l := loadNav(t, landSignals)
+	f := &fakeBackend{}
+	nb := &navBackend{fakeBackend: f}
+	b := pageAtRaces{nb, "http://app/", "http://app/team/WEB/backlog"}
+	res := (&Checker{R: newRunnerOn(l, b, f)}).Run(l.CheckNamed("lands-on-a-tab"))
+	if res.Status != StatusPass {
+		t.Fatalf("the record began on the stale page: %s %+v", res.Status, res.Problems)
+	}
+	if ev := res.Record.Events[0]; ev.Nav != NavLanded || ev.URL != "http://app/team/WEB/backlog" {
+		t.Errorf("the record begins with %+v", ev)
 	}
 }
 

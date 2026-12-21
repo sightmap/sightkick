@@ -31,6 +31,10 @@ type Runner struct {
 	// OnAct, when set, is told about every caused event as it is performed:
 	// how a check builds the record of what the drive did.
 	OnAct func(*Event)
+	// OnLanded, when set, is told the page's URL at the moment the navigation
+	// log begins (a backend that keeps one): the page the record starts on,
+	// read together with the log's start so no route change falls in between.
+	OnLanded func(url string)
 	// Viewport, when set, is the size the app is reset at (the environment's).
 	Viewport *Size
 	// Carry is the query the conditions in effect put on the page's URL (a
@@ -140,7 +144,8 @@ func (r *Runner) Run(p *Plan) *Trace {
 // startNavLog begins keeping the page's own navigations for the record: a
 // redirect or a router's push is part of what the drive did and saw, and
 // `{at: VIEW}` reads it. Only while a record is kept, by a backend that can.
-// What the page did before the drive (the setup's loads) isn't the drive's.
+// What the page did before the drive (the setup's loads) isn't the drive's;
+// the page it was left on is told to OnLanded in the same call.
 func (r *Runner) startNavLog() error {
 	r.navLog, r.acts = nil, nil
 	nl, ok := r.B.(NavigationLog)
@@ -150,8 +155,12 @@ func (r *Runner) startNavLog() error {
 	if err := nl.WatchHistory(); err != nil {
 		return err
 	}
-	if _, err := nl.DrainNavigations(); err != nil {
+	landed, err := nl.BeginNavigations()
+	if err != nil {
 		return err
+	}
+	if r.OnLanded != nil && landed != "" {
+		r.OnLanded(landed)
 	}
 	r.navLog = nl
 	return nil

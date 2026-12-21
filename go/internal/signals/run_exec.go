@@ -165,7 +165,7 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 		if err := r.actionable(n.Query, qs, timeout); err != nil {
 			return err
 		}
-		r.netCur, r.conCur = r.cursorNow()
+		r.beforeAct()
 		if n.Kind == KHover {
 			if err := r.B.Hover(qs); err != nil {
 				return err
@@ -190,7 +190,7 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 		if err := r.actionable(n.Query, qs, timeout); err != nil {
 			return err
 		}
-		r.netCur, r.conCur = r.cursorNow()
+		r.beforeAct()
 		if err := r.B.Fill(qs, val); err != nil {
 			return err
 		}
@@ -208,7 +208,7 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 			}
 			focus = parseLiteralQuery(fs, QComponent)
 		}
-		r.netCur, r.conCur = r.cursorNow()
+		r.beforeAct()
 		if err := r.B.Keys(n.Name, fs); err != nil {
 			return err
 		}
@@ -224,8 +224,7 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 		if dest, err = r.carryQuery(dest); err != nil {
 			return err
 		}
-		r.netCur, r.conCur = r.cursorNow()
-		r.drainNavigations()
+		r.beforeAct()
 		began = r.Now()
 		if err := r.load(dest); err != nil {
 			return err
@@ -242,8 +241,7 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 		if err != nil {
 			return err
 		}
-		r.netCur, r.conCur = r.cursorNow()
-		r.drainNavigations()
+		r.beforeAct()
 		began = r.Now()
 		if err := r.load(target); err != nil {
 			return err
@@ -251,8 +249,7 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 		did = "reloaded " + target
 		loadedURL = target
 	case KBack, KForward:
-		r.netCur, r.conCur = r.cursorNow()
-		r.drainNavigations()
+		r.beforeAct()
 		began = r.Now()
 		if err := r.B.History(string(n.Kind)); err != nil {
 			return err
@@ -797,4 +794,14 @@ func keyName(n *Node) string {
 		return n.Name
 	}
 	return ""
+}
+
+// beforeAct marks the logs' cursors and reads the page's own navigations before
+// the driver acts. An action can replace the document (a link, a form submit),
+// and a document's navigation log goes with it, so what the page logged up to
+// now is read first. (What it logs during the replacing action itself is lost
+// with the document.)
+func (r *Runner) beforeAct() {
+	r.netCur, r.conCur = r.cursorNow()
+	r.drainNavigations()
 }

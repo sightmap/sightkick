@@ -128,6 +128,11 @@ type Navigation struct {
 // moment (`{at: VIEW}`) and not just where the driver sent it.
 type NavigationLog interface {
 	Historian
+	// BeginNavigations forgets the log (what the page did before the record is
+	// not the record's) and returns the page's URL, read in the same call: a
+	// navigation is either already in that URL or in the log that follows, and
+	// none falls between them.
+	BeginNavigations() (url string, err error)
 	// DrainNavigations returns the navigations since the last call (or since
 	// watching began), oldest first, and forgets them. A document's log goes
 	// with the document: a driver that is about to replace the page reads it
@@ -573,6 +578,24 @@ func (b *CLIBackend) LastNavigation() (string, error) {
 		return "", errors.New(se)
 	}
 	return evalString(so), nil
+}
+
+// BeginNavigations implements NavigationLog: one eval clears the log and reads
+// the URL.
+func (b *CLIBackend) BeginNavigations() (string, error) {
+	so, se, code, err := b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "((window."+navLogVar+" || []).splice(0), location.href)")
+	if err != nil {
+		return "", err
+	}
+	if code != 0 {
+		return "", errors.New(se)
+	}
+	out := strings.TrimSpace(lastLine(so))
+	var u string
+	if json.Unmarshal([]byte(out), &u) != nil {
+		u = strings.Trim(out, `"`)
+	}
+	return u, nil
 }
 
 // DrainNavigations implements NavigationLog.
