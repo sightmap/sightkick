@@ -409,8 +409,30 @@ func (r *resolver) driveWith(drive *Node, scope map[string]bool) {
 				// (a parameter is `with:`).
 				if _, _, found := r.an.lookupYield(in, b.Key); !found {
 					r.s.unknownYield(b.Pos, n.Name, b.Key, in)
-				} else if b.Val.Capture != "" {
+					continue
+				}
+				if b.Val.Capture == "" {
+					// A literal is a comparison with what the signal gives back at the
+					// end of the call. In a drive, a result can't be set to one (an
+					// expectation about it belongs in `expect:`), and a parameter or a
+					// read can only be pinned: the same rule as `with:`.
+					r.paramOnly(b.Pos, n.Name, b.Key, in)
+					continue
+				}
+				// A capture: what the runner does with it (Runner.returned). A key the
+				// callee yields explicitly, a result, and a read nothing has bound are
+				// handed back, and bind the capture; a parameter, or a read the
+				// capture already has a value for, is an input the call is pinned by,
+				// so the capture must be in scope as for `with:`.
+				kind, of, _ := r.lookupAny(in, b.Key)
+				isInput := kind == CParam || kind == CBranch || kind == CRead || kind == CList && (of == CParam || of == CRead)
+				isRead := kind == CRead || kind == CList && of == CRead
+				switch {
+				case !isInput || r.yieldsExplicitly(n.Name, b.Key) || isRead && !scope[b.Val.Capture]:
 					scope[b.Val.Capture] = true
+				case !scope[b.Val.Capture]:
+					r.s.hinted(b.Pos, "check.drive-capture", "a precondition `yields:` it, or an earlier step's result binds it; a parameter the signal doesn't yield is set with `with:`",
+						"`%s: %s` reads `$%s`, which neither the check's `given:` nor an earlier step binds", b.Key, b.Val.Raw, b.Val.Capture)
 				}
 				continue
 			}
@@ -429,6 +451,18 @@ func (r *resolver) driveWith(drive *Node, scope map[string]bool) {
 			}
 		}
 	})
+}
+
+// yieldsExplicitly says whether the signal's own `yields:` names key.
+func (r *resolver) yieldsExplicitly(sig, key string) bool {
+	if sg := r.sigs[sig]; sg != nil && sg.YieldsSet {
+		for _, y := range sg.Yields {
+			if y.Name == key {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // paramOnly reports a `with:` key that a drive can't set. A drive sets

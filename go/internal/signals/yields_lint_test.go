@@ -134,3 +134,52 @@ checks:
 		t.Errorf("want the one error on `bad`, got:\n%s", formatAll(rep))
 	}
 }
+
+// In a check's drive, a step's `yields:` follows what the runner does with it:
+// what the callee hands back binds the capture, and an input (a parameter, or a
+// read the capture already has) is a pin that needs the capture in scope; a
+// literal is a pin or an expectation, and a result can't be set to one.
+func TestDriveYieldsFollowWhatTheRunnerDoes(t *testing.T) {
+	check := func(drive string) string {
+		return yieldsLintBase + `
+checks:
+  - name: c
+    env: test-cli
+    drive:
+` + drive + `
+    expect: {state: 'TodoItem[id=$x]'}
+`
+	}
+	for _, c := range []struct {
+		name, drive string
+		want        string // a fragment of the one error, or "" for none
+	}{
+		{"a result binds", "      signal: Counted\n      yields: {id: $x}", ""},
+		{"a read nothing has bound is brought back", "      signal: Counted\n      yields: {n: $x}", ""},
+		{"an explicit yield binds", "      signal: OnlyId\n      yields: {id: $x}", ""},
+		{"a parameter the callee doesn't yield is an input, not a binding", "      signal: Counted\n      yields: {text: $x}", "`$x`, which neither"},
+		{"a literal on a result bypasses nothing", "      signal: Counted\n      yields: {id: some-id}", "check.with-not-param"},
+		{"a literal on a parameter is a pin", "      signal: Counted\n      yields: {text: hello}", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src := check(c.drive)
+			if !strings.Contains(c.drive, "$x") {
+				// Nothing binds $x: the expect doesn't read it.
+				src = strings.Replace(src, "$x", "9", 1)
+			}
+			rep := lintSrc(t, map[string]string{"x.yaml": src})
+			var errs []string
+			for _, d := range rep.Diagnostics {
+				if d.Severity == "error" {
+					errs = append(errs, d.Code+": "+d.Message+" "+d.Hint)
+				}
+			}
+			switch {
+			case c.want == "" && len(errs) > 0:
+				t.Errorf("want no error, got %v", errs)
+			case c.want != "" && (len(errs) != 1 || !strings.Contains(errs[0], c.want)):
+				t.Errorf("want one error with %q, got %v", c.want, errs)
+			}
+		})
+	}
+}
