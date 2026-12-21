@@ -25,10 +25,18 @@ type envEval struct {
 	env  *Environment
 	memo map[string]*Cell
 	busy map[string]bool
+	// obs memoizes observesOnly per signal and caller context: a chain of
+	// assertions that each reference the previous one twice is walked once.
+	obs map[obsKey]inv
+}
+
+type obsKey struct {
+	name             string
+	caused, optional bool
 }
 
 func newEnvEval(r *resolver, e *Environment) *envEval {
-	return &envEval{r: r, env: e, memo: map[string]*Cell{}, busy: map[string]bool{}}
+	return &envEval{r: r, env: e, memo: map[string]*Cell{}, busy: map[string]bool{}, obs: map[obsKey]inv{}}
 }
 
 func (e *envEval) observes(tok string) bool { return contains(e.env.Observes, tok) }
@@ -251,11 +259,15 @@ func (e *envEval) inv(n *Node, caused, optional bool) (inv, bool) {
 			break
 		}
 		c := e.cell(n.Name)
-		if !c.Invert.OK && e.observesOnly(n.Name, caused, optional) {
-			// A signal that causes nothing (a state or a response it waits for) is an
-			// assertion inside a procedure, not a procedure of its own: the planner
-			// inlines it as observations, so it needs nothing caused.
-			break
+		if !c.Invert.OK {
+			if r, ok := e.observesOnly(n.Name, caused, optional); ok {
+				// A signal that causes nothing (a state or a response it waits for) is an
+				// assertion inside a procedure, not a procedure of its own: the planner
+				// inlines it as observations, so it needs nothing caused. What it could
+				// not check in this environment is still a note, as it is written inline.
+				out.notes = append(out.notes, r.notes...)
+				break
+			}
 		}
 		if !c.Invert.OK {
 			out.ok = false
@@ -293,16 +305,22 @@ func (e *envEval) inv(n *Node, caused, optional bool) (inv, bool) {
 }
 
 // observesOnly says whether the named signal inverts cleanly but performs
-// nothing: an assertion a procedure can embed.
-func (e *envEval) observesOnly(name string, caused, optional bool) bool {
+// nothing: an assertion a procedure can embed. It returns the inversion, whose
+// notes the embedding procedure keeps.
+func (e *envEval) observesOnly(name string, caused, optional bool) (inv, bool) {
 	sg := e.r.sigs[name]
 	if sg == nil || sg.Match == nil || sg.Cyclic || e.busy[name] {
-		return false
+		return inv{}, false
 	}
-	e.busy[name] = true
-	r, _ := e.inv(sg.Match, caused, optional)
-	delete(e.busy, name)
-	return r.ok && !r.acts
+	k := obsKey{name, caused, optional}
+	r, done := e.obs[k]
+	if !done {
+		e.busy[name] = true
+		r, _ = e.inv(sg.Match, caused, optional)
+		delete(e.busy, name)
+		e.obs[k] = r
+	}
+	return r, r.ok && !r.acts
 }
 
 // leaf inverts a single event or state.

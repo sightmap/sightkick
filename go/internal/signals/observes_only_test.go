@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -99,4 +100,64 @@ func TestAnEmbeddedAssertionPlansAsObservations(t *testing.T) {
 	}
 	walk(p.Root)
 	eq(t, ops, []string{"act click", "state state", "state state", "observe response"})
+}
+
+// What an embedded assertion could not check in the environment is still
+// noted on the procedure, as it is when the same state is written inline.
+func TestAnEmbeddedAssertionKeepsItsNotCheckedNotes(t *testing.T) {
+	src := `version: 1
+environments:
+  blind:
+    causes: [click]
+    observes: [click]
+signals:
+  - name: ListShowsItems
+    match: {state: 'ListStatus[status=ready]'}
+  - name: ChooseAndSee
+    match:
+      seq:
+        - click: 'FilterButton[filter=active]'
+        - signal: ListShowsItems
+`
+	rep := lintSrc(t, map[string]string{"x.yaml": src})
+	for _, s := range rep.Signals {
+		if s.Name != "ChooseAndSee" {
+			continue
+		}
+		c := s.Env["blind"]
+		if !c.Invert.OK {
+			t.Fatalf("ChooseAndSee should invert: %v", c.Invert.Reasons)
+		}
+		if !strings.Contains(strings.Join(c.Invert.Notes, " "), "not checked") {
+			t.Errorf("the embedded state's not-checked note is lost: %v", c.Invert.Notes)
+		}
+		return
+	}
+	t.Fatal("no ChooseAndSee signal")
+}
+
+// A chain of assertions that each reference the previous one twice must not
+// be walked once per path (2^n): the inversion is memoized per signal.
+func TestAChainOfAssertionsIsInvertedOnce(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`version: 1
+environments:
+  test-cli:
+    causes: [click]
+    observes: [click, state]
+signals:
+  - name: S0
+    match: {state: 'ListStatus[status=ready]'}
+`)
+	const depth = 40
+	for i := 1; i <= depth; i++ {
+		fmt.Fprintf(&b, "  - name: S%d\n    match:\n      seq:\n        - signal: S%d\n        - signal: S%d\n", i, i-1, i-1)
+	}
+	fmt.Fprintf(&b, "  - name: Top\n    match:\n      seq:\n        - click: 'FilterButton[filter=active]'\n        - signal: S%d\n", depth)
+	rep := lintSrc(t, map[string]string{"x.yaml": b.String()})
+	for _, s := range rep.Signals {
+		if s.Name == "Top" && !s.Env["test-cli"].Invert.OK {
+			t.Errorf("Top should invert: %v", s.Env["test-cli"].Invert.Reasons)
+		}
+	}
 }
