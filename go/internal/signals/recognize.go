@@ -47,6 +47,11 @@ type Record struct {
 	// StorageErr is the last failed read of web storage while the record was
 	// taken, for the report when it holds no read of storage at all.
 	StorageErr string
+	// DriveEnd is when the drive that made a check's record ended (zero for a
+	// capture, which has no drive). A state-only sequence in time is read from
+	// there: the sampler runs while the drive does, and a window that began with
+	// the first read would spend the drive's own time.
+	DriveEnd time.Time
 
 	byKey    map[string][]*Obs
 	byKeyN   int
@@ -662,6 +667,9 @@ func (l *Loaded) timelineStart(rec *Record, root *Node) (time.Time, bool) {
 		if ss[0].At.After(at) {
 			at = ss[0].At
 		}
+	}
+	if rec.DriveEnd.After(at) {
+		at = rec.DriveEnd
 	}
 	return at, true
 }

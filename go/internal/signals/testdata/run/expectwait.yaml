@@ -33,6 +33,15 @@ signals:
         - state: 'ListStatus[status=empty]'
           within: 8s
 
+  # Two timed states in a row: each window runs from the one before.
+  - name: LoadsThenEmptiesInTwoSteps
+    match:
+      seq:
+        - state: 'ListStatus[status=loading]'
+          within: 3s
+        - state: 'ListStatus[status=empty]'
+          within: 3s
+
 checks:
   - name: late-but-within
     drive: {signal: Click}
@@ -48,3 +57,7 @@ checks:
 
   - name: loads-then-empties
     expect: {signal: LoadingThenEmpty}
+
+  - name: two-windows
+    drive: {signal: Click}
+    expect: {signal: LoadsThenEmptiesInTwoSteps}

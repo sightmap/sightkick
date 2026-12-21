@@ -13,3 +13,5 @@ A pattern with **no events whose states carry `within:` or `after:`** is a seque
 as one: from the first instant every query it watches has been read, each state waited for from the one
 before. It used to be a conjunction on the settled page (`loading` within 1s, then `none` within 8s asked
 for both at once), which no page satisfies. A state-only pattern with no timing is unchanged.
+
+The time an expectation is watched for is the sum of a sequence's windows (each state's `within:` runs from the one before it), not its longest one, and the last poll lands on the deadline instead of stopping short of it. A check's state-only sequence in time starts at the end of the drive, not at the first read the sampler took while it ran; a standalone recognition (a capture) keeps starting at the first read.

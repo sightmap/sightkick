@@ -46,11 +46,11 @@ func TestExpectIsWatchedForItsWithin(t *testing.T) {
 	if took > 2*time.Second {
 		t.Errorf("an untimed expectation waited %v", took)
 	}
-	if d := l.LongestWithin(l.CheckNamed("untimed").Expect); d != 0 {
-		t.Errorf("LongestWithin = %v", d)
+	if d := l.ObserveFor(l.CheckNamed("untimed").Expect); d != 0 {
+		t.Errorf("ObserveFor = %v", d)
 	}
-	if d := l.LongestWithin(l.CheckNamed("never").Expect); d != 3*time.Second {
-		t.Errorf("LongestWithin = %v", d)
+	if d := l.ObserveFor(l.CheckNamed("never").Expect); d != 3*time.Second {
+		t.Errorf("ObserveFor = %v", d)
 	}
 }
 
@@ -106,5 +106,88 @@ func TestCheckFindsALateSequence(t *testing.T) {
 	res := (&Checker{R: r}).Run(l.CheckNamed("loads-then-empties"))
 	if res.Status != StatusPass {
 		t.Fatalf("%s: %+v", res.Status, res.Problems)
+	}
+}
+
+// Each state of a sequence is waited for from the one before it: the first
+// seen 2s into its 3s window and the second 2.5s after that are two windows,
+// not one, so the checker goes on observing for their sum.
+func TestExpectIsWatchedThroughEveryWindowOfASequence(t *testing.T) {
+	l := loadRun(t, "expectwait")
+	if d := l.ObserveFor(l.CheckNamed("two-windows").Expect); d != 6*time.Second {
+		t.Fatalf("ObserveFor = %v, want the 3s and the 3s", d)
+	}
+	f := &fakeBackend{}
+	r := newRunnerOn(l, f, f)
+	var start time.Time
+	f.onClick = func(f *fakeBackend, q string) { start = f.now }
+	f.rows = func(q string, props []string) []map[string]string {
+		since := f.now.Sub(start)
+		switch {
+		case start.IsZero() || since < 2*time.Second:
+			return []map[string]string{{"status": "idle"}}
+		case since < 4500*time.Millisecond:
+			return []map[string]string{{"status": "loading"}}
+		}
+		return []map[string]string{{"status": "empty"}}
+	}
+	res := (&Checker{R: r}).Run(l.CheckNamed("two-windows"))
+	if res.Status != StatusPass {
+		t.Fatalf("loading at 2s, empty at 4.5s: %s %+v", res.Status, res.Problems)
+	}
+}
+
+// The last poll lands on the deadline: an answer that appears exactly then is
+// seen, however the poll interval divides the wait.
+func TestExpectIsSampledAtItsDeadline(t *testing.T) {
+	l := loadRun(t, "expectwait")
+	f := &fakeBackend{}
+	r := newRunnerOn(l, f, f)
+	r.Poll = 700 * time.Millisecond
+	var start time.Time
+	f.onClick = func(f *fakeBackend, q string) { start = f.now }
+	f.rows = func(q string, props []string) []map[string]string {
+		if start.IsZero() || f.now.Before(start.Add(3*time.Second)) {
+			return []map[string]string{{"status": "loading"}}
+		}
+		return []map[string]string{{"status": "empty"}}
+	}
+	res := (&Checker{R: r}).Run(l.CheckNamed("late-but-within"))
+	if res.Status != StatusPass {
+		t.Fatalf("an answer at exactly 3s, on a 700ms poll: %s %+v", res.Status, res.Problems)
+	}
+}
+
+// A check's state-only sequence in time starts at the end of the drive, not at
+// the first read the sampler took while the drive ran: a page that was already
+// showing the answer when the drive ended has not first loaded, and an answer
+// that comes after a long drive is still within its window.
+func TestStateOnlySequenceOfACheckStartsAtTheDriveEnd(t *testing.T) {
+	l := loadRun(t, "expectwait")
+	loading, empty := row("status", "loading"), row("status", "empty")
+	mk := func(driveEnd int, obs ...*Obs) *Record {
+		r := rec(nil, obs...)
+		if driveEnd > 0 {
+			r.DriveEnd = at(driveEnd)
+		}
+		return r
+	}
+	// Loading at the start of a long drive, the answer well after the drive's
+	// end: standalone, the 8s window runs from the first read and misses it.
+	late := []*Obs{ob("ListStatus", 100, loading), ob("ListStatus", 3000, loading), ob("ListStatus", 9500, empty)}
+	if res := l.RecognizeSignal(mk(0, late...), "LoadingThenEmpty"); len(res.Matches) != 0 {
+		t.Fatalf("standalone, empty is 9.4s after the first read: %+v", res.Matches)
+	}
+	if res := l.RecognizeSignal(mk(3000, late...), "LoadingThenEmpty"); len(res.Matches) != 1 {
+		t.Fatalf("empty came 6.5s after the drive ended: %v %v", res.Why, res.Unjudged)
+	}
+	// A read from before the drive's end can't stand for the loading the sequence
+	// begins with: the page showed the answer already when the drive ended.
+	stale := []*Obs{ob("ListStatus", 100, loading), ob("ListStatus", 500, empty), ob("ListStatus", 5000, empty)}
+	if res := l.RecognizeSignal(mk(0, stale...), "LoadingThenEmpty"); len(res.Matches) != 1 {
+		t.Fatalf("standalone: loading at the start, then empty: %v", res.Why)
+	}
+	if res := l.RecognizeSignal(mk(4000, stale...), "LoadingThenEmpty"); len(res.Matches) != 0 {
+		t.Fatalf("the page was already empty at the drive's end: %+v", res.Matches)
 	}
 }

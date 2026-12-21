@@ -467,6 +467,7 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 	}
 	smp.stop()
 	driven := r.Now()
+	rec.DriveEnd = driven
 	// What the check's patterns read: what the precondition yielded and what
 	// its drive bound.
 	scopeOf := func() map[string]Value {
@@ -483,7 +484,7 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 		c.settle(watches, rec, net0)
 		c.sampleHolds(l.HoldWatches(chk), l.LongestHold(chk), rec)
 		if chk.Expect != nil {
-			c.awaitExpect(watches, l.LongestWithin(chk.Expect), driven, rec, func() bool {
+			c.awaitExpect(watches, l.ObserveFor(chk.Expect), driven, rec, func() bool {
 				r.drainNavigations()
 				return len(l.RecognizeWith(c.snapshot(rec, net0, con0), chk.Expect, scopeOf()).Matches) > 0
 			})

@@ -7,39 +7,51 @@ import "time"
 // settle that ends a drive stops at two equal reads and a quiet network, which
 // can fall in a gap between two things the app does (it asks the server five
 // times, a second apart, and shows its answer after the fifth), so the checker
-// goes on observing until the longest `within:` of what it expects has run out,
-// counted from the moment the drive ended, or until the expectation is met.
+// goes on observing until the time what it expects allows (ObserveFor) has run
+// out, counted from the moment the drive ended, or until the expectation is met.
 
-// LongestWithin is the longest `within:` among the elements of a pattern, through
-// the signals it names, that the app has to satisfy (nothing under `without:`).
-func (l *Loaded) LongestWithin(root *Node) time.Duration {
-	var longest time.Duration
-	seen := map[string]bool{}
-	var visit func(n *Node)
-	visit = func(n *Node) {
-		walkNodes(n, func(x *Node, without bool) {
-			if without {
-				return
-			}
-			if x.Kind == KSignal {
-				if sg := l.r.sigs[x.Name]; sg != nil && !seen[x.Name] {
-					seen[x.Name] = true
-					visit(sg.Match)
-				}
-			}
-			if x.Within != nil && x.Within.Dur > longest {
-				longest = x.Within.Dur
-			}
-		})
-	}
-	if root != nil {
-		visit(root)
-	}
-	return longest
+// ObserveFor is how long the app may take to satisfy a pattern, counted from
+// the end of the drive: each element's `within:` runs from the one before it,
+// so the windows of a sequence add up (a first state seen 2s into its 3s, then
+// a second at 4s, is two consecutive 3s windows, 6s in all), the alternatives of
+// a `one`/`any` are the longest of them, and a signal is what it matches. Only
+// what the app has to satisfy counts (nothing under `without:`).
+func (l *Loaded) ObserveFor(root *Node) time.Duration {
+	return l.observeFor(root, map[string]bool{})
 }
 
-// awaitExpect keeps sampling the watched states until the longest `within:` of
-// the check's `expect:` has run out since `since`, stopping early when the
+func (l *Loaded) observeFor(n *Node, active map[string]bool) time.Duration {
+	if n == nil {
+		return 0
+	}
+	var own time.Duration
+	if n.Within != nil {
+		own = n.Within.Dur
+	}
+	var kids time.Duration
+	switch n.Kind {
+	case KSignal:
+		if sg := l.r.sigs[n.Name]; sg != nil && !active[n.Name] {
+			active[n.Name] = true
+			kids = l.observeFor(sg.Match, active)
+			delete(active, n.Name)
+		}
+	case KOne, KAny:
+		for _, ch := range n.Children {
+			if d := l.observeFor(ch, active); d > kids {
+				kids = d
+			}
+		}
+	default: // a sequence, and the single child of an opt or a rep
+		for _, ch := range n.Children {
+			kids += l.observeFor(ch, active)
+		}
+	}
+	return own + kids
+}
+
+// awaitExpect keeps sampling the watched states until the time the check's
+// `expect:` allows (ObserveFor) has run out since `since`, stopping early when the
 // expectation already holds in what has been recorded. met judges the record as
 // it stands.
 func (c *Checker) awaitExpect(watches []Watch, wait time.Duration, since time.Time, rec *Record, met func() bool) {
@@ -48,7 +60,7 @@ func (c *Checker) awaitExpect(watches []Watch, wait time.Duration, since time.Ti
 	}
 	r := c.R
 	end := since.Add(wait)
-	for r.Now().Before(end) {
+	for {
 		if met() {
 			return
 		}
@@ -57,7 +69,13 @@ func (c *Checker) awaitExpect(watches []Watch, wait time.Duration, since time.Ti
 				rec.Sample(w.Key, r.Now(), rows)
 			}
 		}
-		r.Sleep(r.Poll)
+		// The deadline is read too: a sample at the deadline is one the matcher
+		// accepts, and the last sleep is cut to the time that remains.
+		left := end.Sub(r.Now())
+		if left <= 0 {
+			return
+		}
+		r.Sleep(min(r.Poll, left))
 	}
 }
 
@@ -88,7 +106,7 @@ func (c *Checker) addLogs(rec *Record, net0, con0 int) {
 // snapshot is the record as it stands, sealed, with the logs read now: a copy,
 // so the one being kept can go on being added to.
 func (c *Checker) snapshot(rec *Record, net0, con0 int) *Record {
-	snap := &Record{Start: rec.Start, End: rec.End, SettleAt: rec.SettleAt, Cover: rec.Cover}
+	snap := &Record{Start: rec.Start, End: rec.End, SettleAt: rec.SettleAt, DriveEnd: rec.DriveEnd, Cover: rec.Cover}
 	snap.Events = append([]*Event(nil), rec.Events...)
 	snap.Obs = append([]*Obs(nil), rec.Obs...)
 	c.addLogs(snap, net0, con0)
