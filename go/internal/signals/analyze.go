@@ -26,6 +26,12 @@ type info struct {
 	// carries on from.
 	causes bool
 	ends   cause
+	// endFrom is what the procedure has done when it has run through the
+	// pattern, for each state a caller can be in when it makes the call (indexed
+	// by cause): the planner reads the callee in the caller's context, so a
+	// navigate inside it is the driver's load or only observed by what came
+	// before it. ends is endFrom[causeNone].
+	endFrom [3]cause
 	// arms are the `as:` names of a `one:`'s branches, in order.
 	arms []string
 	refs []string
@@ -362,11 +368,10 @@ func (w *walker) signalRef(n *Node, st *wstate, without bool) {
 			}
 			w.record(d)
 		}
-		if tgt.causes {
-			// An action before the call stays one: a load inside the callee doesn't
-			// undo it, since the planner reads the callee in this context.
-			st.cause = st.cause.merge(tgt.ends)
-		}
+		// The callee is read from the state the caller is in, as the planner does:
+		// an action before the call stays one (a load inside the callee doesn't
+		// undo it), and a navigate inside it after an action is only observed.
+		st.cause = tgt.endFrom[st.cause]
 	}
 }
 
@@ -439,7 +444,10 @@ func (s *sink) unknownWith(pos Pos, target, key string, in *info, a *analyzer) {
 func (w *walker) finish() {
 	in := w.in
 	sg := in.sig
-	in.ends = w.causes(sg.Match, causeNone)
+	for c := range in.endFrom {
+		in.endFrom[c] = w.causes(sg.Match, cause(c))
+	}
+	in.ends = in.endFrom[causeNone]
 	in.causes = in.ends.any()
 	if !sg.YieldsSet {
 		for _, c := range in.caps {
@@ -508,8 +516,8 @@ func (w *walker) causes(n *Node, before cause) cause {
 	case KOpt, KRep:
 		return w.causes(first(n.Children), before)
 	case KSignal:
-		if t := w.a.infos[n.Name]; t != nil && t.causes {
-			return before.merge(t.ends)
+		if t := w.a.infos[n.Name]; t != nil {
+			return t.endFrom[before]
 		}
 		return before
 	}

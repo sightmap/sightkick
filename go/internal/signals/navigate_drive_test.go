@@ -63,6 +63,25 @@ signals:
         - navigate: 'CycleDetail[team=$team][number=$n]'
         - click: AddButton
         - navigate: 'CycleCurrent[team=$team]'
+  # a call is read from the state the caller is in
+  - name: ReloadsThePage
+    match: {reload: }
+  - name: GoesToCurrent
+    match:
+      seq:
+        - navigate: 'CycleCurrent[team=$team]'
+  - name: ClickReloadThenNavigate
+    match:
+      seq:
+        - click: AddButton
+        - signal: ReloadsThePage
+        - navigate: 'CycleDetail[team=$team][number=$n]'
+  - name: ClickNavigateSignalThenNavigate
+    match:
+      seq:
+        - click: AddButton
+        - signal: GoesToCurrent
+        - navigate: 'CycleDetail[team=$team2][number=$n]'
   - name: AtBoth
     match:
       seq:
@@ -227,4 +246,39 @@ func TestRecognitionFindsTwoLoads(t *testing.T) {
 	if len(anchor.Matches) != 1 {
 		t.Fatalf("as a drive's anchors: %v", anchor.Why)
 	}
+}
+
+// A call is read from the state the caller is in, by lint and by the planner
+// alike: after a click, a signal that reloads leaves the procedure at a load,
+// so the next navigate is the driver's own (its route parameters are
+// parameters); a navigate-only signal called after a click is only observed
+// there, and so is the navigate after it.
+func TestACallIsReadFromTheCallersState(t *testing.T) {
+	l := loadCycles(t)
+	kinds := func(sig string, names ...string) []string {
+		var out []string
+		for _, n := range names {
+			if c := l.r.infos[sig].byName[n]; c != nil {
+				out = append(out, n+"="+string(c.Kind))
+			}
+		}
+		return out
+	}
+	planned := func(sig string, params map[string]any) []string {
+		var steps []*Step
+		actSteps(mustInvert(t, l, sig, Options{Params: params}).Root, &steps)
+		var got []string
+		for _, s := range steps {
+			got = append(got, string(s.Op)+" "+string(s.Node.Kind))
+		}
+		return got
+	}
+
+	// click, reload (in a signal), navigate: the navigate is a load.
+	eq(t, kinds("ClickReloadThenNavigate", "team", "n"), []string{"team=param", "n=param"})
+	eq(t, planned("ClickReloadThenNavigate", map[string]any{"team": "WEB", "n": "3"}), []string{"act click", "act reload", "act navigate"})
+
+	// click, navigate (in a signal), navigate: both only observed.
+	eq(t, kinds("ClickNavigateSignalThenNavigate", "team2", "n"), []string{"team2=result", "n=result"})
+	eq(t, planned("ClickNavigateSignalThenNavigate", nil), []string{"act click", "observe navigate", "observe navigate"})
 }

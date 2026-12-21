@@ -280,9 +280,9 @@ func (e *envEval) inv(n *Node, caused cause, optional bool) (inv, cause) {
 			out.notes = append(out.notes, c.Invert.Notes...)
 			end := causeAct
 			if t := e.r.infos[n.Name]; t != nil {
-				end = t.ends
+				end = t.endFrom[caused]
 			}
-			caused = caused.merge(end)
+			caused = end
 		}
 	default:
 		out = e.leaf(n, caused, optional)
