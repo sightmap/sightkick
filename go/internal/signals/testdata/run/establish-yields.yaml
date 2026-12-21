@@ -2,6 +2,9 @@
 version: 1
 
 signals:
+  - name: PressAdd
+    match: {click: AddButton}
+
   - name: AddOne
     match:
       seq:
@@ -23,6 +26,18 @@ preconditions:
       - state: 'TodoItem[id=$id]'
     yields: {id: $id, former: $former}
 
+  # A procedure's source supplies values of its own. The target reads `id`
+  # from the row it holds, so a source's `id` is not its.
+  - name: Fixture
+    extends: OnList
+    yields: {id: $fixture_id, former: $former}
+
+  - name: HasRow
+    extends: OnList
+    holds:
+      - state: 'TodoItem[id=$id]'
+    yields: {id: $id}
+
 environments:
   analytics:
     causes: []
@@ -34,6 +49,8 @@ environments:
     establish:
       OnList:    {url: '/?fixture=seed'}
       HasFormer: {url: '/?fixture=seed', yields: {former: WEB-77}}
+      Fixture:   {url: '/?fixture=seed', yields: {id: FIXTURE-1, former: WEB-1}}
+      HasRow:    {procedure: PressAdd, from: Fixture}
 
 checks:
   - name: reads-the-supplied-value
@@ -41,4 +58,7 @@ checks:
     drive: {signal: AddOne, with: {text: $former}}
   - name: ignores-it
     given: HasFormer
+    drive: {signal: AddOne, with: {text: plain}}
+  - name: reads-the-row-it-holds
+    given: HasRow
     drive: {signal: AddOne, with: {text: plain}}

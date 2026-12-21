@@ -96,3 +96,28 @@ conditions:
 		t.Errorf("an unsupplied, unshown yield is unbound:\n%s", formatAll(rep))
 	}
 }
+
+// What a procedure's source supplies is the source's, not the target's: the
+// target reads `id` from the row it holds, and a yield it never declared isn't
+// handed to the check at all.
+func TestASourceBindingDoesNotOverwriteTheTargetsYields(t *testing.T) {
+	b := newPageBackend()
+	l, r := runnerFor(t, "establish-yields", b)
+	b.shows("fixture=seed", func(q string) []map[string]string {
+		if strings.HasPrefix(q, "AddButton") {
+			return []map[string]string{{"disabled": "false"}}
+		}
+		return seedList(q)
+	})
+	chk := l.CheckNamed("reads-the-row-it-holds")
+	su := r.Setup("test-url", chk.Given, chk.Condition)
+	if len(su.Problems) != 0 {
+		t.Fatalf("problems: %+v", su.Problems)
+	}
+	if got := su.Captures["id"].S; got != "seed-1" {
+		t.Errorf("$id = %q: the page's row is the target's, not the source's FIXTURE-1", got)
+	}
+	if v, ok := su.Captures["former"]; ok {
+		t.Errorf("HasRow declares no `former`, but the check was handed %q", v.S)
+	}
+}
