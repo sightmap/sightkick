@@ -25,17 +25,25 @@ func (r *resolver) extendEnvironments() {
 		done
 	)
 	state := map[*Environment]int{}
+	resolved := map[*Environment]bool{}
 	var path []string
-	var visit func(e *Environment)
-	visit = func(e *Environment) {
+	// visit resolves e and says whether its parent chain did resolve: only a
+	// resolved parent is inherited from, so a cycle, or a chain that ends in a
+	// parent that isn't declared, leaves its environments as written and not
+	// half-merged (which fields would be copied would depend on the order the
+	// environments were declared in).
+	var visit func(e *Environment) bool
+	visit = func(e *Environment) bool {
 		if state[e] == done {
-			return
+			return resolved[e]
 		}
 		state[e] = active
 		path = append(path, e.Name)
-		defer func() { path = path[:len(path)-1]; state[e] = done }()
+		ok := false
+		defer func() { path = path[:len(path)-1]; state[e], resolved[e] = done, ok }()
 		if e.Extends == "" {
-			return
+			ok = true
+			return true
 		}
 		parent := r.envs[e.Extends]
 		switch {
@@ -54,9 +62,12 @@ func (r *resolver) extendEnvironments() {
 			cycle := append(append([]string(nil), path[i:]...), parent.Name)
 			r.s.errorf(e.ExtendsPos, "env.extends-cycle", "environments extend each other in a circle: %s", strings.Join(cycle, " → "))
 		default:
-			visit(parent)
-			e.inherit(parent)
+			if visit(parent) {
+				e.inherit(parent)
+				ok = true
+			}
 		}
+		return ok
 	}
 	for _, e := range r.d.Environments {
 		visit(e)

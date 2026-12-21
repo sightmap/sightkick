@@ -122,6 +122,7 @@ func TestEnvironmentExtendsErrors(t *testing.T) {
 	for _, c := range []struct{ name, src, code, has string }{
 		{"unknown parent", "environments:\n  base:\n    causes: [click]\n  child:\n    extends: bsae\n", "env.extends-unknown", `did you mean "base"`},
 		{"cycle", "environments:\n  a:\n    extends: b\n  b:\n    extends: c\n  c:\n    extends: a\n", "env.extends-cycle", "a → b → c → a"},
+		{"empty", "environments:\n  base:\n    causes: [click]\n  child:\n    extends: \"\"\n", "env.extends-empty", "names no environment"},
 		{"itself", "environments:\n  a:\n    extends: a\n", "env.extends-cycle", "a → a"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -209,5 +210,25 @@ checks:
 		if d.Severity == "error" {
 			t.Errorf("%s", d.Format())
 		}
+	}
+}
+
+// An environment whose parent chain fails (a cycle, or a parent that isn't
+// declared) inherits nothing from it: what would be copied must not depend on
+// the order the environments are declared in, and a failed chain must not add
+// errors of its own downstream.
+func TestEnvironmentExtendsFailedChainInheritsNothing(t *testing.T) {
+	for _, c := range []struct{ name, src string }{
+		{"cycle", "environments:\n  a:\n    extends: b\n  b:\n    extends: a\n    causes: [click]\n    establish:\n      OnList: {url: '/'}\n"},
+		{"cycle, other order", "environments:\n  b:\n    extends: a\n    causes: [click]\n    establish:\n      OnList: {url: '/'}\n  a:\n    extends: b\n"},
+		{"unknown parent", "environments:\n  a:\n    extends: b\n  b:\n    extends: nope\n    causes: [click]\n    establish:\n      OnList: {url: '/'}\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := loadApp(t, map[string]string{"x.yaml": extendBase + c.src})
+			a := l.r.envs["a"]
+			if len(a.Causes) != 0 || len(a.Establish) != 0 {
+				t.Errorf("a took %v and %v from a parent whose chain failed", a.Causes, a.Establish)
+			}
+		})
 	}
 }

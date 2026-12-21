@@ -359,6 +359,10 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 		if xv, ok := em.take("extends"); ok {
 			e.Extends, _ = p.str(xv, join(path, "extends"), "`extends`")
 			e.ExtendsPos = p.pos(xv, join(path, "extends"))
+			if e.Extends == "" && xv != nil && xv.Kind == yaml.ScalarNode && xv.Tag != "!!null" {
+				// Written, but naming nothing: not the same as leaving it out.
+				p.sink.errorf(e.ExtendsPos, "env.extends-empty", "`extends:` of environment %q names no environment: name its parent, or leave `extends:` out", name)
+			}
 		}
 		list := func(key string, dst *[]string) {
 			if lv, ok := em.take(key); ok {
