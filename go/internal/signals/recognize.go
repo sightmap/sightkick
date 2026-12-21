@@ -1613,26 +1613,41 @@ func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) ([]*mctx, string) {
 	}
 	if st.Form == SList {
 		// The sample holds every row of the last component: the list is the
-		// rows its predicates select, with the captures bound by now
-		// substituted, as the driver's query does. A capture nothing bound
-		// can't select, in either.
-		last := &Query{Parts: st.Query.Parts[len(st.Query.Parts)-1:]}
-		for _, pr := range last.Parts[0].Preds {
-			if pr.Val != nil && pr.Val.Capture != "" {
-				if _, bound := c.f.lookup(pr.Val.Capture); !bound {
-					return nil, fmt.Sprintf("`$%s` in %s has no value yet", pr.Val.Capture, st.Describe())
-				}
+		// rows its predicates select. Each predicate's value is resolved once,
+		// before any row is read, as the driver's query is (a capture nothing
+		// bound, or a list where a value is wanted, is an error whatever the
+		// page showed), and rows are compared on the fields the sample holds:
+		// a row lacking a property is not an empty one, as in the driver's
+		// component query.
+		type want struct {
+			pr  QPred
+			val string
+		}
+		var wants []want
+		for _, pr := range st.Query.Parts[len(st.Query.Parts)-1].Preds {
+			v, err := substVal(pr.Val, c.f)
+			if err != nil {
+				return nil, fmt.Sprintf("%s in %s", err, st.Describe())
 			}
+			wants = append(wants, want{pr, v})
 		}
 		vals := make([]string, 0, len(o.Rows))
+	rows:
 		for _, row := range o.Rows {
-			_, ok, err := recordMatch(last, rowFields(st.Query, row), c.f)
-			if err != nil {
-				return nil, err.Error()
+			for _, w := range wants {
+				have, present := row[w.pr.Prop]
+				if isComputed(w.pr.Prop) {
+					have, present = row[wireProp(w.pr.Prop)]
+					if !cmpComputed(w.pr.Prop, w.pr.Op, have, present, w.val) {
+						continue rows
+					}
+					continue
+				}
+				if !cmpPred(w.pr.Op, have, present, w.val, w.pr.CI) {
+					continue rows
+				}
 			}
-			if ok {
-				vals = append(vals, row[st.Field])
-			}
+			vals = append(vals, row[st.Field])
 		}
 		if cur, ok := c.f.lookup(st.As); ok {
 			if !cur.List || strings.Join(cur.L, "\x00") != strings.Join(vals, "\x00") {
@@ -1694,10 +1709,12 @@ func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) ([]*mctx, string) {
 	return cands, ""
 }
 
-// rowFields is a sampled row as the fields recordMatch compares. sightmap
-// omits an empty property, so a predicate on an empty value matches a row that
-// lacks the property: the row gets that property as "" when the query asks for
-// it.
+// rowFields is a sampled row as the fields recordMatch compares for a state
+// that binds a row. sightmap omits an empty property, so a predicate on an
+// empty value matches a row that lacks the property: the row gets that property
+// as "" when the query asks for it. (A list state's rows are compared on the
+// fields as sampled: the driver's component query rejects a missing property
+// even for an empty-string predicate.)
 func rowFields(q *Query, row map[string]string) map[string]string {
 	out := make(map[string]string, len(row))
 	for k, v := range row {

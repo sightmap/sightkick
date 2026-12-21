@@ -11,3 +11,27 @@ signals:
         - state: {list: 'TodoItem TodoText[text=Walk]', field: text, as: $walks}
           where: seq($walks, [Walk])
         - click: 'TodoItem[id=i2] TodoCheckbox'
+
+  # An empty-string predicate selects rows that say the property is empty: a
+  # row that doesn't carry it at all is not one, as in the driver's query.
+  - name: ListOfEmptyStatus
+    match:
+      seq:
+        - state: {list: 'TodoItem[completed=""]', field: id, as: $open}
+          where: seq($open, [i1])
+        - click: 'TodoItem[id=i2] TodoCheckbox'
+
+  # A capture nothing bound can't select, whatever rows the page showed.
+  - name: ListOfUnboundStatus
+    match:
+      seq:
+        - state: {list: 'TodoItem[completed=$never]', field: id, as: $ids}
+        - click: 'TodoItem[id=i2] TodoCheckbox'
+
+  # A list is not a value for a predicate.
+  - name: ListSelectedByAList
+    match:
+      seq:
+        - state: {list: TodoItem, field: id, as: $ids}
+        - state: {list: 'TodoItem[id=$ids]', field: id, as: $again}
+        - click: 'TodoItem[id=i2] TodoCheckbox'
