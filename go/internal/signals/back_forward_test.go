@@ -112,7 +112,13 @@ func TestCLIBackendGoesBackAndForward(t *testing.T) {
 	if err != nil || !strings.Contains(calls, "browser eval history.back()") || !strings.Contains(calls, "browser eval history.forward()") {
 		t.Errorf("fallback: calls %q, err %v", calls, err)
 	}
-	if _, err = run("echo 'sightmap browser: back: nothing to go back to' >&2; exit 1\n"); err == nil || !strings.Contains(err.Error(), "nothing to go back to") {
+	// A history with no entry is the native verb's own error, and is not retried
+	// through eval: here eval would succeed, and hide it. Only `back` is called.
+	calls, err = run("case \"$2\" in eval) exit 0;; esac\necho 'sightmap browser: back: nothing to go back to' >&2; exit 1\n")
+	if err == nil || !strings.Contains(err.Error(), "nothing to go back to") {
 		t.Errorf("a history with no entry is an error: %v", err)
+	}
+	if strings.Contains(calls, "eval") || strings.Contains(calls, "\n") || !strings.HasPrefix(calls, "browser back") {
+		t.Errorf("only the native back is called, never eval: %q", calls)
 	}
 }
