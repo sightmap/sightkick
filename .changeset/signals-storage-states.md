@@ -10,3 +10,5 @@ within the state's wait, binding a capture `equals:` names, absence as an observ
 driver also waits for a storage state in a signal it drives. A pattern that reads storage is still
 refused for captured sessions (`signals check --capture`): a capture can't see storage, so the check
 has no natural instance there, and a record that holds no read of storage can't judge one.
+
+The storage name goes to `storage get` after a `--` (so a key that starts with a dash is a key, not a flag), and a drive is settled only when every watched read succeeded in two rounds in a row: a storage that can't be read yet (a navigation) is not an absence.

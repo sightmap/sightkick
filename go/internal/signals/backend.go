@@ -266,7 +266,7 @@ func (b *CLIBackend) run(limit time.Duration, args ...string) (stdout, stderr st
 	b.record(args)
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, b.Bin, append(append([]string(nil), args...), "--sightmap-dir", b.CorpusDir)...)
+	cmd := exec.CommandContext(ctx, b.Bin, withCorpusDir(args, b.CorpusDir)...)
 	cmd.Dir = b.Dir
 	cmd.Stdin = nil
 	var so, se bytes.Buffer
@@ -281,6 +281,22 @@ func (b *CLIBackend) run(limit time.Duration, args ...string) (stdout, stderr st
 		err = fmt.Errorf("sightmap %s: no answer after %s", args[0:min(len(args), 2)], limit)
 	}
 	return so.String(), strings.TrimSpace(se.String()), code, err
+}
+
+// withCorpusDir adds the session-selecting `--sightmap-dir` to a command's
+// arguments: at the end, or before a `--` terminator when the command has one
+// (what follows it is positional, and the flag would be read as a value).
+func withCorpusDir(args []string, dir string) []string {
+	cut := len(args)
+	for i, a := range args {
+		if a == "--" {
+			cut = i
+			break
+		}
+	}
+	out := append([]string(nil), args[:cut]...)
+	out = append(out, "--sightmap-dir", dir)
+	return append(out, args[cut:]...)
 }
 
 const cmdLimit = 60 * time.Second
@@ -614,7 +630,7 @@ func (b *CLIBackend) BeginNavigations() (string, error) {
 // the value (a JSON path into a JSON value works, and an exact key containing
 // dots wins over a path into a shorter one), whether anything is stored there.
 func (b *CLIBackend) Storage(name string) (string, bool, error) {
-	so, se, code, err := b.run(cmdLimit, "browser", "storage", "get", name)
+	so, se, code, err := b.run(cmdLimit, "browser", "storage", "get", "--", name)
 	if err != nil {
 		return "", false, err
 	}

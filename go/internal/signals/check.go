@@ -521,26 +521,31 @@ func (c *Checker) settle(watches []Watch, rec *Record, net0 int) {
 	r := c.R
 	deadline := r.Now().Add(limit)
 	var prev [][]map[string]string
+	var prevRead []bool
 	for {
 		cur := make([][]map[string]string, len(watches))
+		read := make([]bool, len(watches))
 		for i, w := range watches {
 			rows, err := readWatch(r.B, w)
 			if err != nil {
 				continue
 			}
-			cur[i] = rows
+			cur[i], read[i] = rows, true
 			rec.Sample(w.Key, r.Now(), rows)
 		}
+		// Two rounds agree only when each read succeeded: a failed read leaves no
+		// rows, the same as an observed absence or another failed read, and would
+		// settle a page whose storage isn't readable yet (a navigation).
 		same := prev != nil
 		for i := range cur {
-			if prev != nil && !rowsEqual(prev[i], cur[i]) {
+			if prev != nil && (!read[i] || !prevRead[i] || !rowsEqual(prev[i], cur[i])) {
 				same = false
 			}
 		}
 		if same && c.quiet(net0) || r.Now().After(deadline) {
 			return
 		}
-		prev = cur
+		prev, prevRead = cur, read
 		r.Sleep(r.Poll)
 	}
 }

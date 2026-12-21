@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -204,7 +205,8 @@ func TestCLIBackendReadsStorage(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "sightmap")
 	script := `#!/bin/sh
-case "$4" in
+for last; do :; done
+case "$last" in
   todo.draft.text) echo milk;;
   todo.empty) echo;;
   todo.gone) echo 'sightmap browser: storage get: no localStorage "todo.gone" (keys: a)' >&2; exit 1;;
@@ -225,7 +227,61 @@ esac
 			t.Errorf("%s = %q, %v, %v; want %q, %v", name, v, ok, err, want.v, want.present)
 		}
 	}
+	// The name is positional, after the options: a key that starts with a dash is
+	// a key, not a flag (`--session` would list sessionStorage's keys instead).
+	if v, ok, err := b.Storage("--session"); err == nil || ok || v != "" {
+		t.Errorf("a dash-prefixed key is read as a key: %q %v %v", v, ok, err)
+	}
 	if _, _, err := b.Storage("other"); err == nil || !strings.Contains(err.Error(), "not readable") {
 		t.Errorf("an unreadable page is an error: %v", err)
 	}
+}
+
+// withCorpusDir puts the session flag before a `--` terminator, so a name after
+// it stays positional and the flag is still a flag.
+func TestWithCorpusDirKeepsTheTerminatorLast(t *testing.T) {
+	got := strings.Join(withCorpusDir([]string{"browser", "storage", "get", "--", "--session"}, "/c"), " ")
+	if want := "browser storage get --sightmap-dir /c -- --session"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	got = strings.Join(withCorpusDir([]string{"browser", "eval", "x"}, "/c"), " ")
+	if want := "browser eval x --sightmap-dir /c"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A page whose storage can't be read yet (mid-navigation) is not settled: two
+// failed reads are not two agreeing ones, and an observed absence is.
+func TestSettleDoesNotTreatFailedStorageReadsAsStable(t *testing.T) {
+	l := loadRun(t, "storage")
+	run := func(failFor int) (reads int) {
+		f := &fakeBackend{}
+		b := &flakyStorage{storageBackend: &storageBackend{fakeBackend: f, store: map[string]string{}}, fail: failFor}
+		r := newRunnerOn(l, b, f)
+		c := &Checker{R: r}
+		rec := NewRecord(r.Now())
+		c.settle([]Watch{{Key: "storage:todo.draft", Storage: "todo.draft"}}, rec, 0)
+		return b.calls
+	}
+	// Absent from the start: two reads agree and the page is settled.
+	if n := run(0); n != 2 {
+		t.Errorf("an observed absence settles after two reads, got %d", n)
+	}
+	// Three failed reads, then readable: it takes two good ones after.
+	if n := run(3); n != 5 {
+		t.Errorf("failed reads must not settle: %d reads", n)
+	}
+}
+
+type flakyStorage struct {
+	*storageBackend
+	fail, calls int
+}
+
+func (s *flakyStorage) Storage(name string) (string, bool, error) {
+	s.calls++
+	if s.calls <= s.fail {
+		return "", false, errors.New("storage is not readable on this page")
+	}
+	return s.storageBackend.Storage(name)
 }
