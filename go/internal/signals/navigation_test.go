@@ -706,6 +706,25 @@ signals:
           within: 1s
         - state: {at: 'Inbox[issue=$issue]'}
           within: 1s
+  - name: InboxIssueTwice
+    match:
+      seq:
+        - navigate: Inbox
+        - state: {at: 'Inbox[issue!=WEB-1][issue=WEB-130]'}
+          within: 1s
+  - name: InboxIssueAfter
+    match:
+      seq:
+        - navigate: Inbox
+        - state: {at: 'Inbox[issue=WEB-130]'}
+          after: 500ms
+          within: 2s
+  - name: InboxIssueHeld
+    match:
+      seq:
+        - navigate: Inbox
+        - state: {at: 'Inbox[issue=WEB-130]'}
+          hold: 300ms
   - name: TeamIssue
     match:
       seq:
@@ -764,9 +783,6 @@ func TestDriverReadsViewPropertiesFromTheQuery(t *testing.T) {
 	if !tr.OK || tr.Results["issue"] != "WEB-130" {
 		t.Fatalf("%+v %v", tr.Failure, tr.Results)
 	}
-	if len(b.expects) == 0 || b.expects[len(b.expects)-1] != "/inbox" {
-		t.Errorf("the route is waited for by its path alone: %v", b.expects)
-	}
 	// No such key: the property is "", not an error.
 	tr = runQuery(t, "InboxIssue", &urlBackend{url: "http://app/inbox?fixture=seed"})
 	if !tr.OK || tr.Results["issue"] != "" {
@@ -795,6 +811,66 @@ func TestDriverReadsViewPropertiesFromTheQuery(t *testing.T) {
 	b = &urlBackend{url: "http://app/inbox?issue=WEB-130", then: "http://app/inbox?issue=WEB-9", afterReads: 1}
 	if tr := runQuery(t, "InboxIssueBoundThenCompared", b); tr.OK {
 		t.Fatal("the second read of $issue is another issue")
+	}
+}
+
+// The route and the query are one condition on one URL: a page that moved to
+// another route carrying the query value has not reached the view, whatever
+// its query says.
+func TestAtJudgesRouteAndQueryOnTheSameURL(t *testing.T) {
+	tr := runQuery(t, "InboxIssueIsWeb130", &urlBackend{url: "http://app/other?issue=WEB-130"})
+	if tr.OK {
+		t.Fatal("the page is at /other, not at Inbox")
+	}
+	has(t, tr.Failure.Saw, "/other?issue=WEB-130")
+	// It was on the route with the old term, then on another route with the new one.
+	b := &urlBackend{url: "http://app/inbox?issue=WEB-1", then: "http://app/other?issue=WEB-130", after: 200 * time.Millisecond}
+	if tr := runQuery(t, "InboxIssueIsWeb130", b); tr.OK {
+		t.Fatal("the route and the query never held together")
+	}
+	// A capture binds from the URL that satisfied the state, not from an empty
+	// value of the wrong route.
+	b = &urlBackend{url: "http://app/other?issue=WEB-130", then: "http://app/inbox?issue=WEB-7", after: 200 * time.Millisecond}
+	tr = runQuery(t, "InboxIssue", b)
+	if !tr.OK || tr.Results["issue"] != "WEB-7" {
+		t.Fatalf("%+v %v", tr.Failure, tr.Results)
+	}
+}
+
+// Each predicate on a property compares with its own value.
+func TestAtKeepsTheValueOfEachPredicateOnAProperty(t *testing.T) {
+	if tr := runQuery(t, "InboxIssueTwice", &urlBackend{url: "http://app/inbox?issue=WEB-130"}); !tr.OK {
+		t.Fatalf("issue!=WEB-1 and issue=WEB-130 both hold: %+v", tr.Failure)
+	}
+	tr := runQuery(t, "InboxIssueTwice", &urlBackend{url: "http://app/inbox?issue=WEB-1"})
+	if tr.OK {
+		t.Fatal("issue is WEB-1")
+	}
+	has(t, tr.Failure.Want, `issue!="WEB-1"`)
+	has(t, tr.Failure.Want, `issue="WEB-130"`)
+}
+
+// `after:` and `hold:` are measured against the whole condition. The page is
+// on the route from the start; only the query value is the thing that arrives.
+func TestAtTimingAppliesToTheRouteAndQueryTogether(t *testing.T) {
+	// after: the condition must not hold before 500ms. It holds from the
+	// start: that fails, though the route alone was fine.
+	tr := runQuery(t, "InboxIssueAfter", &urlBackend{url: "http://app/inbox?issue=WEB-130"})
+	if tr.OK {
+		t.Fatal("the page already showed issue WEB-130 before `after: 500ms`")
+	}
+	// The query arrives at 700ms: the first time the whole condition holds.
+	b := &urlBackend{url: "http://app/inbox?issue=WEB-1", then: "http://app/inbox?issue=WEB-130", after: 700 * time.Millisecond}
+	if tr := runQuery(t, "InboxIssueAfter", b); !tr.OK {
+		t.Fatalf("the condition first held at 700ms: %+v", tr.Failure)
+	}
+	// hold: holds at once for the duration; the route holding alone is not it.
+	b = &urlBackend{url: "http://app/inbox?issue=WEB-1", then: "http://app/inbox?issue=WEB-130", after: 100 * time.Millisecond}
+	if tr := runQuery(t, "InboxIssueHeld", b); tr.OK {
+		t.Fatal("the query appeared after the route had held, not at once")
+	}
+	if tr := runQuery(t, "InboxIssueHeld", &urlBackend{url: "http://app/inbox?issue=WEB-130"}); !tr.OK {
+		t.Fatalf("the whole condition held throughout: %+v", tr.Failure)
 	}
 }
 

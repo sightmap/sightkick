@@ -3,6 +3,7 @@ package signals
 import (
 	"net/url"
 	"strings"
+	"time"
 
 	sm "github.com/sightmap/sightmap/go/sightmap"
 )
@@ -52,11 +53,22 @@ func (s propSource) valueIn(route string, u *url.URL) (string, bool) {
 	return v, ok && has
 }
 
+// queryWant is a predicate on a query-string property with the value it was
+// resolved to, kept together: two predicates on one property (`[term!=old][term=new]`)
+// each compare with their own.
+type queryWant struct {
+	pred QPred
+	val  string
+}
+
 // at checks the page is at a view, by its route and the properties its URL
-// carries, binding what the URL holds. The route is waited for as a glob of the
-// path (the daemon's `expect --url`), with a route parameter the state names
-// filled in; a query-string property the state names is then waited for in the
-// page's URL, because the daemon's URL match is of the path alone.
+// carries, binding what the URL holds. A state about the route alone is waited
+// for as a glob of the path (the daemon's `expect --url`, with a route
+// parameter the state names filled in). Anything that reads the URL's values (a
+// query-string property, a capture to bind) is judged on the page's URL as a
+// whole: the route and every predicate on the same sampled URL, with `after:`
+// and `hold:` measured against that combined condition, and a capture bound
+// from the sample that passed.
 func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 	part := st.Query.Parts[0]
 	v := r.viewByName(part.Name)
@@ -67,34 +79,30 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 	srcs := viewPropSources(v)
 	route, _, _ := strings.Cut(v.Route, "?")
 	segVals := map[string]string{} // route segment name -> value it must have
-	var queryWants []QPred         // predicates on query properties with a value
-	queryVals := map[string]string{}
+	var queryWants []queryWant     // predicates on query properties with a value
 	var unbound []QPred
 	for _, pr := range part.Preds {
 		src, known := srcs[pr.Prop]
+		var val string
 		if pr.Val != nil && pr.Val.Capture != "" {
 			x, bound := f.lookup(pr.Val.Capture)
 			if !bound {
 				unbound = append(unbound, pr)
 				continue
 			}
-			if known && src.seg != "" {
-				segVals[src.seg] = x.S
-			} else if known {
-				queryWants = append(queryWants, pr)
-				queryVals[pr.Prop] = x.S
+			val = x.S
+		} else {
+			x, err := substVal(pr.Val, f)
+			if err != nil {
+				return err
 			}
-			continue
+			val = x
 		}
-		x, err := substVal(pr.Val, f)
-		if err != nil {
-			return err
-		}
-		if known && src.seg != "" {
-			segVals[src.seg] = x
-		} else if known {
-			queryWants = append(queryWants, pr)
-			queryVals[pr.Prop] = x
+		switch {
+		case known && src.seg != "":
+			segVals[src.seg] = val
+		case known:
+			queryWants = append(queryWants, queryWant{pr, val})
 		}
 	}
 	segs := strings.Split(route, "/")
@@ -108,52 +116,94 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 		}
 	}
 	glob := strings.Join(segs, "/")
-	res, err := r.B.Expect("", ExpectOpts{URL: glob, Timeout: w.Timeout, For: w.For, NotBefore: w.NotBefore})
-	if err != nil {
-		return err
+	if len(queryWants) == 0 && len(unbound) == 0 {
+		res, err := r.B.Expect("", ExpectOpts{URL: glob, Timeout: w.Timeout, For: w.For, NotBefore: w.NotBefore})
+		if err != nil {
+			return err
+		}
+		if !res.OK {
+			return &failure{want: "the route " + glob + r.timingNote(n), saw: res.Msg}
+		}
+		ts.Did = "route " + glob
+		return nil
 	}
-	if !res.OK {
-		return &failure{want: "the route " + glob + r.timingNote(n), saw: res.Msg}
-	}
+
+	// sample reads the page and judges the whole URL condition on that one read.
 	var page PageInfo
 	var pu *url.URL
-	read := func() error {
-		var err error
+	sample := func() (miss string, err error) {
 		if page, err = r.B.Page(); err != nil {
-			return err
+			return "", err
 		}
 		pu, _ = url.Parse(page.URL)
 		if pu == nil {
 			pu = &url.URL{}
 		}
-		return nil
-	}
-	if err := read(); err != nil {
-		return err
-	}
-	// The query-string values the state names, waited for as long as the state's
-	// own wait allows, counting what the route's wait already took.
-	deadline := started.Add(w.Timeout)
-	for {
-		var miss string
-		for _, pr := range queryWants {
-			have, _ := srcs[pr.Prop].valueIn(route, pu)
-			if !cmpPred(pr.Op, have, true, queryVals[pr.Prop], pr.CI) {
-				miss = pr.Prop + "=" + quoteVal(have) + " (want " + pr.Op + quoteVal(queryVals[pr.Prop]) + ")"
-				break
+		have, ok := routeParamValues(route, pu.Path)
+		if !ok {
+			return "the route " + glob, nil
+		}
+		for seg, want := range segVals {
+			if have[seg] != want {
+				return "the route " + glob, nil
 			}
 		}
-		if miss == "" {
-			break
+		for _, qw := range queryWants {
+			got, _ := srcs[qw.pred.Prop].valueIn(route, pu)
+			if !cmpPred(qw.pred.Op, got, true, qw.val, qw.pred.CI) {
+				return qw.pred.Prop + "=" + quoteVal(got) + " (want " + qw.pred.Op + quoteVal(qw.val) + ")", nil
+			}
 		}
-		if !r.Now().Before(deadline) {
-			return &failure{want: "the page's URL to carry " + describeQueryWants(part.Name, queryWants, queryVals) + r.timingNote(n), saw: "the page's URL was " + requestURI(page.URL) + ": " + miss}
+		return "", nil
+	}
+	fail := func(miss, how string) error {
+		want := "the route " + glob
+		if len(queryWants) > 0 {
+			want = "the page's URL to carry " + describeQueryWants(part.Name, queryWants)
 		}
-		r.Sleep(r.Poll)
-		if err := read(); err != nil {
+		saw := "the page's URL was " + requestURI(page.URL)
+		if !strings.HasPrefix(miss, "the route ") {
+			saw += ": " + miss
+		}
+		return &failure{want: want + r.timingNote(n), saw: saw + how}
+	}
+	deadline := started.Add(w.Timeout)
+	var heldSince time.Time
+	for {
+		miss, err := sample()
+		if err != nil {
 			return err
 		}
+		now := r.Now()
+		switch {
+		case w.For > 0:
+			// The condition holds at once and keeps holding.
+			if miss != "" {
+				if heldSince.IsZero() {
+					return fail(miss, "")
+				}
+				return fail(miss, " (it held for "+now.Sub(heldSince).Round(time.Millisecond).String()+")")
+			}
+			if heldSince.IsZero() {
+				heldSince = now
+			}
+			if now.Sub(heldSince) >= w.For {
+				return r.atBound(f, unbound, srcs, route, pu, glob, part.Name, queryWants, ts)
+			}
+		case miss == "":
+			if w.NotBefore > 0 && now.Before(started.Add(w.NotBefore)) {
+				return fail("", " (it held before "+n.After.Raw+")")
+			}
+			return r.atBound(f, unbound, srcs, route, pu, glob, part.Name, queryWants, ts)
+		case !now.Before(deadline):
+			return fail(miss, "")
+		}
+		r.Sleep(r.Poll)
 	}
+}
+
+// atBound binds the unbound captures from the URL that passed, and reports it.
+func (r *Runner) atBound(f *Frame, unbound []QPred, srcs map[string]propSource, route string, pu *url.URL, glob, view string, wants []queryWant, ts *TraceStep) error {
 	for _, pr := range unbound {
 		src, ok := srcs[pr.Prop]
 		if !ok {
@@ -165,16 +215,16 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 		}
 	}
 	ts.Did = "route " + glob
-	if len(queryWants) > 0 {
-		ts.Did += " " + describeQueryWants(part.Name, queryWants, queryVals)
+	if len(wants) > 0 {
+		ts.Did += " " + describeQueryWants(view, wants)
 	}
 	return nil
 }
 
-func describeQueryWants(view string, wants []QPred, vals map[string]string) string {
+func describeQueryWants(view string, wants []queryWant) string {
 	var parts []string
-	for _, pr := range wants {
-		parts = append(parts, pr.Prop+pr.Op+quoteVal(vals[pr.Prop]))
+	for _, qw := range wants {
+		parts = append(parts, qw.pred.Prop+qw.pred.Op+quoteVal(qw.val))
 	}
 	return view + "[" + strings.Join(parts, "][") + "]"
 }

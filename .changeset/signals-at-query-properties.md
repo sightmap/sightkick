@@ -8,3 +8,5 @@ precondition bound the capture to `""`, and a literal or bound value was never c
 waits for the query value as it waits for the route (the daemon's URL match is of the path alone), binds an
 unbound capture to it ("" when the URL has no such key), and compares a literal or bound one. The driver and
 recognition (`viewProps`) take a property's source from one function, so they can't disagree about it.
+
+The driver judges the route and the query on one sampled URL: a page that moved to another route carrying the same query value has not reached the view, a capture binds from the URL that satisfied the state, `after:` and `hold:` are measured against the combined condition (not the route alone), and two predicates on one property (`[term!=old][term=new]`) each keep their own value. A state about the route alone is still waited for by the daemon.
