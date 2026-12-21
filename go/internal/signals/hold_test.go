@@ -63,6 +63,16 @@ func TestHoldOverPolledReads(t *testing.T) {
 		t.Fatalf("the record ends at 300ms: %+v", res)
 	}
 
+	// The record must reach the end of the window: ending just short of it is
+	// unobserved (no evidence for the last stretch), ending exactly at it holds.
+	res = judged(every(100, 590, 100, idle)) // reads to 500; the record ends at 500
+	if len(res.Matches) != 0 || len(res.Unjudged) == 0 {
+		t.Fatalf("the record ends at 500ms, the hold's deadline is 600ms: %+v", res)
+	}
+	if res := judged(every(100, 600, 100, idle)); len(res.Matches) != 1 {
+		t.Fatalf("the record ends exactly at the deadline: %v %v", res.Why, res.Unjudged)
+	}
+
 	// A positive hold reads the same way.
 	pos := func(obs ...*Obs) *Recognition {
 		return l.RecognizeSignal(rec([]*Event{add}, obs...), "DisabledFor300")
@@ -101,6 +111,30 @@ func TestHoldOnTheSettledPage(t *testing.T) {
 	res := l.RecognizeSignal(rec(nil, ob("ListStatus", 100, row("status", "idle")), ob("ListStatus", 1000, row("status", "idle"))), "SettledQuiet")
 	if len(res.Matches) != 0 || len(res.Unjudged) == 0 {
 		t.Fatalf("%+v", res)
+	}
+}
+
+// A read that lands exactly at the start of the window is the read in force
+// there: the earlier read (a spinner that cleared at that instant) is not part
+// of the hold. The same for a settled hold that starts a hold-duration before
+// the last read.
+func TestHoldStartsAtTheReadThatLandsOnTheWindowStart(t *testing.T) {
+	l := loadRun(t, "holds")
+	idle, loading := row("status", "idle"), row("status", "loading")
+	obs := []*Obs{ob("ListStatus", 300, loading)}
+	for ms := 500; ms <= 1000; ms += 100 {
+		obs = append(obs, ob("ListStatus", ms, idle))
+	}
+	if res := l.RecognizeSignal(rec(nil, obs...), "SettledQuiet"); len(res.Matches) != 1 {
+		t.Fatalf("idle from exactly 500ms, a hold-duration before the last read: %v %v", res.Why, res.Unjudged)
+	}
+	// One read earlier than the start is still the one in force when none lands on it.
+	obs = []*Obs{ob("ListStatus", 300, loading)}
+	for ms := 600; ms <= 1000; ms += 100 {
+		obs = append(obs, ob("ListStatus", ms, idle))
+	}
+	if res := l.RecognizeSignal(rec(nil, obs...), "SettledQuiet"); len(res.Matches) != 0 {
+		t.Fatalf("spinner in force at 500ms: %+v", res.Matches)
 	}
 }
 

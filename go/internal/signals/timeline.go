@@ -388,6 +388,9 @@ func (r *Record) polledWindow(key string, from, to time.Time) (obs []*Obs, full 
 		case o.At.Before(from):
 			obs = []*Obs{o} // the read in force at from
 		case !o.At.After(to):
+			if o.At.Equal(from) {
+				obs = nil // a read at from is the read in force, not the one before it
+			}
 			obs = append(obs, o)
 			inside++
 			if o.At.Sub(prev) > holdPollGap {
@@ -396,9 +399,7 @@ func (r *Record) polledWindow(key string, from, to time.Time) (obs []*Obs, full 
 			prev = o.At
 		}
 	}
-	// The record must reach (nearly) the end of the window: nothing is known past
-	// it, and the last read stands for no more than half a gap beyond itself.
-	full = full && inside >= 2 && to.Sub(prev) <= holdPollGap && to.Sub(r.End) <= holdPollGap/2
+	full = full && inside >= 2 && to.Sub(prev) <= holdPollGap && !r.End.Before(to)
 	return obs, full
 }
 
