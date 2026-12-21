@@ -1,4 +1,4 @@
-# want: expr.type (a list and a word in arithmetic, a single value where first() wants a list)
+# want: expr.type (a list, a word and a non-finite number in arithmetic, a single value where first() wants a list)
 version: 1
 signals:
   - name: Bad
@@ -15,3 +15,6 @@ signals:
         - input: NewTodoField
           value: $c
           where: contains($c, 'x') and $c - 1 == 2   # fine: a parameter may be a number
+        - input: NewTodoField
+          value: $d
+          where: "'Inf' + 1 == 2"

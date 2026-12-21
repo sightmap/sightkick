@@ -178,11 +178,19 @@ func numOf(v ev) float64 {
 	case 'n':
 		return v.n
 	case 's':
-		if f, err := strconv.ParseFloat(strings.TrimSpace(v.s), 64); err == nil && !math.IsInf(f, 0) {
+		if f, ok := finiteNumber(v.s); ok {
 			return f
 		}
 	}
 	return math.NaN()
+}
+
+// finiteNumber reads a string as a number for arithmetic: one ParseFloat
+// accepts that is neither an infinity nor NaN. Lint and evaluation both ask it,
+// so a literal that can't be a number at run time is refused at lint.
+func finiteNumber(s string) (float64, bool) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	return f, err == nil && !math.IsInf(f, 0) && !math.IsNaN(f)
 }
 
 // notANumber says whether v is the result of arithmetic that wasn't one. A

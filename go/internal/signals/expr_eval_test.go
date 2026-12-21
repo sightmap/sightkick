@@ -77,6 +77,12 @@ func TestEvalExpr(t *testing.T) {
 		{"$a + 1 < 5", map[string]Value{"a": s("x")}, nil, false},
 		{"$a + 1 >= 5", map[string]Value{"a": l("x")}, nil, false},
 		{"$a - $b == 0", map[string]Value{"a": s("NaN"), "b": s("NaN")}, nil, false},
+		// a negative literal after a boolean operator is a sign, not a subtraction
+		{"$on and -1 < $limit", map[string]Value{"on": s("true"), "limit": s("5")}, nil, true},
+		{"$on or -1 < $limit", map[string]Value{"on": s("false"), "limit": s("5")}, nil, true},
+		{"not -1 > $limit", map[string]Value{"limit": s("5")}, nil, true},
+		{"$a == 'x' and -1 + $n == 2", map[string]Value{"a": s("x"), "n": s("3")}, nil, true},
+		{"($a == 'x') and -2 < 0", map[string]Value{"a": s("x")}, nil, true},
 		// contains: a substring of a string (case sensitive), a member of a list
 		{"contains($s, 'ell')", map[string]Value{"s": s("hello")}, nil, true},
 		{"contains($s, 'ELL')", map[string]Value{"s": s("hello")}, nil, false},

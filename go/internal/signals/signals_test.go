@@ -116,6 +116,7 @@ var negatives = map[string][]struct{ code, has string }{
 		{"expr.type", "`+` reads numbers, but `$xs` is a list"},
 		{"expr.type", `reads numbers, but "x" is not one`},
 		{"expr.type", "first() reads a list, but `$b` is a single param"},
+		{"expr.type", `reads numbers, but "Inf" is not one`},
 	},
 	"bad-scope.yaml": {
 		{"scope.kind", "names the finding it excuses"},

@@ -160,8 +160,12 @@ func endsValue(toks []token) bool {
 	if len(toks) == 0 {
 		return false
 	}
-	switch toks[len(toks)-1].kind {
-	case "num", "str", "cap", "name", ")", "]":
+	last := toks[len(toks)-1]
+	switch last.kind {
+	case "name":
+		// `and`, `or` and `not` are lexed as names but take a value after them.
+		return last.text != "and" && last.text != "or" && last.text != "not"
+	case "num", "str", "cap", ")", "]":
 		return true
 	}
 	return false

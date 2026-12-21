@@ -3,7 +3,6 @@ package signals
 import (
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -525,8 +524,8 @@ func (w *walker) causes(n *Node, before bool) (bool, bool) {
 var listArgs = map[string]int{"seq": 1, "set": 1, "count": 1, "sorted_by": 1, "before": 1, "first": 1, "same_relative_order": 2, "disjoint": 2}
 
 func isNumber(s string) bool {
-	_, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	return err == nil
+	_, ok := finiteNumber(s)
+	return ok
 }
 
 func describeOperand(x *ExprNode) string {
