@@ -68,3 +68,20 @@ signals:
         - state: 'ItemCount[count=$n]'
         - signal: ClickWithCount
           with: {n: $n}
+
+  # The part reads `n` and `m`, and its `yields:` shows `m` under the name `n`.
+  - name: ReadsCountAndText
+    match:
+      seq:
+        - state: 'ItemCount[count=$n]'
+        - state: 'ItemCount[text=$m]'
+        - click: AddButton
+    yields: {n: $m}
+
+  # `with: {n: 3}` pins the part's read of `n`. The yield alias `n` names
+  # another capture, so it neither compares `$m` with 3 nor is what comes back.
+  - name: PinsThroughAYieldAlias
+    match:
+      seq:
+        - signal: ReadsCountAndText
+          with: {n: 3}

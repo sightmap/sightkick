@@ -11,3 +11,5 @@ now returns a read when the caller's capture has no value yet, and always when t
 names it; a capture the caller already had is still passed in and compared. Recognition already
 compared (it binds the caller's capture from the part and compares a bound one), and is covered
 by a test.
+
+A part whose `yields:` gives a name to a different capture than the one it reads under that name (`yields: {n: $m}` beside a read of `$n`) keeps a caller's `with: {n: 3}` a pin of `$n`: the driver no longer compares `$m` with 3 when the call ends, and recognition binds the same capture, both resolving the name capture-first as the part's other lookups do.

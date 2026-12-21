@@ -391,18 +391,21 @@ func (l *Loaded) unsupported(n *Node, dense bool, storage storageReads) string {
 }
 
 // yieldCapture names the capture of a signal that `with: {key: ...}` binds:
-// the capture of that name, or the one a plain yield (`name: $cap`) reads.
+// the capture of that name, or the one a plain yield (`name: $cap`) reads. A
+// parameter or read of that name wins over a yield alias of it (`yields: {n:
+// $m}` beside a read of `$n`): the driver looks the key up the same way
+// (lookupAny), so a pin means the same capture in both.
 func yieldCapture(sg *Signal, in *info, key string) (string, bool) {
 	if sg.YieldsSet {
-		for _, y := range sg.Yields {
-			if y.Name == key && y.Single != "" {
-				return y.Single, true
-			}
-		}
 		// A parameter or read pins what the drive did (`with: {text: milk}`): the
 		// recognizer matches the occurrence that did exactly that.
 		if c, ok := in.byName[key]; ok && (c.Kind == CParam || c.Kind == CRead) {
 			return key, true
+		}
+		for _, y := range sg.Yields {
+			if y.Name == key && y.Single != "" {
+				return y.Single, true
+			}
 		}
 		return "", false
 	}

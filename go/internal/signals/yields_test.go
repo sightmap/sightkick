@@ -13,7 +13,7 @@ func runYields(t *testing.T, sig string, shown, answered string) *Trace {
 	l := loadRun(t, "yields")
 	f := &fakeBackend{}
 	f.rows = func(q string, props []string) []map[string]string {
-		return []map[string]string{{"count": shown}}
+		return []map[string]string{{"count": shown, "text": "items left"}}
 	}
 	f.onClick = func(f *fakeBackend, q string) {
 		f.add("GET", "/api/todos", 200, "ListTodos", "active_count", answered)
@@ -60,6 +60,24 @@ func TestDriverPinsABoundCaptureOnEntry(t *testing.T) {
 	}
 }
 
+// A yield alias that shadows a different capture of the part (`yields: {n: $m}`
+// when the part also reads `$n`) does not turn the caller's `with: {n: 3}` into
+// a comparison of `$m` with 3: the key means the capture, as everywhere else it
+// is looked up, and the pin held.
+func TestAYieldAliasDoesNotTurnAPinIntoAComparison(t *testing.T) {
+	if tr := runYields(t, "PinsThroughAYieldAlias", "3", "3"); !tr.OK {
+		t.Fatalf("the part read 3, so the pin holds: %+v", tr.Failure)
+	}
+	// The pin is the part's own read (the planner puts 3 in the query); the
+	// leave has nothing to compare.
+	tr := runYields(t, "PinsThroughAYieldAlias", "3", "3")
+	for _, st := range tr.Steps {
+		if st.Op == OpLeave {
+			t.Errorf("a pin with no unbound capture brings nothing back: %+v", st)
+		}
+	}
+}
+
 // Recognition: the call's yield binds the caller's capture, and the response
 // that disagrees with it is not a match.
 func TestRecognitionComparesWhatACallYielded(t *testing.T) {
@@ -80,5 +98,18 @@ func TestRecognitionComparesWhatACallYielded(t *testing.T) {
 		if !strings.Contains(res.Why, "active_count") && !strings.Contains(res.Why, "ListTodos") {
 			t.Errorf("%s: why = %q", sig, res.Why)
 		}
+	}
+}
+
+// Recognition resolves the same way: the part's `n` is the capture the caller
+// pinned, whatever the part's `yields:` names `n`.
+func TestRecognitionOfAPinThroughAYieldAlias(t *testing.T) {
+	l := loadRun(t, "yields")
+	rows := func(n string) *Obs { return ob("ItemCount", 0, row("count", n, "text", "items left")) }
+	if res := l.RecognizeSignal(rec([]*Event{click(t, 100, "AddButton")}, rows("3")), "PinsThroughAYieldAlias"); len(res.Matches) != 1 {
+		t.Fatalf("the page shows 3: %v %v", res.Why, res.Unjudged)
+	}
+	if res := l.RecognizeSignal(rec([]*Event{click(t, 100, "AddButton")}, rows("4")), "PinsThroughAYieldAlias"); len(res.Matches) != 0 {
+		t.Fatalf("the page shows 4, the caller pinned 3: %+v", res.Matches)
 	}
 }

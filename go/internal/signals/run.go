@@ -476,7 +476,7 @@ func (r *Runner) leave(s *Step) error {
 	}
 	ts := r.begin(s.Path, OpLeave, "signal: "+s.CallName+" yields", "")
 	for _, b := range pending {
-		v, ok := r.yieldValue(s.Child, b.Key)
+		v, ok := r.callValue(s.Child, b.Key)
 		if !ok {
 			return r.fin(ts, failf("%s yielded no %q to bind", s.CallName, b.Key))
 		}
@@ -497,7 +497,7 @@ func (r *Runner) leave(s *Step) error {
 // result, a capture of the signal's own `yields:`, or a read the caller has no
 // value for (a parameter it has none for is an error elsewhere, not a yield).
 func (r *Runner) returned(s *Step, b Bind) bool {
-	if !r.isInput(s.Child, b.Key) || r.yielded(s.Child, b.Key) {
+	if !r.isInput(s.Child, b.Key) || r.yielded(s.Child, b.Key) && !r.shadowed(s.Child, b.Key) {
 		return true
 	}
 	kind, of, _ := r.L.r.lookupAny(s.Child.info, b.Key)
@@ -519,6 +519,35 @@ func (r *Runner) yielded(f *Frame, key string) bool {
 		}
 	}
 	return false
+}
+
+// shadowed says whether key is both a capture of the part and a name its
+// `yields:` gives to a different capture (`yields: {n: $m}` where the part also
+// reads `$n`). A caller's `n` then means the capture, as every lookup of the
+// part's names does (lookupAny): a `with: {n: 3}` pins `$n`, and what comes back
+// under `n` is `$n`, not the alias.
+func (r *Runner) shadowed(f *Frame, key string) bool {
+	if _, ok := f.info.byName[key]; !ok {
+		return false
+	}
+	if sg := r.L.r.sigs[f.Sig]; sg != nil && sg.YieldsSet {
+		for _, y := range sg.Yields {
+			if y.Name == key && (y.Branch || y.Single != "" && y.Single != key) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// callValue is what a part gives back to a call's `key`: the capture it is
+// when the part has one of that name (the same resolution as the pin on the
+// way in), else the yield or result of that name.
+func (r *Runner) callValue(f *Frame, key string) (Value, bool) {
+	if r.shadowed(f, key) {
+		return f.lookup(key)
+	}
+	return r.yieldValue(f, key)
 }
 
 // yieldValue reads a signal's yield from the frame it ran in.
