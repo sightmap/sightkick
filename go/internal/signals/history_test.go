@@ -112,8 +112,7 @@ func TestHistoryStateWithoutAHistorian(t *testing.T) {
 	has(t, tr.Failure.Message+tr.Failure.Saw+tr.Failure.Want, "can't read the history state")
 }
 
-// The CLI backend registers the script once per session (after looking for it
-// among the persisted ones), at the start of every document, and reads the answer off the page.
+// The CLI backend registers the script once per session (after probing the page for it), at the start of every document, and reads the answer off the page.
 func TestCLIBackendWatchesAndReadsHistory(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "sightmap")
@@ -134,7 +133,17 @@ func TestCLIBackendWatchesAndReadsHistory(t *testing.T) {
 	}
 	calls, _ := os.ReadFile(log)
 	lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
-	if len(lines) != 3 || !strings.HasPrefix(lines[0], "browser inject --list") || !strings.HasPrefix(lines[1], "browser inject --persist") || !strings.HasPrefix(lines[2], "browser eval ") {
-		t.Errorf("want a look at the persisted scripts, one persisted script, then one read: %q", lines)
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "browser eval ") || !strings.HasPrefix(lines[1], "browser inject --persist") || !strings.HasPrefix(lines[2], "browser eval ") {
+		t.Errorf("want a probe for the watcher, one persisted script, then one read: %q", lines)
 	}
+}
+
+// ...and a negated check does not pass on it either: with no navigation seen,
+// "the last one wasn't a replace" is unknown, not true.
+func TestNegatedHistoryStateOfAPageThatWasNotWatched(t *testing.T) {
+	tr := runHistory(t, "LoadDoesNotReplace", &historyBackend{unseen: true})
+	if tr.OK {
+		t.Fatal("a negated history check passed on a page the driver never watched")
+	}
+	has(t, tr.Failure.Saw, "records no navigations")
 }

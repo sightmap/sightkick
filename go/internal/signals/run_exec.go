@@ -447,7 +447,10 @@ func (r *Runner) historyState(n *Node, st *State, f *Frame, w Wait, ts *TraceSte
 		if err != nil {
 			return err
 		}
-		if (got == st.History) != st.Negate {
+		// No recognized navigation (the page was loaded before the watcher, or
+		// has none to report) is no observation: it satisfies neither polarity,
+		// or a negated check would pass on a page it never saw.
+		if got != "" && (got == st.History) != st.Negate {
 			ts.Did = "the most recent navigation was " + got
 			return nil
 		}

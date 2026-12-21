@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -461,9 +460,8 @@ const historyScript = `(() => {
 // daemon (`browser inject --persist`), which runs it at the start of every new
 // document, before the app's own code: a redirect during boot is seen. Once
 // per session is enough, and a session outlives a run: the daemon keeps what it
-// was given, so a run first looks for the script among the persisted ones and
-// registers it only when it isn't there (each registration would be one more
-// copy run at every document).
+// was given, so a run first looks for the watcher and registers it only when it
+// isn't there (each registration would be one more copy run at every document).
 func (b *CLIBackend) WatchHistory() error {
 	b.mu.Lock()
 	done := b.watching
@@ -482,27 +480,16 @@ func (b *CLIBackend) WatchHistory() error {
 	return nil
 }
 
-// persistedScriptRe is a line of `browser inject --list`: the daemon shows an
-// id and the size of each script, not its source.
-var persistedScriptRe = regexp.MustCompile(`\((\d+) bytes`)
-
-// historyPersisted says whether the session already holds the history script,
-// by size: the list is source-free, and a script of exactly this size that
-// sightkick didn't write is not a thing to expect. A sightmap without
-// `inject --list`, or a session that can't say, reads as "not there" and the
-// script is registered, as it was before the check existed.
+// historyPersisted says whether the session's watcher is already running, by
+// the marker the watcher itself leaves in the page: the variable it keeps the
+// last navigation in. `inject --list` can't say (it shows an id and a size, not
+// the source, and a user's script can have any size), but a registered watcher
+// has run in the current document, so the page answers. The watcher is
+// idempotent, so a probe that can't tell reads as "not there" and registering
+// again costs nothing but one more no-op run per document.
 func (b *CLIBackend) historyPersisted() bool {
-	so, _, code, err := b.run(cmdLimit, "browser", "inject", "--list")
-	if err != nil || code != 0 {
-		return false
-	}
-	want := strconv.Itoa(len(historyScript))
-	for _, line := range strings.Split(so, "\n") {
-		if m := persistedScriptRe.FindStringSubmatch(line); m != nil && m[1] == want {
-			return true
-		}
-	}
-	return false
+	so, _, code, err := b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "window."+historyVar+" !== undefined")
+	return err == nil && code == 0 && strings.Trim(strings.TrimSpace(lastLine(so)), `"`) == "true"
 }
 
 // LastNavigation implements Historian.
