@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -114,7 +115,8 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	}
 	sel := signals.Selector{Names: names, Files: files, Match: matches, Env: *envName}
 	if *shard != "" {
-		if _, err := fmt.Sscanf(*shard, "%d/%d", &sel.Shard, &sel.ShardOf); err != nil || sel.Shard < 1 || sel.Shard > sel.ShardOf {
+		var ok bool
+		if sel.Shard, sel.ShardOf, ok = parseShard(*shard); !ok {
 			return fail(fmt.Errorf("--shard %q: want I/N with 1 <= I <= N, e.g. 2/4", *shard))
 		}
 	}
@@ -216,4 +218,20 @@ func isBoolFlag(fset *flag.FlagSet, arg string) bool {
 	}
 	b, ok := f.Value.(interface{ IsBoolFlag() bool })
 	return ok && b.IsBoolFlag()
+}
+
+// parseShard reads `I/N` exactly: two whole integers around a single slash,
+// 1 <= I <= N. Trailing text (`1/2/3`, `1/2x`) is rejected, not ignored.
+func parseShard(v string) (i, n int, ok bool) {
+	a, b, found := strings.Cut(v, "/")
+	if !found {
+		return 0, 0, false
+	}
+	var err1, err2 error
+	i, err1 = strconv.Atoi(a)
+	n, err2 = strconv.Atoi(b)
+	if err1 != nil || err2 != nil || i < 1 || i > n {
+		return 0, 0, false
+	}
+	return i, n, true
 }

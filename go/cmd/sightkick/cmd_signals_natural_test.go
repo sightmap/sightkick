@@ -127,6 +127,11 @@ func TestSignalsCheckSelection(t *testing.T) {
 	}{
 		{[]string{"--shard", "5/4"}, "--shard"},
 		{[]string{"--shard", "x"}, "--shard"},
+		{[]string{"--shard", "1/2/3"}, "--shard"},
+		{[]string{"--shard", "1/2x"}, "--shard"},
+		{[]string{"--shard", "1/"}, "--shard"},
+		{[]string{"--shard", "0/2"}, "--shard"},
+		{[]string{"--shard", " 1/2"}, "--shard"},
 		{[]string{"--file", "nope.yaml"}, "files declaring checks: signals.yaml"},
 		{[]string{"--match", "zzz*"}, "no checks to run"},
 		{[]string{"--capture", "x.json", "--file", "signals.yaml"}, "--capture"},
