@@ -295,7 +295,7 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 func (r *Runner) pointIn(qs string, at *Point) (x, y int, err error) {
 	rows, err := r.B.Get(qs, []string{"left", "top", "width", "height"})
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, fmt.Errorf("%w (a point click reads the element's box with `browser get --props left,top,width,height`, which needs sightmap CLI v0.41.0 or newer)", err)
 	}
 	if len(rows) != 1 {
 		return 0, 0, &failure{want: qs + " to be one element to click at a point in", saw: fmt.Sprintf("%d matches (add a predicate or #N)", len(rows))}
@@ -303,20 +303,29 @@ func (r *Runner) pointIn(qs string, at *Point) (x, y int, err error) {
 	var box [4]float64
 	for i, k := range []string{"left", "top", "width", "height"} {
 		if box[i], err = strconv.ParseFloat(rows[0][k], 64); err != nil {
-			return 0, 0, fmt.Errorf("%s has no %s to place a point in: %q", qs, k, rows[0][k])
+			return 0, 0, fmt.Errorf("%s has no %s to place a point in: %q (a point click needs sightmap CLI v0.41.0 or newer, which reads the element's box)", qs, k, rows[0][k])
 		}
 	}
-	return pixelIn(box[0], box[2], at.X), pixelIn(box[1], box[3], at.Y), nil
+	px, okx := pixelIn(box[0], box[2], at.X)
+	py, oky := pixelIn(box[1], box[3], at.Y)
+	if !okx || !oky {
+		return 0, 0, &failure{want: qs + " to have a whole pixel inside its box to click", saw: fmt.Sprintf("a box at (%g,%g) of %gx%g, too small to hold one: `browser click --x --y` takes whole pixels", box[0], box[1], box[2], box[3])}
+	}
+	return px, py, nil
 }
 
-// pixelIn is the pixel at a fraction of a span: the first pixel for 0, the last
-// one inside the span for 1.
-func pixelIn(start, size, frac float64) int {
-	p := int(math.Floor(start + frac*size))
-	if last := int(math.Ceil(start+size)) - 1; p > last {
-		p = last
+// pixelIn is the whole pixel at a fraction of a span, kept inside it: the
+// wanted position rounded down, then moved into [ceil(start), the last whole
+// pixel before the end], so a span that begins part-way into a pixel (a flex
+// layout, a transform) is never clicked on its neighbour. ok is false when the
+// span holds no whole pixel at all.
+func pixelIn(start, size, frac float64) (p int, ok bool) {
+	lo, hi := int(math.Ceil(start)), int(math.Ceil(start+size))-1
+	if lo > hi {
+		return 0, false
 	}
-	return p
+	p = int(math.Floor(start + frac*size))
+	return min(max(p, lo), hi), true
 }
 
 // gate waits for a state the target alone doesn't show.

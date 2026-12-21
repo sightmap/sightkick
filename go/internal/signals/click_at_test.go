@@ -77,6 +77,42 @@ func TestClickAtTheFarEdgeStaysInsideTheBox(t *testing.T) {
 	}
 }
 
+// A box that begins part-way into a pixel is clicked inside it, not on its
+// neighbour: 0 across a box at 100.75 is pixel 101, and a box with no whole
+// pixel in it can't be clicked at a point.
+func TestClickAtStaysInsideAFractionalBox(t *testing.T) {
+	l := loadRun(t, "click-at")
+	b := newPointBackend()
+	b.box = map[string]string{"left": "100.75", "top": "50.2", "width": "40.5", "height": "10"}
+	if tr := newRunnerOn(l, b, b.fakeBackend).Run(mustInvert(t, l, "ClickTheNearEdge", Options{})); !tr.OK {
+		t.Fatalf("failed: %+v", tr.Failure)
+	}
+	// x: 101 is the first whole pixel in 100.75..141.25; y: half of 50.2..60.2 is 55.2.
+	if len(b.clicks) != 1 || b.clicks[0] != [2]int{101, 55} {
+		t.Errorf("clicks = %v, want (101,55)", b.clicks)
+	}
+
+	b = newPointBackend()
+	b.box = map[string]string{"left": "100.2", "top": "50", "width": "0.5", "height": "10"}
+	tr := newRunnerOn(l, b, b.fakeBackend).Run(mustInvert(t, l, "ClickTheNearEdge", Options{}))
+	if tr.OK || len(b.clicks) != 0 {
+		t.Fatalf("a box 0.5px wide at 100.2 holds no whole pixel: %+v %v", tr.OK, b.clicks)
+	}
+	has(t, tr.Failure.Want+tr.Failure.Saw, "whole pixel")
+}
+
+// A sightmap too old to report an element's box says what to upgrade to.
+func TestClickAtSaysWhichSightmapItNeeds(t *testing.T) {
+	l := loadRun(t, "click-at")
+	b := newPointBackend()
+	b.box = map[string]string{} // the properties come back empty
+	tr := newRunnerOn(l, b, b.fakeBackend).Run(mustInvert(t, l, "ClickTheCorner", Options{}))
+	if tr.OK {
+		t.Fatal("no box, no point")
+	}
+	has(t, tr.Failure.Message+tr.Failure.Want+tr.Failure.Saw, "v0.41.0")
+}
+
 func TestClickAtNeedsOneElementAndADriverThatCan(t *testing.T) {
 	l := loadRun(t, "click-at")
 	b := newPointBackend()

@@ -23,6 +23,12 @@ signals:
         - click: AddButton
           at: {x: 1, y: 0}
 
+  - name: ClickTheNearEdge
+    match:
+      seq:
+        - click: AddButton
+          at: {x: 0, y: 0.5}
+
 checks:
   - name: corner
     env: test-cli
