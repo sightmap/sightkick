@@ -271,6 +271,28 @@ func TestNavigationSurvivesTheWireAndCaptures(t *testing.T) {
 	}
 }
 
+// A capture's navigate that says only where the page went (a recorder sends
+// each one as a `navigate` with `history`) is at the view the corpus gives its
+// URL, as the driver's own record has it, so `navigate: VIEW` matches it and its
+// description says where.
+func TestCaptureNavigateWithOnlyAURL(t *testing.T) {
+	l := loadNav(t, navSignals)
+	c := &SessionCapture{Start: at(0).UnixMilli(), Actions: []CaptureAction{
+		{At: at(0).UnixMilli(), Kind: KNavigate, URL: "http://app/"},
+		{At: at(130).UnixMilli(), Kind: KNavigate, URL: "http://app/team/WEB/active", History: NavReplaced},
+	}}
+	rc, err := l.Record(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := rc.Events[0]; e.Target == nil || e.Target.Parts[0].Name != "Home" || e.Desc != "navigated to /" {
+		t.Errorf("a load that carries only a URL: %+v", e)
+	}
+	if res := l.RecognizeSignal(rc, "LoadsATab"); len(res.Matches) != 1 {
+		t.Fatalf("the capture's navigation sequence: %v %v", res.Why, res.Unjudged)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // the driver
 
@@ -387,52 +409,75 @@ func TestDriverRecordsThePagesNavigations(t *testing.T) {
 	}
 }
 
-// Without a record there is nothing to tell: the log isn't started or read.
-func TestDriverKeepsNoNavigationLogWithoutARecord(t *testing.T) {
-	b := &navBackend{}
-	tr, _ := runNav(t, b, false)
-	if !tr.OK {
-		t.Fatalf("%+v", tr.Failure)
-	}
-	if b.watched != 0 || b.drains != 0 {
-		t.Errorf("watched %d, drained %d", b.watched, b.drains)
-	}
-}
-
-// What the page did before the drive (the setup's own redirect) isn't the
-// drive's: it is discarded when the drive starts.
-func TestDriverDiscardsNavigationsBeforeTheDrive(t *testing.T) {
-	b := &navBackend{}
-	b.log = []Navigation{{Type: NavReplaced, URL: "http://app/team/OLD/active", At: time.Unix(1990, 0)}}
-	l := loadNav(t, driveNav)
-	b.fakeBackend = &fakeBackend{}
-	r := newRunnerOn(l, b, b.fakeBackend)
-	var evs []*Event
-	r.OnAct = func(e *Event) { evs = append(evs, e) }
-	if tr := r.Run(mustInvert(t, l, "LoadsThenClicksThenReloads", Options{})); !tr.OK {
-		t.Fatalf("%+v", tr.Failure)
-	}
-	for _, e := range evs {
-		if strings.Contains(e.URL, "OLD") {
-			t.Errorf("a navigation from before the drive is in the record: %+v", e)
-		}
-	}
-}
-
-// A page whose log can't be read can't be recorded: the run fails at the start,
-// not silently without navigations.
+// What the driver does with the log, by how the page and the run are set up:
+// without a record there is nothing to tell, so the log isn't started or read;
+// what the page did before the drive (the setup's own redirect) isn't the
+// drive's; a page whose log can't be read can't be recorded, so the run fails at
+// the start; and a sightmap that can't register the watcher records the driver's
+// own events, with a note.
 type brokenLog struct{ *navBackend }
 
 func (brokenLog) BeginNavigations() (string, error) { return "", os.ErrClosed }
 
-func TestUnreadableNavigationLogFailsTheRun(t *testing.T) {
-	l := loadNav(t, driveNav)
-	f := &fakeBackend{}
-	b := brokenLog{&navBackend{fakeBackend: f}}
-	r := newRunnerOn(l, b, f)
-	r.OnAct = func(*Event) {}
-	if tr := r.Run(mustInvert(t, l, "LoadsThenClicksThenReloads", Options{})); tr.OK || tr.Failure == nil {
-		t.Fatalf("%+v", tr)
+type noPersist struct{ *navBackend }
+
+func (noPersist) WatchHistory() error { return ErrNoPersist }
+
+func TestDriverNavigationLog(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		record  bool
+		backend func(f *fakeBackend) (Backend, *navBackend)
+		wantOK  bool
+		note    string // in the trace's notes
+		idle    bool   // the log is neither started nor read
+	}{
+		{name: "without a record", backend: func(f *fakeBackend) (Backend, *navBackend) {
+			n := &navBackend{fakeBackend: f}
+			return n, n
+		}, wantOK: true, idle: true},
+		{name: "navigations from before the drive are discarded", record: true, backend: func(f *fakeBackend) (Backend, *navBackend) {
+			n := &navBackend{fakeBackend: f}
+			n.log = []Navigation{{Type: NavReplaced, URL: "http://app/team/OLD/active", At: time.Unix(1990, 0)}}
+			return n, n
+		}, wantOK: true},
+		{name: "an unreadable log fails the run", record: true, backend: func(f *fakeBackend) (Backend, *navBackend) {
+			n := &navBackend{fakeBackend: f}
+			return brokenLog{n}, n
+		}},
+		{name: "a sightmap that can't watch records the driver's own events", record: true, backend: func(f *fakeBackend) (Backend, *navBackend) {
+			n := &navBackend{fakeBackend: f}
+			return noPersist{n}, n
+		}, wantOK: true, note: "navigations aren't recorded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := loadNav(t, driveNav)
+			f := &fakeBackend{}
+			b, n := tc.backend(f)
+			r := newRunnerOn(l, b, f)
+			var evs []*Event
+			if tc.record {
+				r.OnAct = func(e *Event) { evs = append(evs, e) }
+			}
+			tr := r.Run(mustInvert(t, l, "LoadsThenClicksThenReloads", Options{}))
+			if tr.OK != tc.wantOK {
+				t.Fatalf("OK = %v, want %v: %+v", tr.OK, tc.wantOK, tr.Failure)
+			}
+			if tc.idle && (n.watched != 0 || n.drains != 0) {
+				t.Errorf("watched %d, drained %d", n.watched, n.drains)
+			}
+			for _, e := range evs {
+				if strings.Contains(e.URL, "OLD") {
+					t.Errorf("a navigation from before the drive is in the record: %+v", e)
+				}
+			}
+			if tc.note != "" {
+				has(t, strings.Join(tr.Notes, "\n"), tc.note)
+				if len(evs) == 0 {
+					t.Error("the driver's own events are still recorded")
+				}
+			}
+		})
 	}
 }
 

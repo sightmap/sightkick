@@ -167,6 +167,14 @@ func (l *Loaded) Record(c *SessionCapture) (*Record, error) {
 				return nil, fmt.Errorf("action %d: bad `in` query %q", i, a.In)
 			}
 		}
+		// A navigate that says only where the page went is at the view the corpus
+		// gives that URL, as the driver's own record has it, so `navigate: VIEW`
+		// matches it.
+		if a.Kind == KNavigate && e.Target == nil && a.URL != "" {
+			if v := l.Corpus.ViewForURL(a.URL); v != nil {
+				e.Target = viewTarget(v.Name)
+			}
+		}
 		switch a.Kind {
 		case KClick:
 			e.Desc = "clicked " + a.Target
@@ -176,6 +184,9 @@ func (l *Loaded) Record(c *SessionCapture) (*Record, error) {
 			e.Desc = fmt.Sprintf("filled %s with %s", a.Target, quoteVal(a.Value))
 		case KNavigate:
 			e.Desc = "navigated to " + a.Target
+			if a.Target == "" && a.URL != "" {
+				e.Desc = "navigated to " + requestURI(a.URL)
+			}
 		case KKey:
 			e.Desc = "pressed " + a.Key
 			if a.In != "" {

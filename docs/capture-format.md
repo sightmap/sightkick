@@ -54,7 +54,8 @@ A `navigate` may also carry `"url"` (where the page went, absolute) and `"histor
 {"at": 1700000000120, "kind": "navigate", "target": "ItemList", "url": "http://localhost:6996/lists/home/active", "history": "replaced"}
 ```
 
-`url` is what lets `{at: 'ItemList[tab=$tab]'}` read the view's route parameters; a navigate
+`url` is what lets `{at: 'ItemList[tab=$tab]'}` read the view's route parameters, and a navigate
+with only a `url` is at the view the corpus gives that URL, so `navigate: VIEW` matches it. A navigate
 with only a view name can say which view the page was at, and a state that reads a parameter is
 *unobserved* on it. `history` (`pushed`, `replaced` or `traversed`) says the **page** changed its
 own history (a router's `pushState`, a redirect's `replaceState`, Back inside the document) rather

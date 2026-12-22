@@ -152,7 +152,12 @@ func (r *Runner) startNavLog() error {
 	if !ok || r.OnAct == nil {
 		return nil
 	}
-	if err := nl.WatchHistory(); err != nil {
+	if err := nl.WatchHistory(); errors.Is(err, ErrNoPersist) {
+		// A sightmap without `browser inject --persist` can't watch the page:
+		// the record holds the driver's own loads and acts, as before.
+		r.note("the page's own navigations aren't recorded: " + err.Error())
+		return nil
+	} else if err != nil {
 		return err
 	}
 	landed, err := nl.BeginNavigations()
@@ -188,7 +193,7 @@ func (r *Runner) drainNavigations() {
 			}
 		}
 		ev := &Event{At: at, Kind: KNavigate, Nav: nv.Type, URL: nv.URL, Desc: "the page " + navVerb[nv.Type] + " " + requestURI(nv.URL)}
-		if v := r.L.Corpus.ViewForURL(nv.URL); v != nil {
+		if v := r.viewForURL(nv.URL); v != nil {
 			ev.Target = viewTarget(v.Name)
 		}
 		r.OnAct(ev)

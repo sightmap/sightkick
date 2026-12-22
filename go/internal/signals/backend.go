@@ -140,6 +140,10 @@ type NavigationLog interface {
 	DrainNavigations() ([]Navigation, error)
 }
 
+// ErrNoPersist is what a driver binding reports when the sightmap binary has
+// no `browser inject` verb to register the history watcher with.
+var ErrNoPersist = errors.New("not supported by this sightmap: it has no `browser inject --persist` verb")
+
 // ErrNoIntercept is what a driver binding reports when the sightmap binary has
 // no `browser intercept` verb.
 var ErrNoIntercept = errors.New("not supported by this sightmap: it has no `browser intercept` verb")
@@ -489,9 +493,9 @@ const (
 // type; `location.replace` and `assign` look alike there, and read as a push;
 // a document the script joins late, which the session also runs it in, is past
 // that point and the app may already have replaced its entry, so it starts with
-// nothing seen), and the log from a Back or Forward that loaded it: a load the
-// driver or the app made is that action's own event, not a navigation the page
-// made. Each half is idempotent on its own: the session runs the script in the
+// nothing seen), and the log empty: a load, including one the driver's own Back
+// or Forward made, is that action's own event, not a navigation the page made.
+// Each half is idempotent on its own: the session runs the script in the
 // current document as well as at the start of every later one, and a session
 // that registered an older script still gets the log.
 const historyScript = `(() => {
@@ -507,7 +511,6 @@ const historyScript = `(() => {
   if (window.` + navLogVar + ` === undefined) {
     const log = window.` + navLogVar + ` = [];
     const names = {push: 'pushed', replace: 'replaced', traverse: 'traversed'};
-    if ((performance.getEntriesByType('navigation')[0] || {}).type === 'back_forward') log.push({type: 'traversed', url: location.href, at: Date.now()});
     if (window.navigation) navigation.addEventListener('currententrychange', (e) => {
       if (names[e.navigationType]) log.push({type: names[e.navigationType], url: location.href, at: Date.now()});
     });
@@ -528,8 +531,16 @@ func (b *CLIBackend) WatchHistory() error {
 		return nil
 	}
 	if !b.historyPersisted() {
-		if err := b.act("browser", "inject", "--persist", historyScript); err != nil {
+		_, se, code, err := b.run(cmdLimit, "browser", "inject", "--persist", historyScript)
+		if err != nil {
 			return err
+		}
+		// An older sightmap prints "unknown subcommand" and exits 0.
+		if strings.Contains(se, "unknown subcommand") {
+			return ErrNoPersist
+		}
+		if code != 0 {
+			return errors.New(se)
 		}
 	}
 	b.mu.Lock()
@@ -541,20 +552,21 @@ func (b *CLIBackend) WatchHistory() error {
 // historyPersisted says whether the session's watcher is already registered.
 // `inject --list` shows an id and a size, not the source, so it can't name the
 // watcher, but it can say the session persists nothing at all: a page keeps the
-// variable the watcher leaves after `sightkick browser` clears the session's
+// variables the watcher leaves after `sightkick browser` clears the session's
 // scripts, and that marker alone would claim a registration that is gone. So the
-// session must list a script, and the page must show the marker (the variable
-// the watcher keeps the last navigation in, left by a registered watcher in the
-// current document). The watcher is idempotent, so a probe that can't tell
-// reads as "not there" and registering again costs nothing but one more no-op
-// run per document.
+// session must list a script, and the page must show the marker: the newest
+// variable the script defines (the navigation log), because a session that
+// registered an older watcher has only the older variable and must get this one
+// beside it. Each half of the script is idempotent, so registering beside an
+// older copy is safe, and a probe that can't tell reads as "not there": one
+// more no-op run per document.
 func (b *CLIBackend) historyPersisted() bool {
 	// One line per script: "<id>  (N bytes, M tab(s))", else "No persisted scripts."
 	so, _, code, err := b.run(cmdLimit, "browser", "inject", "--list")
 	if err != nil || code != 0 || !strings.Contains(so, "byte") {
 		return false
 	}
-	so, _, code, err = b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "window."+historyVar+" !== undefined")
+	so, _, code, err = b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "window."+navLogVar+" !== undefined")
 	return err == nil && code == 0 && evalString(so) == "true"
 }
 
