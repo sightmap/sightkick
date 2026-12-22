@@ -2,6 +2,7 @@ package signals
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -466,43 +467,34 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 		res.Drive = tr
 	}
 	smp.stop()
+	driven := r.Now()
+	rec.DriveEnd = driven
+	// What the check's patterns read: what the precondition yielded and what
+	// its drive bound.
+	scopeOf := func() map[string]Value {
+		scope := map[string]Value{}
+		maps.Copy(scope, su.Captures)
+		maps.Copy(scope, plan.Frame.Vars)
+		return scope
+	}
 	if tr.OK {
 		c.settle(watches, rec, net0)
 		c.sampleHolds(l.HoldWatches(chk), l.LongestHold(chk), rec)
+		if chk.Expect != nil {
+			c.awaitExpect(watches, l.ObserveFor(chk.Expect), driven, rec, func() bool {
+				r.drainNavigations()
+				return len(l.RecognizeWith(c.snapshot(rec, net0, con0), chk.Expect, scopeOf()).Matches) > 0
+			})
+		}
 	}
 	// What the page did to its own history after the drive's last step (a
 	// redirect the drive didn't wait for) is part of what it showed.
 	r.drainNavigations()
-	if es, err := r.B.Network(); err == nil {
-		var keep []NetEntry
-		for _, e := range es {
-			if e.Index >= net0 {
-				keep = append(keep, e)
-			}
-		}
-		rec.AddNetwork(l.Corpus, keep)
-	}
-	if cs, err := r.B.Console(); err == nil {
-		var keep []ConsoleEntry
-		for _, e := range cs {
-			if e.Index >= con0 {
-				keep = append(keep, e)
-			}
-		}
-		rec.AddConsole(keep)
-	}
+	c.addLogs(rec, net0, con0)
 	rec.Seal()
 	res.Record = rec
 
-	// What the check's patterns read: what the precondition yielded and what
-	// its drive bound.
-	scope := map[string]Value{}
-	for k, v := range su.Captures {
-		scope[k] = v
-	}
-	for k, v := range plan.Frame.Vars {
-		scope[k] = v
-	}
+	scope := scopeOf()
 	j := l.JudgeWith(chk, rec, scope)
 	res.Matches = j.Matches
 	// A condition that didn't happen is the root cause of a drive that then

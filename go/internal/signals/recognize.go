@@ -47,6 +47,11 @@ type Record struct {
 	// StorageErr is the last failed read of web storage while the record was
 	// taken, for the report when it holds no read of storage at all.
 	StorageErr string
+	// DriveEnd is when the drive that made a check's record ended (zero for a
+	// capture, which has no drive). A state-only sequence in time is read from
+	// there: the sampler runs while the drive does, and a window that began with
+	// the first read would spend the drive's own time.
+	DriveEnd time.Time
 
 	byKey    map[string][]*Obs
 	byKeyN   int
@@ -559,6 +564,16 @@ func (l *Loaded) recognize(rec *Record, root *Node, o recOpts) *Recognition {
 		return out
 	}
 	m.settled = !l.hasEvents(root, map[string]bool{})
+	// A pattern with no events whose states carry timings is a sequence in time
+	// (`loading` within 1s, then `none` within 8s): read from where the record's
+	// reads begin, each state waited for from the one before, and not as a
+	// conjunction on the settled page.
+	timelineAt, timeline := time.Time{}, false
+	if m.settled {
+		if timelineAt, timeline = l.timelineStart(rec, root); timeline {
+			m.settled = false
+		}
+	}
 	newCtx := func() *mctx {
 		f := newFrame("", nil)
 		for k, v := range scope {
@@ -592,6 +607,8 @@ func (l *Loaded) recognize(rec *Record, root *Node, o recOpts) *Recognition {
 			m.start = s
 			m.node(root, newCtx(), pos{idx: s, t: rec.Events[s].At}, done(s, rec.Events[s].At))
 		}
+	} else if timeline {
+		m.node(root, newCtx(), pos{idx: len(rec.Events), t: timelineAt, started: true}, done(-1, timelineAt))
 	} else {
 		m.node(root, newCtx(), pos{idx: len(rec.Events), t: rec.SettleTime(), started: true}, done(-1, rec.SettleTime()))
 	}
@@ -609,6 +626,52 @@ func (l *Loaded) recognize(rec *Record, root *Node, o recOpts) *Recognition {
 		out.Why = "nothing in the trace starts it"
 	}
 	return out
+}
+
+// timelineStart is where a state-only pattern with timed states (`within:` or
+// `after:`) is read from: the first instant at which every query it watches has
+// been read, so its first state has a read to stand on. ok is false when the
+// pattern has no such state, or some query was never read.
+func (l *Loaded) timelineStart(rec *Record, root *Node) (time.Time, bool) {
+	timed := false
+	seen := map[string]bool{}
+	var visit func(n *Node)
+	visit = func(n *Node) {
+		walkNodes(n, func(x *Node, without bool) {
+			switch {
+			case without:
+			case x.Kind == KSignal:
+				if sg := l.r.sigs[x.Name]; sg != nil && !seen[x.Name] {
+					seen[x.Name] = true
+					visit(sg.Match)
+				}
+			case x.Kind == KState && (x.Within != nil || x.After != nil):
+				timed = true
+			}
+		})
+	}
+	visit(root)
+	if !timed {
+		return time.Time{}, false
+	}
+	ws := l.Watches(root)
+	if len(ws) == 0 {
+		return time.Time{}, false
+	}
+	var at time.Time
+	for _, w := range ws {
+		ss := rec.samplesOf(w.Key)
+		if len(ss) == 0 {
+			return time.Time{}, false
+		}
+		if ss[0].At.After(at) {
+			at = ss[0].At
+		}
+	}
+	if rec.DriveEnd.After(at) {
+		at = rec.DriveEnd
+	}
+	return at, true
 }
 
 // causes says whether a pattern contains an event somebody performs.
