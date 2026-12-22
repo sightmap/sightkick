@@ -358,10 +358,10 @@ without clicking it, and `blur: QUERY` moves focus off it, for what a page does 
 field that opens its suggestions) or on blur (a field's validation message). They take the same
 modifiers as `click`, and the CLI driver performs them with `sightmap browser focus` and
 `sightmap browser blur` once the target is actionable. An environment that drives them lists
-`focus` and `blur` in `causes:`; an iOS environment (`platform: ios`) can't move focus. Unlike a
-hover, a focus or blur is a person's action: it ends the drive before it, as a click does. Where
-focus *is* is a component property, `dom.state: focused`, so a state reads it as
-`Field[focused=true]`.
+`focus` and `blur` in `causes:`; an iOS environment (`platform: ios`) can't move focus, so
+listing them there is an error. Unlike a hover, a focus or blur is a person's action: it ends the
+drive before it, as a click does. Where focus *is* is a component property, `dom.state: focused`,
+so a state reads it as `Field[focused=true]`.
 
 ```yaml
 - name: NewTodoValidatedOnBlur

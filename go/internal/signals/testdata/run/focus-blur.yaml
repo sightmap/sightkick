@@ -10,7 +10,7 @@ environments:
     observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
   test-phone:
     platform: ios
-    causes: [click, focus, input, navigate, end]
+    causes: [click, input, navigate, end]
     observes: [click, input, navigate, request, response, message, appear, vanish, end, state]
 
 signals:

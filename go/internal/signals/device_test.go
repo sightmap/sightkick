@@ -235,33 +235,37 @@ func TestIOSEnvironmentRefusesAViewport(t *testing.T) {
 	}
 }
 
-func TestIOSEnvironmentRefusesHover(t *testing.T) {
-	app := t.TempDir()
-	if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap"))); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(app, ".sightkick"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	yaml := "version: 1\nenvironments:\n  phone:\n    platform: ios\n    causes: [click, hover]\n  web:\n    causes: [click, hover]\n"
-	if err := os.WriteFile(filepath.Join(app, ".sightkick", "signals.yaml"), []byte(yaml), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	l, err := Load(app)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var n int
-	for _, d := range l.Diagnostics() {
-		if d.Code == "resolve.platform-hover" {
-			n++
-			if !strings.Contains(d.Message, `"phone"`) {
-				t.Errorf("the hover error names the wrong environment: %s", d.Message)
+// An iOS environment that lists an event a device can't cause in `causes:` is a
+// resolve error, whatever the event: the same environment on the web is fine.
+func TestIOSEnvironmentRefusesWhatADeviceCannotDo(t *testing.T) {
+	for _, ev := range []string{"hover", "focus", "blur"} {
+		app := t.TempDir()
+		if err := os.CopyFS(filepath.Join(app, ".sightmap"), os.DirFS(filepath.Join(todoApp, ".sightmap"))); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(app, ".sightkick"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		yaml := "version: 1\nenvironments:\n  phone:\n    platform: ios\n    causes: [click, " + ev + "]\n  web:\n    causes: [click, " + ev + "]\n"
+		if err := os.WriteFile(filepath.Join(app, ".sightkick", "signals.yaml"), []byte(yaml), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		l, err := Load(app)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		for _, d := range l.Diagnostics() {
+			if d.Code == "resolve.platform-"+ev {
+				n++
+				if d.Severity != "error" || !strings.Contains(d.Message, `"phone"`) || !strings.Contains(d.Message, "`"+ev+"`") {
+					t.Errorf("%s: the error names the wrong environment or event: %s", ev, d.Message)
+				}
 			}
 		}
-	}
-	if n != 1 {
-		t.Errorf("want one platform-hover error, for the iOS environment only: %v", l.Diagnostics())
+		if n != 1 {
+			t.Errorf("%s: want one platform error, for the iOS environment only: %v", ev, l.Diagnostics())
+		}
 	}
 }
 

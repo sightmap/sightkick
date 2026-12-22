@@ -210,8 +210,15 @@ func (r *resolver) environments() {
 				r.s.unknown(e.Pos, "resolve.cause-kind", "event kind", t, causeTokens, "in `causes:` (only these can be caused)")
 			}
 		}
-		if e.Platform == PlatformIOS && contains(e.Causes, string(KHover)) {
-			r.s.errorf(e.Pos, "resolve.platform-hover", "environment %q is an iOS environment and causes `hover`: a touch screen has no pointer to rest over anything", e.Name)
+		if e.Platform == PlatformIOS {
+			// A device has no pointer to rest over anything and no keyboard
+			// focus to move, so it can't cause these: a check that drives them
+			// there can't run, whatever it is told.
+			for _, k := range []Kind{KHover, KFocus, KBlur} {
+				if contains(e.Causes, string(k)) {
+					r.s.errorf(e.Pos, "resolve.platform-"+string(k), "environment %q is an iOS environment and causes `%s`: %s", e.Name, k, iosCannot[k])
+				}
+			}
 		}
 		for _, t := range e.Observes {
 			if !contains(observeTokens, t) {
@@ -220,6 +227,13 @@ func (r *resolver) environments() {
 		}
 		r.bindings(e)
 	}
+}
+
+// iosCannot says why a device can't cause an event, for each one it can't.
+var iosCannot = map[Kind]string{
+	KHover: "a touch screen has no pointer to rest over anything",
+	KFocus: "a device can't move keyboard focus",
+	KBlur:  "a device can't move keyboard focus",
 }
 
 func kindStrings(ks []Kind) []string {
