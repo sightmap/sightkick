@@ -53,22 +53,24 @@ func (s propSource) valueIn(route string, u *url.URL) (string, bool) {
 	return v, ok && has
 }
 
-// queryWant is a predicate on a query-string property with the value it was
-// resolved to, kept together: two predicates on one property (`[term!=old][term=new]`)
-// each compare with their own.
-type queryWant struct {
+// propWant is a predicate on a view property that is judged on a sampled URL
+// (a query-string property, or a route segment under anything but a plain
+// `=`), with the value it was resolved to, kept together: two predicates on one
+// property (`[term!=old][term=new]`) each compare with their own.
+type propWant struct {
 	pred QPred
 	val  string
 }
 
 // at checks the page is at a view, by its route and the properties its URL
-// carries, binding what the URL holds. A state about the route alone is waited
-// for as a glob of the path (the daemon's `expect --url`, with a route
-// parameter the state names filled in). Anything that reads the URL's values (a
-// query-string property, a capture to bind) is judged on the page's URL as a
-// whole: the route and every predicate on the same sampled URL, with `after:`
-// and `hold:` measured against that combined condition, and a capture bound
-// from the sample that passed.
+// carries, binding what the URL holds. A state about the route alone (an
+// equality on a route parameter included) is waited for as a glob of the path
+// (the daemon's `expect --url`, with the parameter the state names filled in).
+// Anything else that reads the URL's values (a query-string property, another
+// operator on a route parameter, a capture to bind) is judged on the page's URL
+// as a whole: the route and every predicate on the same sampled URL, with
+// `after:` and `hold:` measured against that combined condition, and a capture
+// bound from the sample that passed.
 func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 	part := st.Query.Parts[0]
 	v := r.viewByName(part.Name)
@@ -79,7 +81,7 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 	srcs := viewPropSources(v)
 	route, _, _ := strings.Cut(v.Route, "?")
 	segVals := map[string]string{} // route segment name -> value it must have
-	var queryWants []queryWant     // predicates on query properties with a value
+	var wants []propWant           // the other predicates, with the value each must compare with
 	var unbound []QPred
 	for _, pr := range part.Preds {
 		src, known := srcs[pr.Prop]
@@ -98,11 +100,15 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 			}
 			val = x
 		}
-		switch {
-		case known && src.seg != "":
+		if !known {
+			continue
+		}
+		// A plain equality on a route segment is part of the path glob (the first
+		// one: a later predicate on the same segment is judged on the sample).
+		if _, taken := segVals[src.seg]; src.seg != "" && pr.Op == "=" && !pr.CI && !taken {
 			segVals[src.seg] = val
-		case known:
-			queryWants = append(queryWants, queryWant{pr, val})
+		} else {
+			wants = append(wants, propWant{pr, val})
 		}
 	}
 	segs := strings.Split(route, "/")
@@ -116,7 +122,7 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 		}
 	}
 	glob := strings.Join(segs, "/")
-	if len(queryWants) == 0 && len(unbound) == 0 {
+	if len(wants) == 0 && len(unbound) == 0 {
 		res, err := r.B.Expect("", ExpectOpts{URL: glob, Timeout: w.Timeout, For: w.For, NotBefore: w.NotBefore})
 		if err != nil {
 			return err
@@ -128,49 +134,69 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 		return nil
 	}
 
-	// sample reads the page and judges the whole URL condition on that one read.
+	// sample reads the page and judges the whole URL condition on that one read:
+	// ok when it holds, else miss names the predicate that failed ("" when the
+	// route itself did).
 	var page PageInfo
 	var pu *url.URL
-	sample := func() (miss string, err error) {
+	sample := func() (ok bool, miss string, err error) {
 		if page, err = r.B.Page(); err != nil {
-			return "", err
+			return false, "", err
 		}
 		pu, _ = url.Parse(page.URL)
 		if pu == nil {
 			pu = &url.URL{}
 		}
-		have, ok := routeParamValues(route, pu.Path)
-		if !ok {
-			return "the route " + glob, nil
+		have, routeOK := routeParamValues(route, pu.Path)
+		if !routeOK {
+			return false, "", nil
 		}
 		for seg, want := range segVals {
 			if have[seg] != want {
-				return "the route " + glob, nil
+				return false, "", nil
 			}
 		}
-		for _, qw := range queryWants {
-			got, _ := srcs[qw.pred.Prop].valueIn(route, pu)
-			if !cmpPred(qw.pred.Op, got, true, qw.val, qw.pred.CI) {
-				return qw.pred.Prop + "=" + quoteVal(got) + " (want " + qw.pred.Op + quoteVal(qw.val) + ")", nil
+		for _, pw := range wants {
+			got, _ := srcs[pw.pred.Prop].valueIn(route, pu)
+			if !cmpPred(pw.pred.Op, got, true, pw.val, pw.pred.CI) {
+				return false, pw.pred.Prop + "=" + quoteVal(got) + " (want " + pw.pred.Op + quoteVal(pw.val) + ")", nil
 			}
 		}
-		return "", nil
+		return true, "", nil
 	}
 	fail := func(miss, how string) error {
 		want := "the route " + glob
-		if len(queryWants) > 0 {
-			want = "the page's URL to carry " + describeQueryWants(part.Name, queryWants)
+		if len(wants) > 0 {
+			want = "the page's URL to carry " + describeWants(part.Name, wants)
 		}
 		saw := "the page's URL was " + requestURI(page.URL)
-		if !strings.HasPrefix(miss, "the route ") {
+		if miss != "" {
 			saw += ": " + miss
 		}
 		return &failure{want: want + r.timingNote(n), saw: saw + how}
 	}
+	// bound binds the unbound captures from the URL that passed, and reports it.
+	bound := func() error {
+		for _, pr := range unbound {
+			src, ok := srcs[pr.Prop]
+			if !ok {
+				continue
+			}
+			val, _ := src.valueIn(route, pu)
+			if err := r.bindVal(f, pr.Val.Capture, str(val)); err != nil {
+				return err
+			}
+		}
+		ts.Did = "route " + glob
+		if len(wants) > 0 {
+			ts.Did += " " + describeWants(part.Name, wants)
+		}
+		return nil
+	}
 	deadline := started.Add(w.Timeout)
 	var heldSince time.Time
 	for {
-		miss, err := sample()
+		ok, miss, err := sample()
 		if err != nil {
 			return err
 		}
@@ -178,7 +204,7 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 		switch {
 		case w.For > 0:
 			// The condition holds at once and keeps holding.
-			if miss != "" {
+			if !ok {
 				if heldSince.IsZero() {
 					return fail(miss, "")
 				}
@@ -188,13 +214,13 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 				heldSince = now
 			}
 			if now.Sub(heldSince) >= w.For {
-				return r.atBound(f, unbound, srcs, route, pu, glob, part.Name, queryWants, ts)
+				return bound()
 			}
-		case miss == "":
+		case ok:
 			if w.NotBefore > 0 && now.Before(started.Add(w.NotBefore)) {
 				return fail("", " (it held before "+n.After.Raw+")")
 			}
-			return r.atBound(f, unbound, srcs, route, pu, glob, part.Name, queryWants, ts)
+			return bound()
 		case !now.Before(deadline):
 			return fail(miss, "")
 		}
@@ -202,29 +228,10 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 	}
 }
 
-// atBound binds the unbound captures from the URL that passed, and reports it.
-func (r *Runner) atBound(f *Frame, unbound []QPred, srcs map[string]propSource, route string, pu *url.URL, glob, view string, wants []queryWant, ts *TraceStep) error {
-	for _, pr := range unbound {
-		src, ok := srcs[pr.Prop]
-		if !ok {
-			continue
-		}
-		val, _ := src.valueIn(route, pu)
-		if err := r.bindVal(f, pr.Val.Capture, str(val)); err != nil {
-			return err
-		}
-	}
-	ts.Did = "route " + glob
-	if len(wants) > 0 {
-		ts.Did += " " + describeQueryWants(view, wants)
-	}
-	return nil
-}
-
-func describeQueryWants(view string, wants []queryWant) string {
+func describeWants(view string, wants []propWant) string {
 	var parts []string
-	for _, qw := range wants {
-		parts = append(parts, qw.pred.Prop+qw.pred.Op+quoteVal(qw.val))
+	for _, pw := range wants {
+		parts = append(parts, pw.pred.Prop+pw.pred.Op+quoteVal(pw.val))
 	}
 	return view + "[" + strings.Join(parts, "][") + "]"
 }
