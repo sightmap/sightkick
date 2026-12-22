@@ -1,0 +1,103 @@
+# A capture a call brings back from a read inside the part is compared by every
+# later step (yields_test.go). The corpus is todo's: `n` is the count the page
+# shows before the click, and ListTodos answers with active_count.
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  # The part reads `n` off the page, then acts. `n` is a read.
+  - name: ClickWithCount
+    match:
+      seq:
+        - state: 'ItemCount[count=$n]'
+        - click: AddButton
+
+  # The same, and the signal says it yields `n`.
+  - name: ClickWithCountYielded
+    match:
+      seq:
+        - state: 'ItemCount[count=$n]'
+        - click: AddButton
+    yields: {n: $n}
+
+  # Call-site `yields:`: the caller learns `n`, and the answer must agree.
+  - name: CountAgreesYields
+    match:
+      seq:
+        - signal: ClickWithCount
+          yields: {n: $n}
+        - response: 'ListTodos[status=200][active_count=$n]'
+          within: 1s
+
+  # Call-site `with:` of a capture nothing has bound is the same thing.
+  - name: CountAgreesWith
+    match:
+      seq:
+        - signal: ClickWithCount
+          with: {n: $n}
+        - response: 'ListTodos[status=200][active_count=$n]'
+          within: 1s
+
+  # The signal's own `yields:`.
+  - name: CountAgreesDeclared
+    match:
+      seq:
+        - signal: ClickWithCountYielded
+          with: {n: $n}
+        - response: 'ListTodos[status=200][active_count=$n]'
+          within: 1s
+
+  # After the part, a state and a `where:` read it too.
+  - name: CountAgreesInAState
+    match:
+      seq:
+        - signal: ClickWithCount
+          yields: {n: $n}
+        - state: 'ItemCount[count=$m]'
+          where: $m == $n
+          within: 1s
+
+  # Passing a bound capture in is still a pin: the part reads the same value.
+  - name: PinnedBeforeTheCall
+    match:
+      seq:
+        - state: 'ItemCount[count=$n]'
+        - signal: ClickWithCount
+          with: {n: $n}
+
+  # The part reads `n` and `m`, and its `yields:` shows `m` under the name `n`.
+  - name: ReadsCountAndText
+    match:
+      seq:
+        - state: 'ItemCount[count=$n]'
+        - state: 'ItemCount[text=$m]'
+        - click: AddButton
+    yields: {n: $m}
+
+  # `with: {n: 3}` pins the part's read of `n`. The yield alias `n` names
+  # another capture, so it neither compares `$m` with 3 nor is what comes back.
+  - name: PinsThroughAYieldAlias
+    match:
+      seq:
+        - signal: ReadsCountAndText
+          with: {n: 3}
+
+  # A read inside an `any:` arm: the driver takes the first arm, which reads
+  # nothing, so the caller's `$n` is never brought back.
+  - name: ReadsInTheSecondArm
+    match:
+      any:
+        - click: AddButton
+        - seq:
+            - state: 'ItemCount[count=$n]'
+            - click: AddButton
+
+  - name: AsksForAReadOfAnUnchosenArm
+    match:
+      seq:
+        - signal: ReadsInTheSecondArm
+          yields: {n: $n}

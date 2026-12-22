@@ -458,11 +458,16 @@ func (r *Runner) isInput(child *Frame, key string) bool {
 	return ok && (kind == CParam || kind == CBranch || kind == CRead || kind == CList && (of == CParam || of == CRead))
 }
 
-// leave unifies what the part yielded with the caller's captures.
+// leave unifies what the part yielded with the caller's captures. What a part
+// yields is what it bound (a result), what its `yields:` names, and a read the
+// caller asked for with a capture nothing has bound yet: `with: {until: $until}`
+// (or `yields: {until: $until}`) on a call, where `until` is read off the page
+// inside, is how the caller learns it. The capture is then bound, and every
+// later step compares with it.
 func (r *Runner) leave(s *Step) error {
 	var pending []Bind
 	for _, b := range s.Binds {
-		if b.Val != nil && !r.isInput(s.Child, b.Key) {
+		if b.Val != nil && r.returned(s, b) {
 			pending = append(pending, b)
 		}
 	}
@@ -471,7 +476,7 @@ func (r *Runner) leave(s *Step) error {
 	}
 	ts := r.begin(s.Path, OpLeave, "signal: "+s.CallName+" yields", "")
 	for _, b := range pending {
-		v, ok := r.yieldValue(s.Child, b.Key)
+		v, ok := r.callValue(s.Child, b.Key)
 		if !ok {
 			return r.fin(ts, failf("%s yielded no %q to bind", s.CallName, b.Key))
 		}
@@ -488,22 +493,68 @@ func (r *Runner) leave(s *Step) error {
 	return r.fin(ts, nil)
 }
 
+// returned says whether a call's bind carries a value back from the part: a
+// result, a capture of the signal's own `yields:`, or a read the caller has no
+// value for (a parameter it has none for is an error elsewhere, not a yield).
+func (r *Runner) returned(s *Step, b Bind) bool {
+	if !r.isInput(s.Child, b.Key) || r.yieldNamed(s.Child, b.Key) != nil && !r.shadowed(s.Child, b.Key) {
+		return true
+	}
+	kind, of, _ := r.L.r.lookupAny(s.Child.info, b.Key)
+	read := kind == CRead || kind == CList && of == CRead
+	if !read || b.Val == nil || b.Val.Capture == "" {
+		return false
+	}
+	_, bound := s.Frame.lookup(b.Val.Capture)
+	return !bound
+}
+
+// yieldNamed is the entry of the `yields:` of the signal the frame is of that
+// names key, or nil when it has none by that name.
+func (r *Runner) yieldNamed(f *Frame, key string) *Yield {
+	if sg := r.L.r.sigs[f.Sig]; sg != nil && sg.YieldsSet {
+		for i := range sg.Yields {
+			if sg.Yields[i].Name == key {
+				return &sg.Yields[i]
+			}
+		}
+	}
+	return nil
+}
+
+// shadowed says whether key is both a capture of the part and a name its
+// `yields:` gives to a different capture (`yields: {n: $m}` where the part also
+// reads `$n`). A caller's `n` then means the capture, as every lookup of the
+// part's names does (lookupAny): a `with: {n: 3}` pins `$n`, and what comes back
+// under `n` is `$n`, not the alias.
+func (r *Runner) shadowed(f *Frame, key string) bool {
+	if _, ok := f.info.byName[key]; !ok {
+		return false
+	}
+	y := r.yieldNamed(f, key)
+	return y != nil && (y.Branch || y.Single != "" && y.Single != key)
+}
+
+// callValue is what a part gives back to a call's `key`: the capture it is
+// when the part has one of that name (the same resolution as the pin on the
+// way in), else the yield or result of that name.
+func (r *Runner) callValue(f *Frame, key string) (Value, bool) {
+	if r.shadowed(f, key) {
+		return f.lookup(key)
+	}
+	return r.yieldValue(f, key)
+}
+
 // yieldValue reads a signal's yield from the frame it ran in.
 func (r *Runner) yieldValue(f *Frame, name string) (Value, bool) {
-	sg := r.L.r.sigs[f.Sig]
-	if sg != nil && sg.YieldsSet {
-		for _, y := range sg.Yields {
-			if y.Name != name {
-				continue
-			}
-			switch {
-			case y.Branch:
-				return str(f.Branch), f.Branch != ""
-			case y.Single != "":
-				return f.lookup(y.Single)
-			}
-			return Value{}, false
+	if y := r.yieldNamed(f, name); y != nil {
+		switch {
+		case y.Branch:
+			return str(f.Branch), f.Branch != ""
+		case y.Single != "":
+			return f.lookup(y.Single)
 		}
+		return Value{}, false
 	}
 	return f.lookup(name)
 }
