@@ -366,8 +366,20 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 	}
 
 	rec := NewRecord(r.Now())
+	// The page the drive begins on is where `{at: VIEW}` reads before the drive
+	// has navigated anywhere: a `url:` binding landed it (setup's load isn't the
+	// drive's). A driver that keeps the page's navigation log reads it together
+	// with the log's start (Runner.OnLanded), so a route change right after the
+	// setup is in the log and not lost to an older URL; otherwise it is read here.
+	_, logs := r.B.(NavigationLog)
+	if chk.Drive != nil && logs {
+		r.OnLanded = func(u string) { rec.Add(landedEvent(l, rec.Start, u)) }
+	} else if page, err := r.B.Page(); err == nil && page.URL != "" {
+		rec.Add(landedEvent(l, rec.Start, page.URL))
+	}
 	r.OnAct = func(e *Event) { rec.Add(e) }
-	defer func() { r.OnAct = nil }()
+	r.navLog, r.acts = nil, nil
+	defer func() { r.OnAct, r.OnLanded, r.navLog = nil, nil, nil }()
 	net0, con0 := r.cursorNow()
 	watches := l.CheckWatches(chk)
 	smp := c.startSampler(watches, rec)
@@ -380,6 +392,9 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 	if tr.OK {
 		c.settle(watches, rec, net0)
 	}
+	// What the page did to its own history after the drive's last step (a
+	// redirect the drive didn't wait for) is part of what it showed.
+	r.drainNavigations()
 	if es, err := r.B.Network(); err == nil {
 		var keep []NetEntry
 		for _, e := range es {

@@ -10,6 +10,7 @@ and does the rest.
 ```jsonc
 {
   "start": 1700000000000,            // Unix ms; the session's first moment
+  "url": "http://localhost:6996/",   // optional: the page the session began on
   "actions":  [ ... ],               // what the person did
   "network":  [ ... ],               // requests and responses
   "console":  [ ... ],               // console output and exceptions
@@ -41,6 +42,27 @@ it and otherwise ignored: unlike a click it doesn't end the span of the action b
 under strict `next:` matching it is skipped like a derived edge, so a recorder may log every
 hover without splitting drives or breaking a `next:` match. `sightmap browser watch` records no
 actions at all, so a recorder built on it adds hovers itself or has none.
+
+A capture that does not begin with a `navigate` says the page it began on in the top-level `"url"`:
+that is where `{at: VIEW}` reads before the first action. (It is not an action and no `navigate:`
+matches it.)
+
+A `navigate` may also carry `"url"` (where the page went, absolute) and `"history"`:
+
+```json
+{"at": 1700000000000, "kind": "navigate", "target": "Home", "url": "http://localhost:6996/"}
+{"at": 1700000000120, "kind": "navigate", "target": "ItemList", "url": "http://localhost:6996/lists/home/active", "history": "replaced"}
+```
+
+`url` is what lets `{at: 'ItemList[tab=$tab]'}` read the view's route parameters, and a navigate
+with only a `url` is at the view the corpus gives that URL, so `navigate: VIEW` matches it. A navigate
+with only a view name can say which view the page was at, and a state that reads a parameter is
+*unobserved* on it. `history` (`pushed`, `replaced` or `traversed`) says the **page** changed its
+own history (a router's `pushState`, a redirect's `replaceState`, Back inside the document) rather
+than a person loading a page. That is the app's doing: it is recorded so `at:` and `navigate:` see
+it, but it is not one of the person's actions, so it neither interrupts a drive's actions nor ends
+a span's window. A recorder that can see single-page navigations should send each one as a
+`navigate` with `history`; one that can't sends only the loads, and `at:` reads those.
 
 ## network and console
 

@@ -106,6 +106,9 @@ func (r *Record) gapBefore(t time.Time) (from time.Time) {
 func (r *Record) replacedBefore(t time.Time) bool {
 	from := r.gapBefore(t)
 	for _, e := range r.Events {
+		if e.Nav != "" {
+			continue // the page changed its own history: the document stayed (or is the one the record begins on)
+		}
 		switch e.Kind {
 		case KNavigate, KReload, KBack, KForward:
 			if !e.At.Before(from) && !e.At.After(t) {

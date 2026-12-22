@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,15 +17,16 @@ import (
 // fakeSession is a `sightmap` that logs its calls and keeps the daemon's two
 // kinds of state apart: the persisted scripts (`inject --persist` adds one,
 // `inject --list` shows them one to a line, and `inject --remove` drops them
-// all) and the current page, which keeps the variable of a watcher that has
-// run in it (the daemon runs a script it persists in the current page, and the
-// page keeps the variable after the script is removed).
+// all) and the current page, which keeps each variable a script has defined in
+// it (the daemon runs a script it persists in the current page, and the page
+// keeps its variables after the script is removed). `eval` of `window.NAME !==
+// undefined` answers for the variable NAME.
 type fakeSession struct {
 	t    *testing.T
 	bin  string
 	dir  string
 	list string // the file of persisted scripts' sources
-	page string // exists once a watcher has run in the current page
+	page string // the page's variables: one file per variable defined
 	log  string
 }
 
@@ -32,12 +34,16 @@ func newFakeSession(t *testing.T) *fakeSession {
 	t.Helper()
 	dir := t.TempDir()
 	f := &fakeSession{t: t, bin: filepath.Join(dir, "sightmap"), dir: dir, list: filepath.Join(dir, "scripts"), page: filepath.Join(dir, "page"), log: filepath.Join(dir, "calls")}
+	if err := os.MkdirAll(f.page, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	script := fmt.Sprintf(`#!/bin/sh
 S=%q
 P=%q
 echo "$1 $2 $3" >> %q
 if [ "$2" = eval ]; then
-  if [ -e "$P" ]; then echo true; else echo false; fi
+  v=${5#window.}; v=${v%%%% *}
+  if [ -e "$P/$v" ]; then echo true; else echo false; fi
 elif [ "$2" = inject ] && [ "$3" = --list ]; then
   if [ -s "$S" ]; then
     n=0
@@ -49,13 +55,28 @@ elif [ "$2" = inject ] && [ "$3" = --remove ]; then
   : > "$S"
 elif [ "$2" = inject ] && [ "$3" = --persist ]; then
   printf '%%s\n' "$4" >> "$S"
-  if printf '%%s' "$4" | grep -q %s; then : > "$P"; fi
+  for v in %s %s; do
+    if printf '%%s' "$4" | grep -qF "window.$v ="; then : > "$P/$v"; fi
+  done
 fi
-`, f.list, f.page, f.log, historyVar)
+`, f.list, f.page, f.log, historyVar, navLogVar)
 	if err := os.WriteFile(f.bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return f
+}
+
+// olderWatcher is the session a previous version left behind: it persisted a
+// watcher that defines only the latest-navigation variable.
+func (f *fakeSession) olderWatcher() {
+	f.t.Helper()
+	old := "(() => { window." + historyVar + " = 'pushed'; })()"
+	if err := os.WriteFile(f.list, []byte(old+"\n"), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.page, historyVar), nil, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 func (f *fakeSession) backend() *CLIBackend {
@@ -159,5 +180,41 @@ process.stdout.write(JSON.stringify(window.%s));`, tc.readyState, "const navigat
 		if got := string(out); got != fmt.Sprintf("%q", tc.want) {
 			t.Errorf("readyState %s: the watcher starts with %s, want %q", tc.readyState, got, tc.want)
 		}
+	}
+}
+
+// A session whose daemon persisted the previous watcher (it defines only the
+// latest-navigation variable) answers the old marker, but has no navigation
+// log: the current script is registered beside it.
+func TestHistoryWatcherIsRegisteredBesideAnOlderWatcher(t *testing.T) {
+	f := newFakeSession(t)
+	f.olderWatcher()
+	b := f.backend()
+	if err := b.WatchHistory(); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.persisted(); n != 1 {
+		t.Fatalf("registered %d times, want the current script beside the older one", n)
+	}
+	// ...and once is enough: the next run finds the log's own marker.
+	if err := f.backend().WatchHistory(); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.persisted(); n != 1 {
+		t.Errorf("registered %d times in all", n)
+	}
+}
+
+// A sightmap with no `browser inject` can't register the watcher, and says so
+// by name rather than by failing the run's every command.
+func TestHistoryWatcherWithoutInject(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "sightmap")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho 'unknown subcommand \"inject\"' >&2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := (&CLIBackend{Bin: bin, CorpusDir: dir, Dir: dir}).WatchHistory()
+	if !errors.Is(err, ErrNoPersist) {
+		t.Errorf("got %v, want ErrNoPersist", err)
 	}
 }

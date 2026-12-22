@@ -102,6 +102,48 @@ type Historian interface {
 	LastNavigation() (string, error)
 }
 
+// How a page changed its own history (Event.Nav, Navigation.Type).
+const (
+	NavPushed    = "pushed"
+	NavReplaced  = "replaced"
+	NavTraversed = "traversed"
+	// NavLanded is not a navigation: it is the page the record begins on (what
+	// setup left, or the first document of a capture). It tells `{at: VIEW}`
+	// where the page was before anything the record holds happened, and is
+	// otherwise not an event: no `navigate:` matches it and nobody did it.
+	NavLanded = "landed"
+)
+
+// Navigation is one change the page made to its session history inside a
+// document: a router's `pushState`, a redirect's `replaceState`, Back or
+// Forward between entries of the same document.
+type Navigation struct {
+	Type string // NavPushed, NavReplaced or NavTraversed
+	URL  string // where the page went, absolute
+	At   time.Time
+}
+
+// NavigationLog is a Historian that also keeps every navigation the page makes
+// rather than only the latest, so a record can say where the page was at each
+// moment (`{at: VIEW}`) and not just where the driver sent it.
+type NavigationLog interface {
+	Historian
+	// BeginNavigations forgets the log (what the page did before the record is
+	// not the record's) and returns the page's URL, read in the same call: a
+	// navigation is either already in that URL or in the log that follows, and
+	// none falls between them.
+	BeginNavigations() (url string, err error)
+	// DrainNavigations returns the navigations since the last call (or since
+	// watching began), oldest first, and forgets them. A document's log goes
+	// with the document: a driver that is about to replace the page reads it
+	// first.
+	DrainNavigations() ([]Navigation, error)
+}
+
+// ErrNoPersist is what a driver binding reports when the sightmap binary has
+// no `browser inject` verb to register the history watcher with.
+var ErrNoPersist = errors.New("not supported by this sightmap: it has no `browser inject --persist` verb")
+
 // ErrNoIntercept is what a driver binding reports when the sightmap binary has
 // no `browser intercept` verb.
 var ErrNoIntercept = errors.New("not supported by this sightmap: it has no `browser intercept` verb")
@@ -435,27 +477,44 @@ func (b *CLIBackend) History(dir string) error {
 }
 
 // historyVar is where the page keeps how its most recent navigation changed
-// the history.
-const historyVar = "__sightkickNavigation"
+// the history, and navLogVar every navigation it made in this document.
+const (
+	historyVar = "__sightkickNavigation"
+	navLogVar  = "__sightkickNavigations"
+)
 
 // historyScript records the Navigation API's own account of each navigation
 // that commits in the document: `history.pushState`, `replaceState`, a
 // fragment link, a router, Back and Forward all arrive as one
-// `currententrychange`, whatever the app called. A new document gets no such
-// event for its own entry, so it starts from how it was loaded (the navigation
-// timing type); `location.replace` and `assign` look alike there, and read as
-// a push. A document the script joins late (the session also runs it in the
-// current one) is past that point, and the app may already have replaced its
-// entry, so it starts with nothing seen. The script is idempotent.
+// `currententrychange`, whatever the app called. It keeps the latest (what a
+// `{history: ...}` state reads) and a log of them all (what the record's
+// `navigate` events come from). A new document gets no such event for its own
+// entry, so the latest starts from how it was loaded (the navigation timing
+// type; `location.replace` and `assign` look alike there, and read as a push;
+// a document the script joins late, which the session also runs it in, is past
+// that point and the app may already have replaced its entry, so it starts with
+// nothing seen), and the log empty: a load, including one the driver's own Back
+// or Forward made, is that action's own event, not a navigation the page made.
+// Each half is idempotent on its own: the session runs the script in the
+// current document as well as at the start of every later one, and a session
+// that registered an older script still gets the log.
 const historyScript = `(() => {
-  if (window.` + historyVar + ` !== undefined) return;
-  const names = {push: 'pushed', replace: 'replaced', reload: 'reloaded', traverse: 'traversed'};
-  const loaded = (performance.getEntriesByType('navigation')[0] || {}).type;
-  window.` + historyVar + ` = document.readyState !== 'loading' ? '' :
-    {navigate: 'pushed', reload: 'reloaded', back_forward: 'traversed'}[loaded] || 'pushed';
-  if (window.navigation) navigation.addEventListener('currententrychange', (e) => {
-    if (names[e.navigationType]) window.` + historyVar + ` = names[e.navigationType];
-  });
+  if (window.` + historyVar + ` === undefined) {
+    const names = {push: 'pushed', replace: 'replaced', reload: 'reloaded', traverse: 'traversed'};
+    const loaded = (performance.getEntriesByType('navigation')[0] || {}).type;
+    window.` + historyVar + ` = document.readyState !== 'loading' ? '' :
+      {navigate: 'pushed', reload: 'reloaded', back_forward: 'traversed'}[loaded] || 'pushed';
+    if (window.navigation) navigation.addEventListener('currententrychange', (e) => {
+      if (names[e.navigationType]) window.` + historyVar + ` = names[e.navigationType];
+    });
+  }
+  if (window.` + navLogVar + ` === undefined) {
+    const log = window.` + navLogVar + ` = [];
+    const names = {push: 'pushed', replace: 'replaced', traverse: 'traversed'};
+    if (window.navigation) navigation.addEventListener('currententrychange', (e) => {
+      if (names[e.navigationType]) log.push({type: names[e.navigationType], url: location.href, at: Date.now()});
+    });
+  }
 })()`
 
 // WatchHistory implements Historian. The script is registered with the session
@@ -472,8 +531,16 @@ func (b *CLIBackend) WatchHistory() error {
 		return nil
 	}
 	if !b.historyPersisted() {
-		if err := b.act("browser", "inject", "--persist", historyScript); err != nil {
+		_, se, code, err := b.run(cmdLimit, "browser", "inject", "--persist", historyScript)
+		if err != nil {
 			return err
+		}
+		// An older sightmap prints "unknown subcommand" and exits 0.
+		if strings.Contains(se, "unknown subcommand") {
+			return ErrNoPersist
+		}
+		if code != 0 {
+			return errors.New(se)
 		}
 	}
 	b.mu.Lock()
@@ -485,20 +552,21 @@ func (b *CLIBackend) WatchHistory() error {
 // historyPersisted says whether the session's watcher is already registered.
 // `inject --list` shows an id and a size, not the source, so it can't name the
 // watcher, but it can say the session persists nothing at all: a page keeps the
-// variable the watcher leaves after `sightkick browser` clears the session's
+// variables the watcher leaves after `sightkick browser` clears the session's
 // scripts, and that marker alone would claim a registration that is gone. So the
-// session must list a script, and the page must show the marker (the variable
-// the watcher keeps the last navigation in, left by a registered watcher in the
-// current document). The watcher is idempotent, so a probe that can't tell
-// reads as "not there" and registering again costs nothing but one more no-op
-// run per document.
+// session must list a script, and the page must show the marker: the newest
+// variable the script defines (the navigation log), because a session that
+// registered an older watcher has only the older variable and must get this one
+// beside it. Each half of the script is idempotent, so registering beside an
+// older copy is safe, and a probe that can't tell reads as "not there": one
+// more no-op run per document.
 func (b *CLIBackend) historyPersisted() bool {
 	// One line per script: "<id>  (N bytes, M tab(s))", else "No persisted scripts."
 	so, _, code, err := b.run(cmdLimit, "browser", "inject", "--list")
 	if err != nil || code != 0 || !strings.Contains(so, "byte") {
 		return false
 	}
-	so, _, code, err = b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "window."+historyVar+" !== undefined")
+	so, _, code, err = b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "window."+navLogVar+" !== undefined")
 	return err == nil && code == 0 && evalString(so) == "true"
 }
 
@@ -522,6 +590,50 @@ func (b *CLIBackend) LastNavigation() (string, error) {
 		return "", errors.New(se)
 	}
 	return evalString(so), nil
+}
+
+// BeginNavigations implements NavigationLog: one eval clears the log and reads
+// the URL.
+func (b *CLIBackend) BeginNavigations() (string, error) {
+	so, se, code, err := b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "((window."+navLogVar+" || []).splice(0), location.href)")
+	if err != nil {
+		return "", err
+	}
+	if code != 0 {
+		return "", errors.New(se)
+	}
+	out := strings.TrimSpace(lastLine(so))
+	var u string
+	if json.Unmarshal([]byte(out), &u) != nil {
+		u = strings.Trim(out, `"`)
+	}
+	return u, nil
+}
+
+// DrainNavigations implements NavigationLog.
+func (b *CLIBackend) DrainNavigations() ([]Navigation, error) {
+	so, se, code, err := b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "(window."+navLogVar+" || []).splice(0)")
+	if err != nil {
+		return nil, err
+	}
+	if code != 0 {
+		return nil, errors.New(se)
+	}
+	var raw []struct {
+		Type string `json:"type"`
+		URL  string `json:"url"`
+		At   int64  `json:"at"`
+	}
+	if out := strings.TrimSpace(so); out != "" {
+		if err := json.Unmarshal([]byte(out), &raw); err != nil {
+			return nil, fmt.Errorf("the page's navigation log: unexpected output %q", firstLine(out))
+		}
+	}
+	var out []Navigation
+	for _, r := range raw {
+		out = append(out, Navigation{Type: r.Type, URL: r.URL, At: time.UnixMilli(r.At)})
+	}
+	return out, nil
 }
 
 // Expect implements Backend.
