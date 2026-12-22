@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -428,10 +429,10 @@ func (r *resolver) driveWith(drive *Node, scope map[string]bool) {
 				isInput := kind == CParam || kind == CBranch || kind == CRead || kind == CList && (of == CParam || of == CRead)
 				isRead := kind == CRead || kind == CList && of == CRead
 				switch {
-				case !isInput || r.yieldsExplicitly(n.Name, b.Key) || isRead && !scope[b.Val.Capture]:
+				case !isInput || r.yieldsExplicitly(n.Name, in, b.Key) || isRead && !scope[b.Val.Capture]:
 					scope[b.Val.Capture] = true
 				case !scope[b.Val.Capture]:
-					r.s.hinted(b.Pos, "check.drive-capture", "a precondition `yields:` it, or an earlier step's result binds it; a parameter the signal doesn't yield is set with `with:`",
+					r.s.hinted(b.Pos, "check.drive-capture", "a precondition `yields:` it, or an earlier step's result binds it; a parameter is an input the call is pinned by: bind the capture earlier, or give the value with `with:`",
 						"`%s: %s` reads `$%s`, which neither the check's `given:` nor an earlier step binds", b.Key, b.Val.Raw, b.Val.Capture)
 				}
 				continue
@@ -453,16 +454,28 @@ func (r *resolver) driveWith(drive *Node, scope map[string]bool) {
 	})
 }
 
-// yieldsExplicitly says whether the signal's own `yields:` names key.
-func (r *resolver) yieldsExplicitly(sig, key string) bool {
-	if sg := r.sigs[sig]; sg != nil && sg.YieldsSet {
-		for _, y := range sg.Yields {
-			if y.Name == key {
-				return true
-			}
-		}
+// yieldsExplicitly says whether the signal's own `yields:` hands key back: it
+// names key, and does not shadow a capture of that name. This is the one
+// definition of what a call hands back, read by lint and by the runner.
+func (r *resolver) yieldsExplicitly(sig string, in *info, key string) bool {
+	sg := r.sigs[sig]
+	if sg == nil || !sg.YieldsSet {
+		return false
 	}
-	return false
+	return slices.ContainsFunc(sg.Yields, func(y Yield) bool {
+		return y.Name == key && !shadows(y, in, key)
+	})
+}
+
+// shadows says whether the yield y, named key, is hidden by a capture of the
+// same name that it points elsewhere from (`yields: {n: $m}` where the signal
+// also reads `$n`): a caller's `n` then means the capture, as every lookup of
+// the signal's names does (lookupAny).
+func shadows(y Yield, in *info, key string) bool {
+	if _, captured := in.byName[key]; !captured {
+		return false
+	}
+	return y.Branch || y.Single != "" && y.Single != key
 }
 
 // paramOnly reports a `with:` key that a drive can't set. A drive sets

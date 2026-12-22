@@ -22,6 +22,26 @@ signals:
           value: $text
         - click: AddButton
         - response: 'AddTodo[status=201][id=$id]'
+  - name: Wrapped
+    match:
+      seq:
+        - signal: Counted
+  - name: Nothing
+    yields: {}
+    match:
+      seq:
+        - state: 'ItemCount[count=$n]'
+        - click: AddButton
+  # yields: points text at a different capture, so a caller's text still means $text.
+  - name: Shadowed
+    yields: {text: $id}
+    match:
+      seq:
+        - state: 'ItemCount[count=$n]'
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - response: 'AddTodo[status=201][id=$id]'
   - name: OnlyId
     yields: {id: $id}
     match:
@@ -53,7 +73,7 @@ func TestCallSiteYieldsAreCheckedAgainstTheCallee(t *testing.T) {
         - signal: Counted
           yields: {n: $m}
 `, ""},
-		{"a parameter the callee doesn't yield is with:, not yields:", `
+		{"a parameter the callee's yields: doesn't list is with:, not yields:", `
   - name: Bad
     match:
       seq:
@@ -67,6 +87,34 @@ func TestCallSiteYieldsAreCheckedAgainstTheCallee(t *testing.T) {
         - signal: Counted
           yields: {idd: $got}
 `, `signal "Counted" has no yield "idd"`},
+		{"a near miss names the yield it was close to", `
+  - name: Bad
+    match:
+      seq:
+        - signal: Counted
+          yields: {idd: $got}
+`, `did you mean "id"`},
+		{"a part's yield", `
+  - name: Ok
+    match:
+      seq:
+        - signal: Wrapped
+          yields: {Counted.id: $got}
+`, ""},
+		{"a name the part doesn't yield", `
+  - name: Bad
+    match:
+      seq:
+        - signal: Wrapped
+          yields: {Counted.nope: $got}
+`, `has no yield "Counted.nope"`},
+		{"a callee that yields nothing", `
+  - name: Bad
+    match:
+      seq:
+        - signal: Nothing
+          yields: {n: $got}
+`, "the signal yields nothing"},
 		{"a read the callee's own yields: leaves out", `
   - name: Bad
     match:
@@ -157,7 +205,9 @@ checks:
 		{"a result binds", "      signal: Counted\n      yields: {id: $x}", ""},
 		{"a read nothing has bound is brought back", "      signal: Counted\n      yields: {n: $x}", ""},
 		{"an explicit yield binds", "      signal: OnlyId\n      yields: {id: $x}", ""},
-		{"a parameter the callee doesn't yield is an input, not a binding", "      signal: Counted\n      yields: {text: $x}", "`$x`, which neither"},
+		{"a parameter the callee's yields: doesn't list is an input, not a binding", "      signal: Counted\n      yields: {text: $x}", "`$x`, which neither"},
+		// Runner.returned: the callee also has a capture `text`, and its yields: points text elsewhere.
+		{"a yield shadowed by a capture of the same name is an input", "      signal: Shadowed\n      yields: {text: $x}", "`$x`, which neither"},
 		{"a literal on a result bypasses nothing", "      signal: Counted\n      yields: {id: some-id}", "check.with-not-param"},
 		{"a literal on a parameter is a pin", "      signal: Counted\n      yields: {text: hello}", ""},
 	} {
