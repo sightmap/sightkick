@@ -327,7 +327,7 @@ func edgeBinds(n *Node, ev *Event, c *mctx) (map[string]string, bool) {
 	if n.Kind == KVanish {
 		to, from = from, to
 	}
-	last := &Query{Parts: n.Query.Parts[len(n.Query.Parts)-1:]}
+	last := rowQuery(n.Query)
 	matches := func(rows []map[string]string) []map[string]string {
 		var out []map[string]string
 		for _, row := range rows {

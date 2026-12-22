@@ -48,3 +48,49 @@ signals:
       seq:
         - state: {list: 'TodoItem[style:color=red]', field: id, as: $ids}
         - click: 'TodoItem[id=i2] TodoCheckbox'
+
+  # An ancestor bound by an earlier step: the texts under that row only.
+  - name: TextsUnderTheClickedRow
+    match:
+      seq:
+        - state: 'TodoItem[id=$id]'
+        - state: {list: 'TodoItem[id=$id] TodoText', field: text, as: $texts}
+          where: seq($texts, [Buy])
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+
+  # What a sample can't hold.
+  - name: IndexUnderCapture
+    match:
+      seq:
+        - state: 'TodoItem[id=$id] TodoText[text=Buy]#1'
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+
+  - name: StyleUnderCapture
+    match:
+      seq:
+        - state: 'TodoItem[id=$id][style:color=red] TodoText'
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+
+  # The refusal names the component that is the cause, not the first one above
+  # that carries a capture.
+  - name: StyleBelowAnotherCapture
+    match:
+      seq:
+        - state: 'ListStatus[status=$s] TodoItem[id=$id][style:color=red] TodoText'
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+
+  - name: TwoRowsAbove
+    match:
+      seq:
+        - state: 'TodoItem[id=$id] TodoItem[completed=false] TodoText'
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+
+  # A capture bound by an earlier step, on a component above the last of a
+  # negated state: the rows under that row only.
+  - name: NoDeleteUnderTheRow
+    match:
+      seq:
+        - state: 'TodoItem[id=$id]'
+        - state: 'TodoItem[id=$id] TodoDeleteButton'
+          negate: true
+        - click: 'TodoItem[id=$id] TodoCheckbox'

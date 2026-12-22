@@ -63,3 +63,63 @@ func TestListStateEmptyPredicateSelectsEmptyOrAbsent(t *testing.T) {
 	}
 	has(t, commands(tr), `click TodoItem[id="i2"] TodoCheckbox`)
 }
+
+// A list under an ancestor a step before bound (`TodoItem[group=$group]
+// TodoIcon`) is the descendants of the rows that capture selects. The sample
+// is every TodoText with the row it is in; the capture the click pins picks the
+// rows.
+func TestRecognizeListUnderABoundAncestor(t *testing.T) {
+	l := loadRun(t, "lists")
+	w := l.Watches(&Node{Kind: KSignal, Name: "TextsUnderTheClickedRow"})
+	keys := map[string]string{}
+	for _, x := range w {
+		keys[x.Key] = strings.Join(x.Props, ",")
+	}
+	if keys["TodoItem TodoText"] != "TodoItem.id,text" || keys["TodoItem"] != "id" {
+		t.Fatalf("watches: %v", keys)
+	}
+	under := func(id, text string) map[string]string { return row("TodoItem.id", id, "text", text) }
+	sample := func(click *Event) *Record {
+		return rec([]*Event{click},
+			ob("TodoItem", 0, row("id", "i1"), row("id", "i2")),
+			ob("TodoItem TodoText", 0, under("i1", "Seed"), under("i2", "Buy"), under("i3", "Walk")))
+	}
+	// Unfiltered, i1's rows would be all three texts and i2's the same: the list
+	// under each row is what tells them apart.
+	for _, c := range []struct {
+		id      string
+		matches int
+		why     string
+	}{
+		{"i2", 1, "under i2 there is Buy alone"},
+		{"i1", 0, "under i1 there is Seed, not Buy"},
+		{"i3", 0, "a row the page doesn't list"},
+	} {
+		res := l.RecognizeSignal(sample(click(t, 100, `TodoItem[id="`+c.id+`"] TodoCheckbox`)), "TextsUnderTheClickedRow")
+		if len(res.Matches) != c.matches || len(res.Unjudged) != 0 {
+			t.Errorf("%s: %s: %+v (%s)", c.id, c.why, res, res.Why)
+		}
+	}
+}
+
+// A negated state with a capture bound before it on a component above the last
+// is sampled like any other (the capture counts as a literal once bound): no row
+// of the last component under *that* row, not under any.
+func TestRecognizeNegatedStateUnderABoundAncestor(t *testing.T) {
+	l := loadRun(t, "lists")
+	if why := l.CanJudge(&Node{Kind: KSignal, Name: "NoDeleteUnderTheRow"}); len(why) != 0 {
+		t.Fatalf("%v", why)
+	}
+	sample := func(click *Event) *Record {
+		return rec([]*Event{click},
+			ob("TodoItem", 0, row("id", "i1"), row("id", "i2")),
+			ob("TodoItem TodoDeleteButton", 0, row("TodoItem.id", "i2")))
+	}
+	if res := l.RecognizeSignal(sample(click(t, 100, `TodoItem[id="i1"] TodoCheckbox`)), "NoDeleteUnderTheRow"); len(res.Matches) != 1 {
+		t.Fatalf("i1 has no delete button: %v %v", res.Why, res.Unjudged)
+	}
+	res := l.RecognizeSignal(sample(click(t, 100, `TodoItem[id="i2"] TodoCheckbox`)), "NoDeleteUnderTheRow")
+	if len(res.Matches) != 0 || len(res.Unjudged) != 0 {
+		t.Fatalf("i2 has one: %+v", res)
+	}
+}

@@ -3,6 +3,7 @@ package signals
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -195,9 +196,19 @@ type Watch struct {
 // component of its query: the sample reads the query with that component's
 // predicates removed (their properties are read, and the matcher applies the
 // predicates and binds captures). Predicates on the components above stay in
-// the query, so they must be literal: a capture on an ancestor
-// (`TodoItem[id=$id] TodoCheckbox`) can't be read before it is bound, which
-// leaves that state unobservable.
+// the query when they are literal.
+//
+// A component above the last that carries a capture (`TodoItem[group=$group]
+// TodoIcon`) can't be read before the capture is bound, so its predicates are
+// removed too and read as properties of the row's ancestor, `TodoItem.group`
+// (sightmap's `Component.property` field), which the matcher then applies with
+// the captures bound by then: the sample holds every TodoIcon with the row it
+// is in, and the rows under the bound row are picked when it is judged. The
+// field names the nearest enclosing component of that name, so such an
+// ancestor's name must be the only one of its kind in the chain.
+// A sample reads the nearest enclosing component, while the driver's query
+// matches any enclosing one, so the same component nested on the page isn't
+// covered: with nested rows recognition can miss what the driver would match.
 func watchKey(q *Query) (key string, props []string, ok bool) {
 	if q == nil || len(q.Parts) == 0 {
 		return "", nil, false
@@ -219,10 +230,24 @@ func watchKey(q *Query) (key string, props []string, ok bool) {
 			}
 			break
 		}
-		for _, pr := range part.Preds {
-			if pr.Val != nil && (pr.Val.Capture != "" || len(pr.Val.Interp) > 0) {
+		if ancestorSampled(part) {
+			if q.Index >= 0 {
 				return "", nil, false
 			}
+			for j, other := range q.Parts[:len(q.Parts)-1] {
+				if j != i && other.Name == part.Name {
+					return "", nil, false // `Name.prop` couldn't say which of the two
+				}
+			}
+			for _, pr := range part.Preds {
+				if isComputed(pr.Prop) {
+					return "", nil, false
+				}
+				props = appendUnique(props, part.Name+"."+pr.Prop)
+			}
+			continue
+		}
+		for _, pr := range part.Preds {
 			ci := ""
 			if pr.CI {
 				ci = " i"
@@ -235,6 +260,71 @@ func watchKey(q *Query) (key string, props []string, ok bool) {
 		key += fmt.Sprintf("#%d", q.Index)
 	}
 	return key, props, true
+}
+
+// unsampleReason says why watchKey refuses a query, for a report.
+func unsampleReason(q *Query) string {
+	if q == nil || len(q.Parts) == 0 {
+		return "it names no component"
+	}
+	last := len(q.Parts) - 1
+	for i, part := range q.Parts {
+		if i == last {
+			if q.Index >= 0 {
+				for _, pr := range part.Preds {
+					if !isComputed(pr.Prop) {
+						return "an index (`#N`) counts the matches of the predicate, which a sample of the component can't say"
+					}
+				}
+			}
+			continue
+		}
+		if !ancestorSampled(part) {
+			continue
+		}
+		switch {
+		case q.Index >= 0:
+			return "an index (`#N`) with a capture above the last component can't be told from a sample"
+		case slices.ContainsFunc(part.Preds, func(pr QPred) bool { return isComputed(pr.Prop) }):
+			return fmt.Sprintf("a computed read (`style:`, `box:`) on %s, which carries a capture, can't be taken off its descendants", part.Name)
+		}
+		for j, other := range q.Parts[:last] {
+			if j != i && other.Name == part.Name {
+				return fmt.Sprintf("%s carries a capture and another component above the last is also %s, so `%s.property` couldn't say which", part.Name, part.Name, part.Name)
+			}
+		}
+	}
+	return "its predicates can't be read from a sample"
+}
+
+// ancestorSampled says whether a component above the last is read from the
+// sample rather than by the query: one whose predicates name a capture or
+// interpolate one.
+func ancestorSampled(part QPart) bool {
+	for _, pr := range part.Preds {
+		if pr.Val != nil && (pr.Val.Capture != "" || len(pr.Val.Interp) > 0) {
+			return true
+		}
+	}
+	return false
+}
+
+// rowQuery is the query a sampled row is judged against: the last component's
+// predicates, and those of every ancestor the sample reads (`TodoItem.group`),
+// as one component's.
+func rowQuery(q *Query) *Query {
+	n := len(q.Parts) - 1
+	preds := slices.Clone(q.Parts[n].Preds)
+	for _, part := range q.Parts[:n] {
+		if !ancestorSampled(part) {
+			continue
+		}
+		for _, pr := range part.Preds {
+			pr.Prop = part.Name + "." + pr.Prop
+			preds = append(preds, pr)
+		}
+	}
+	return &Query{Parts: []QPart{{Name: q.Parts[n].Name, Preds: preds}}, Index: -1}
 }
 
 func stateWatch(s *State) (Watch, bool) {
@@ -324,7 +414,7 @@ func (l *Loaded) unsupported(n *Node, dense bool, storage storageReads) string {
 			return fmt.Sprintf("`%s:` is a state edge, and the trace has samples, not edges", n.Kind)
 		}
 		if _, _, ok := watchKey(n.Query); !ok {
-			return fmt.Sprintf("`%s: %s` can't be sampled: it needs a capture or an index on a component above the last, which can't be read before it is bound", n.Kind, n.Query.Raw)
+			return fmt.Sprintf("`%s: %s` can't be sampled: %s", n.Kind, n.Query.Raw, unsampleReason(n.Query))
 		}
 		return ""
 	case KState:
@@ -349,7 +439,7 @@ func (l *Loaded) unsupported(n *Node, dense bool, storage storageReads) string {
 			return ""
 		}
 		if _, ok := stateWatch(n.State); !ok {
-			return fmt.Sprintf("state %s can't be sampled: it needs a capture or an index on a component above the last, which can't be read before it is bound", n.State.Describe())
+			return fmt.Sprintf("state %s can't be sampled: %s", n.State.Describe(), unsampleReason(n.State.Query))
 		}
 	case KSignal:
 		sg, in := l.r.sigs[n.Name], l.r.infos[n.Name]
@@ -1690,19 +1780,30 @@ func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) ([]*mctx, string) {
 	if st.Form == SStorage {
 		return m.judgeStorage(n, o, c)
 	}
+	// A negated state is exempt from the ancestor check, and errs toward
+	// holding: sightmap omits an empty property, so a negation can be true while
+	// every remaining row lacks the ancestor's property, and a sample that never
+	// read it looks just the same. For such a sample (a recording from a
+	// sightmap that can't read `Component.property`) no row matches, so the
+	// negation holds: a guess, in the unsafe direction, where a non-negated state
+	// is no match.
+	if why := ancestorsUnread(st.Query, o.Rows); why != "" && !st.Negate {
+		return nil, why
+	}
 	if st.Form == SList {
-		// The sample holds every row of the last component: the list is the
-		// rows its predicates select. Each predicate's value is resolved once,
-		// before any row is read, as the driver's query is (a capture nothing
-		// bound, or a list where a value is wanted, is an error whatever the
-		// page showed). Computed predicates are refused, as the driver refuses
-		// them: they are read off a record, not off a sampled row.
+		// The sample holds every row of the last component: the list is the rows its
+		// predicates select (and those of the ancestors the sample reads, as rowQuery
+		// says). Each predicate's value is resolved once, before any row is read, as
+		// the driver's query is (a capture nothing bound, or a list where a value is
+		// wanted, is an error whatever the page showed). Computed predicates are
+		// refused, as the driver refuses them: they are read off a record, not off a
+		// sampled row.
 		type want struct {
 			pr  QPred
 			val string
 		}
 		var wants []want
-		for _, pr := range st.Query.Parts[len(st.Query.Parts)-1].Preds {
+		for _, pr := range rowQuery(st.Query).Parts[0].Preds {
 			if isComputed(pr.Prop) {
 				return nil, fmt.Sprintf("`[%s%s…]` can't select the rows of %s: it is read from a record, in a check's `expect:`", pr.Prop, pr.Op, st.Describe())
 			}
@@ -1746,7 +1847,7 @@ func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) ([]*mctx, string) {
 	}
 	var cands []*mctx
 	var seen []map[string]string
-	last := &Query{Parts: st.Query.Parts[len(st.Query.Parts)-1:]}
+	last := rowQuery(st.Query)
 	for _, row := range o.Rows {
 		binds, ok, err := recordMatch(last, rowFields(st.Query, row), c.f)
 		if err != nil || !ok {
@@ -1789,6 +1890,29 @@ func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) ([]*mctx, string) {
 	return cands, ""
 }
 
+// ancestorsUnread says, when a sample has rows and none of them carries the
+// property of an ancestor the query reads (`TodoItem.group`), why that may be:
+// no row is under such an ancestor, or the sightmap that took the sample can't
+// read an ancestor's properties. Nothing selects such rows either way; this is
+// the reason the report gives.
+func ancestorsUnread(q *Query, rows []map[string]string) string {
+	if len(rows) == 0 {
+		return ""
+	}
+	for _, part := range q.Parts[:len(q.Parts)-1] {
+		if !ancestorSampled(part) {
+			continue
+		}
+		for _, pr := range part.Preds {
+			key := part.Name + "." + pr.Prop
+			if !slices.ContainsFunc(rows, func(r map[string]string) bool { _, ok := r[key]; return ok }) {
+				return fmt.Sprintf("none of the %d sampled rows carries %s: no %s encloses them with that property, or the sightmap that took the sample can't read an ancestor's properties (`sightmap browser get --props %s`)", len(rows), key, part.Name, key)
+			}
+		}
+	}
+	return ""
+}
+
 // rowFields is a sampled row as the fields recordMatch compares for a state
 // that binds a row. sightmap omits an empty property, so a predicate on an
 // empty value matches a row that lacks the property: the row gets that property
@@ -1798,7 +1922,7 @@ func rowFields(q *Query, row map[string]string) map[string]string {
 	for k, v := range row {
 		out[k] = v
 	}
-	for _, pr := range q.Parts[len(q.Parts)-1].Preds {
+	for _, pr := range rowQuery(q).Parts[0].Preds {
 		if _, ok := out[pr.Prop]; !ok && pr.Op == "=" && pr.Val != nil && pr.Val.Capture == "" && pr.Val.Raw == "" {
 			out[pr.Prop] = ""
 		}
