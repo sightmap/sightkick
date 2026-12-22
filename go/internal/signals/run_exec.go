@@ -319,27 +319,16 @@ func (r *Runner) state(s *Step, ts *TraceStep) error {
 			return &failure{want: want + r.timingNote(n), saw: res.Msg + omittedNote(res.Msg)}
 		}
 		ts.Did = fmt.Sprintf("holds (%dms)", r.Now().Sub(start).Milliseconds())
-		if len(reads) > 0 {
-			props := make([]string, len(reads))
-			for i, rb := range reads {
-				props[i] = rb.prop
-			}
-			rows, err := r.B.Get(qs, props)
-			if err != nil {
+		if len(reads) > 0 && !st.Negate {
+			// The state holds when some match satisfies the reads and the
+			// `where:` together; the first such match, in document order, binds.
+			if err := r.readState(n, st.Query, qs, f, reads, start.Add(w.Timeout)); err != nil {
 				return err
 			}
-			if len(rows) == 0 {
-				return &failure{want: qs + " to read " + strings.Join(props, ", ") + " from", saw: "no match when read"}
+			if n.As != "" {
+				r.anchors[n.As] = r.Now()
 			}
-			for _, rb := range reads {
-				v, ok := rows[0][rb.prop]
-				if !ok {
-					return &failure{want: qs + " to show property " + rb.prop, saw: fmt.Sprintf("%d match(es), the first has no %s", len(rows), rb.prop)}
-				}
-				if err := r.bindVal(f, rb.capture, str(v)); err != nil {
-					return err
-				}
-			}
+			return nil
 		}
 	case SAt:
 		return r.at(n, st, f, w, ts)
@@ -369,6 +358,189 @@ func (r *Runner) state(s *Step, ts *TraceStep) error {
 		r.anchors[n.As] = r.Now()
 	}
 	return nil
+}
+
+// readState finds the first match of a state's query, in document order, whose
+// captured properties and the node's `where:` hold together, and binds them. A
+// state with captures on several compounds is searched outside in: each
+// ancestor candidate (a set of captured values) is substituted into the next
+// compound, and one with no descendant matching the rest of the query is
+// dropped. A row lacking a captured property is no candidate. It polls until
+// the deadline, like the wait for the state itself: the rows that satisfy it
+// may render after the first that match.
+func (r *Runner) readState(n *Node, q *Query, qs string, f *Frame, reads []readBind, deadline time.Time) error {
+	var levels []int // the compounds that carry reads, outermost first
+	props := map[int][]string{}
+	for _, rb := range reads {
+		if len(levels) == 0 || levels[len(levels)-1] != rb.part {
+			levels = append(levels, rb.part)
+		}
+		props[rb.part] = appendUnique(props[rb.part], rb.prop)
+	}
+	for {
+		// last starts as the state's own query, so a failure before any
+		// compound is searched (no ancestor shows the captured property) still
+		// names a query.
+		s := &stateSearch{r: r, n: n, q: q, f: f, reads: reads, levels: levels, props: props, last: qs}
+		got, err := s.find(0, map[string]string{})
+		if err != nil {
+			return err
+		}
+		if got != nil {
+			for _, rb := range reads {
+				if err := r.bindVal(f, rb.capture, str(got[rb.capture])); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if !r.Now().Before(deadline) {
+			return s.failure()
+		}
+		r.Sleep(r.Poll)
+	}
+}
+
+// stateSearch is one pass over the page for readState.
+type stateSearch struct {
+	r      *Runner
+	n      *Node
+	q      *Query
+	f      *Frame
+	reads  []readBind
+	levels []int
+	props  map[int][]string
+	last   string // the full query, for the failure
+	seen   []string
+	judged bool // some candidate reached the `where:` or the final check
+}
+
+func (s *stateSearch) find(k int, local map[string]string) (map[string]string, error) {
+	pi := s.levels[k]
+	qs, _, empties, err := renderQuery(s.q, s.f, local, pi+1, true)
+	if err != nil {
+		return nil, err
+	}
+	props := s.props[pi]
+	if pi == len(s.q.Parts)-1 {
+		s.last = qs
+		// An empty-property predicate (`[prop=""]`) is not in the query: it is
+		// judged on the row that is a candidate, so a row where the property is
+		// populated is no candidate, and the match that binds is one that
+		// satisfies it together with the captures and the `where:`.
+		props = append([]string(nil), props...)
+		for _, e := range empties {
+			props = appendUnique(props, e)
+		}
+	} else {
+		empties = nil
+	}
+	rows, err := s.r.B.Get(qs, props)
+	if err != nil {
+		return nil, err
+	}
+	tried := map[string]bool{}
+rows:
+	for _, row := range rows {
+		for _, e := range empties {
+			if v, ok := row[e]; ok && v != "" {
+				continue rows
+			}
+		}
+		cand := make(map[string]string, len(local)+2)
+		for c, v := range local {
+			cand[c] = v
+		}
+		key := ""
+		for _, rb := range s.reads {
+			if rb.part != pi {
+				continue
+			}
+			v, ok := row[rb.prop]
+			if !ok {
+				continue rows
+			}
+			if prev, bound := cand[rb.capture]; bound && prev != v {
+				continue rows
+			}
+			cand[rb.capture] = v
+			key += "\x00" + v
+		}
+		if tried[key] {
+			continue
+		}
+		tried[key] = true
+		if k+1 < len(s.levels) {
+			if got, err := s.find(k+1, cand); got != nil || err != nil {
+				return got, err
+			}
+			continue
+		}
+		s.judged = true
+		if s.n.Where != nil {
+			s.see(cand)
+			ok, err := s.r.where(s.n, s.f, nil, valuesOf(cand))
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+		}
+		if pi < len(s.q.Parts)-1 {
+			// Only ancestors were read: some match of the whole query must lie
+			// under the ancestor this candidate came from.
+			full, _, empties, err := renderQuery(s.q, s.f, cand, len(s.q.Parts), true)
+			if err != nil {
+				return nil, err
+			}
+			s.last = full
+			res, err := s.r.B.Expect(full, ExpectOpts{Props: absentProps(empties), Timeout: time.Millisecond})
+			if err != nil {
+				return nil, err
+			}
+			if !res.OK {
+				continue
+			}
+		}
+		return cand, nil
+	}
+	return nil, nil
+}
+
+// see remembers a candidate for the failure's account of what was tried.
+func (s *stateSearch) see(c map[string]string) {
+	if len(s.seen) >= 4 {
+		return
+	}
+	var parts []string
+	for _, rb := range s.reads {
+		if v, ok := c[rb.capture]; ok {
+			parts = appendUnique(parts, "$"+rb.capture+" = "+quoteVal(v))
+		}
+	}
+	s.seen = append(s.seen, strings.Join(parts, ", "))
+}
+
+func (s *stateSearch) failure() error {
+	names := make([]string, 0, len(s.reads))
+	for _, rb := range s.reads {
+		names = appendUnique(names, rb.prop)
+	}
+	switch {
+	case s.n.Where != nil && len(s.seen) > 0:
+		return &failure{want: "some match with `where: " + s.n.Where.Raw + "`", saw: "none of " + strings.Join(s.seen, "; ") + omittedMore(len(s.seen))}
+	case s.judged:
+		return &failure{want: s.last + " to show " + strings.Join(names, ", ") + " under one match", saw: "the ancestors read have no such match"}
+	}
+	return &failure{want: s.last + " to show " + strings.Join(names, ", "), saw: "no match shows them"}
+}
+
+func omittedMore(n int) string {
+	if n >= 4 {
+		return "; …"
+	}
+	return ""
 }
 
 func (r *Runner) timingNote(n *Node) string {
@@ -403,7 +575,7 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 			if x, ok := f.lookup(pr.Val.Capture); ok {
 				vals[pr.Prop] = x.S
 			} else {
-				unbound = append(unbound, readBind{pr.Prop, pr.Val.Capture})
+				unbound = append(unbound, readBind{0, pr.Prop, pr.Val.Capture})
 			}
 			continue
 		}
