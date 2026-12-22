@@ -338,6 +338,9 @@ func (e *envEval) leaf(n *Node, caused, optional bool) inv {
 		if !e.causes(string(n.Kind)) {
 			out.ok = false
 			out.reasons = append(out.reasons, fmt.Sprintf("%s not causable in %s", n.Describe(), e.env.Name))
+		} else if n.At != nil && e.env.Platform == PlatformIOS {
+			out.ok = false
+			out.reasons = append(out.reasons, fmt.Sprintf("%s at a point: a device taps an element, it has no point to click in %s", n.Describe(), e.env.Name))
 		}
 		return out
 	}

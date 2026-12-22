@@ -1,0 +1,38 @@
+# `click:` with `at:`, a point in the element's box.
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+  test-phone:
+    platform: ios
+    causes: [click, input, key, navigate, end]
+    observes: [click, input, key, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  - name: ClickTheCorner
+    match:
+      seq:
+        - click: AddButton
+          at: {x: 0.05, y: 0.95}
+
+  - name: ClickTheEnd
+    match:
+      seq:
+        - click: AddButton
+          at: {x: 1, y: 0}
+
+  - name: ClickTheNearEdge
+    match:
+      seq:
+        - click: AddButton
+          at: {x: 0, y: 0.5}
+
+checks:
+  - name: corner
+    env: test-cli
+    drive: {signal: ClickTheCorner}
+  - name: corner-on-a-phone
+    env: test-phone
+    drive: {signal: ClickTheCorner}

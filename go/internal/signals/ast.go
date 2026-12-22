@@ -5,7 +5,10 @@
 // signal, and nothing here reaches the IR or the runtime.
 package signals
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // Kind is the head of a pattern node: an operator, a signal reference, an event
 // or a state.
@@ -71,8 +74,8 @@ func (k Kind) isComposite() bool {
 //	seq next each one any  Children
 //	opt rep                Children (exactly one); rep also Min, Max
 //	signal                 Name, With
-//	click hover input      Query (input also Value)
-//	submit                 Query
+//	click hover            Query (click also At)
+//	input submit           Query (input also Value)
 //	appear vanish          Query
 //	key                    Name (the key), In
 //	navigate               Query (a view, or *)
@@ -95,6 +98,9 @@ type Node struct {
 	Value *Val
 	With  []Bind
 	State *State
+	// At is where in the element's box a click lands (click only): fractions
+	// of its width and height from the top left. Nil clicks its center.
+	At *Point
 
 	As      string
 	Within  *Timing
@@ -117,7 +123,11 @@ func (n *Node) Describe() string {
 	case n.Kind == KState && n.State != nil:
 		return "state: " + n.State.Describe()
 	case n.Query != nil:
-		return string(n.Kind) + ": " + n.Query.Raw
+		d := string(n.Kind) + ": " + n.Query.Raw
+		if n.At != nil {
+			d += fmt.Sprintf(" at (%g, %g)", n.At.X, n.At.Y)
+		}
+		return d
 	}
 	return string(n.Kind)
 }
@@ -234,6 +244,10 @@ func (s *State) Describe() string {
 	}
 	return string(s.Form)
 }
+
+// Point is a place in an element's box, as fractions of its width and height
+// from the top left corner: {0, 0} is the corner, {0.5, 0.5} the center.
+type Point struct{ X, Y float64 }
 
 // Timing is `within:`, `after:` or `hold:`.
 type Timing struct {
