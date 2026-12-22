@@ -1543,10 +1543,12 @@ func (m *matcher) state(n *Node, c *mctx, p pos, k kont) bool {
 		if o.At.After(t) {
 			t = o.At
 		}
-		// A state on the settled page has held through the time before the page
-		// settled: nothing is read after it, so the hold runs up to it.
+		// A state on the settled page of a polled record has held through the
+		// time before the page settled: nothing is read after the last read, so
+		// the hold runs up to it. A dense record's sample in force at the settle
+		// can be far older than the settle, and its hold runs forward from it.
 		from := t
-		if m.settled && n.Hold != nil {
+		if m.settled && n.Hold != nil && !dense {
 			from = t.Add(-n.Hold.Dur)
 		}
 		if n.Hold != nil && !m.holdsFor(n, o, from, c, &unseen) {
