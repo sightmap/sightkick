@@ -2,6 +2,7 @@ package signals
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"sort"
 	"strconv"
@@ -105,6 +106,9 @@ func evalNode(x *ExprNode, env EvalEnv) (ev, error) {
 		if err != nil {
 			return ev{}, err
 		}
+		if notANumber(v) {
+			return ev{kind: 'b'}, nil // nor does its negation
+		}
 		return ev{kind: 'b', b: !truthy(v)}, nil
 	case XBin:
 		return evalBin(x, env)
@@ -119,7 +123,7 @@ func truthy(v ev) bool {
 	case 'b':
 		return v.b
 	case 'n':
-		return v.n != 0
+		return v.n != 0 && !math.IsNaN(v.n) // not a number holds for nothing
 	}
 	return v.s != "" && v.s != "false"
 }
@@ -149,6 +153,16 @@ func evalBin(x *ExprNode, env EvalEnv) (ev, error) {
 	if err != nil {
 		return ev{}, err
 	}
+	if x.Text == "+" || x.Text == "-" {
+		a, b := numOf(l), numOf(r)
+		if x.Text == "-" {
+			b = -b
+		}
+		return ev{kind: 'n', n: a + b}, nil
+	}
+	if notANumber(l) || notANumber(r) {
+		return ev{kind: 'b'}, nil
+	}
 	if l.kind == 'l' || r.kind == 'l' {
 		if x.Text != "==" && x.Text != "!=" {
 			return ev{}, fmt.Errorf("a list can't be ordered with %s", x.Text)
@@ -158,6 +172,34 @@ func evalBin(x *ExprNode, env EvalEnv) (ev, error) {
 	}
 	return ev{kind: 'b', b: compareScalars(x.Text, l.text(), r.text())}, nil
 }
+
+// numOf reads a value as a number for arithmetic. Anything that isn't one (a
+// word, a list, an infinity) is NaN, which keeps `+` and `-` total: the sum is
+// then not a number, and no comparison holds for it (notANumber).
+func numOf(v ev) float64 {
+	switch v.kind {
+	case 'n':
+		return v.n
+	case 's':
+		if f, ok := finiteNumber(v.s); ok {
+			return f
+		}
+	}
+	return math.NaN()
+}
+
+// finiteNumber reads a string as a number for arithmetic: one ParseFloat
+// accepts that is neither an infinity nor NaN. Lint and evaluation both ask it,
+// so a literal that can't be a number at run time is refused at lint.
+func finiteNumber(s string) (float64, bool) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	return f, err == nil && !math.IsInf(f, 0) && !math.IsNaN(f)
+}
+
+// notANumber says whether v is the result of arithmetic that wasn't one. A
+// comparison with it is false, `!=` included: a value nobody could compute
+// neither equals nor differs from anything.
+func notANumber(v ev) bool { return v.kind == 'n' && math.IsNaN(v.n) }
 
 // compareScalars compares as numbers when both sides are numbers, and as
 // strings otherwise (dok §3).
@@ -215,6 +257,31 @@ func evalCall(x *ExprNode, env EvalEnv) (ev, error) {
 		return ev{kind: 's', s: strings.ToLower(args[0].text())}, nil
 	case "len":
 		return ev{kind: 'n', n: float64(len([]rune(args[0].text())))}, nil
+	case "contains":
+		// A list contains a member; a string contains a substring (case
+		// sensitive; every string contains the empty one).
+		if args[0].kind == 'l' {
+			return boolean(slices.Contains(args[0].l, args[1].text()))
+		}
+		return boolean(strings.Contains(args[0].text(), args[1].text()))
+	case "first":
+		// The first member, or the empty string for an empty list.
+		xs, err := needList(0)
+		if err != nil || len(xs) == 0 {
+			return ev{kind: 's'}, err
+		}
+		return ev{kind: 's', s: xs[0]}, nil
+	case "disjoint":
+		// No member in common: vacuously true when either list is empty.
+		xs, err := needList(0)
+		if err != nil {
+			return ev{}, err
+		}
+		ys, err := needList(1)
+		if err != nil {
+			return ev{}, err
+		}
+		return boolean(!slices.ContainsFunc(xs, func(x string) bool { return slices.Contains(ys, x) }))
 	case "count":
 		xs, err := needList(0)
 		return ev{kind: 'n', n: float64(len(xs))}, err

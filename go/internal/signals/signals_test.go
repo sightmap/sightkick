@@ -112,6 +112,14 @@ var negatives = map[string][]struct{ code, has string }{
 		{"expr.type", "`$d` is a single param"},
 		{"capture.unbound", "`$nothing`"},
 	},
+	"bad-arithmetic.yaml": {
+		{"expr.type", "`+` reads numbers, but `$xs` is a list"},
+		{"expr.type", `reads numbers, but "x" is not one`},
+		{"expr.type", "first() reads a list, but `$b` is a single param"},
+		{"expr.type", `reads numbers, but "Inf" is not one`},
+		{"expr.type", "contains() looks for one value, but `$xs` is a list"},
+		{"expr.type", "disjoint() reads a list: argument 1 must be a list capture"},
+	},
 	"bad-scope.yaml": {
 		{"scope.kind", "names the finding it excuses"},
 		{"scope.why", "`out-of-scope: unchecked` says why"},
