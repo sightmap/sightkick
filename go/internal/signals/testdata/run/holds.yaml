@@ -1,0 +1,54 @@
+# `hold:` over a record of reads at instants (hold_test.go).
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  # Nothing is loading for half a second after the click.
+  - name: QuietFor500
+    match:
+      seq:
+        - click: AddButton
+        - state: 'ListStatus[status=loading]'
+          negate: true
+          hold: 500ms
+
+  # The same, but it has to start within 200ms of the click.
+  - name: QuietSoonFor500
+    match:
+      seq:
+        - click: AddButton
+        - state: 'ListStatus[status=loading]'
+          negate: true
+          within: 200ms
+          hold: 500ms
+
+  - name: DisabledFor300
+    match:
+      seq:
+        - click: AddButton
+        - state: 'AddButton[disabled=true]'
+          hold: 300ms
+
+  - name: DisabledSoonFor300
+    match:
+      seq:
+        - click: AddButton
+        - state: 'AddButton[disabled=true]'
+          within: 150ms
+          hold: 300ms
+
+  # No events: judged on the settled page, which has been quiet for half a second.
+  - name: SettledQuiet
+    match:
+      state: 'ListStatus[status=loading]'
+      negate: true
+      hold: 500ms
+
+checks:
+  - name: stays-quiet
+    drive: {signal: QuietFor500}
+    expect: {signal: QuietFor500}

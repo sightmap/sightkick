@@ -458,8 +458,10 @@ every occurrence of what the person did (the drive's clicks, typed values, keys)
 failed and can't-judge (with reasons), what each `given:` bound, a failure's evidence, and
 **"no natural instance"** (not a failure) when the drive or condition never occurred. A state
 the capture never covered is *unobserved*, never a pass. A capture carrying `coverage` (a
-change-driven state timeline, from `sightmap browser watch`) also lets `appear:`, `vanish:`,
-negated states over an interval and `hold:` be judged; `sightkick signals recognize APP
+change-driven state timeline, from `sightmap browser watch`) also lets `appear:`, `vanish:` and
+negated states over an interval be judged, and `hold:` over a window it covers. Without
+coverage a `hold:` is judged only where the reads are at most 500 ms apart across its window
+(a driven check polls to that end), else it is unobserved; `sightkick signals recognize APP
 --watches` lists what a recorder must watch. The format is `docs/capture-format.md`.
 
 Not here any more: `fixtures:`, `$fixture.` references, a check's `fixture:`, and `scenarios:` (their

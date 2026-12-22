@@ -346,9 +346,6 @@ func (l *Loaded) unsupported(n *Node, dense bool, storage storageReads) string {
 		if _, ok := stateWatch(n.State); !ok {
 			return fmt.Sprintf("state %s can't be sampled: it needs a capture or an index on a component above the last, which can't be read before it is bound", n.State.Describe())
 		}
-		if n.Hold != nil && !dense {
-			return "`hold:` needs the state observed continuously; the trace has samples"
-		}
 	case KSignal:
 		sg, in := l.r.sigs[n.Name], l.r.infos[n.Name]
 		if sg == nil || in == nil {
@@ -1546,8 +1543,16 @@ func (m *matcher) state(n *Node, c *mctx, p pos, k kont) bool {
 		if o.At.After(t) {
 			t = o.At
 		}
-		if n.Hold != nil && !m.holdsFor(n, o, t, c, &unseen) {
-			last = fmt.Sprintf("it didn't hold for %s from %.2fs", n.Hold.Raw, t.Sub(rec.Start).Seconds())
+		// A state on the settled page of a polled record has held through the
+		// time before the page settled: nothing is read after the last read, so
+		// the hold runs up to it. A dense record's sample in force at the settle
+		// can be far older than the settle, and its hold runs forward from it.
+		from := t
+		if m.settled && n.Hold != nil && !dense {
+			from = t.Add(-n.Hold.Dur)
+		}
+		if n.Hold != nil && !m.holdsFor(n, o, from, c, &unseen) {
+			last = fmt.Sprintf("it didn't hold for %s from %.2fs", n.Hold.Raw, from.Sub(rec.Start).Seconds())
 			continue
 		}
 		p2 := p
@@ -1575,10 +1580,16 @@ func (m *matcher) state(n *Node, c *mctx, p pos, k kont) bool {
 func (m *matcher) holdsFor(n *Node, o *Obs, t time.Time, c *mctx, unseen *string) bool {
 	w, _ := stateWatch(n.State)
 	to := t.Add(n.Hold.Dur)
-	obs, full := m.rec.window(w.Key, t, to)
+	var obs []*Obs
+	var full bool
+	if m.rec.Dense() {
+		obs, full = m.rec.window(w.Key, t, to)
+	} else {
+		obs, full = m.rec.polledWindow(w.Key, t, to)
+	}
 	if !full {
-		*unseen = "the capture doesn't cover " + n.Hold.Raw + " from " + spanText(m.rec, t, to)
-		m.note(&m.unseen, fmt.Sprintf("%s was not sampled over the whole `hold: %s` (%s)", n.State.Describe(), n.Hold.Raw, spanText(m.rec, t, to)))
+		*unseen = "the record doesn't cover " + n.Hold.Raw + " from " + spanText(m.rec, t, to)
+		m.note(&m.unseen, fmt.Sprintf("%s was not sampled over the whole `hold: %s` (%s)%s", n.State.Describe(), n.Hold.Raw, spanText(m.rec, t, to), polledWhy(m.rec)))
 		return false
 	}
 	for _, x := range obs {
