@@ -5,3 +5,7 @@ vim_mode: true
 
 herds:
   sightkick:
+
+neighbors:
+  sightmap:
+    url: https://github.com/sightmap/sightmap
