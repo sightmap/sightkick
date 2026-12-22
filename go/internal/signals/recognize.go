@@ -1317,8 +1317,21 @@ func actionQuery(pat, got *Query, c *mctx) (map[string]string, bool) {
 					have = &gp.Preds[j]
 				}
 			}
-			if have == nil || pr.Op != "=" {
+			if have == nil {
 				return nil, false
+			}
+			if pr.Op != "=" {
+				// `!=`, `^=`, `*=` and the orderings hold of the literal the
+				// action used, against a value that is already known (a capture
+				// under one can't bind, so one with no value yet fails).
+				if pr.Val == nil || have.Val == nil {
+					return nil, false
+				}
+				want, err := substVal(pr.Val, c.f)
+				if err != nil || !cmpPred(pr.Op, have.Val.Raw, true, want, pr.CI) {
+					return nil, false
+				}
+				continue
 			}
 			var ok bool
 			if binds, ok = bindLiteral(pr.Val, have.Val.Raw, binds, c); !ok {
