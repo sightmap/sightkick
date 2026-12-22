@@ -17,6 +17,10 @@ type index struct {
 	reqs  map[string]map[string]bool
 	msgs  map[string]map[string]bool
 
+	// urlViews are the properties of each view the page's URL holds (see
+	// viewPropSources): the ones `at:` can judge, a subset of views.
+	urlViews map[string]map[string]bool
+
 	// anyReq / anyMsg are the properties some request or message declares:
 	// what a wildcard (`*[active_count=$left]`) may ask about.
 	anyReq map[string]bool
@@ -52,7 +56,8 @@ func add(m map[string]map[string]bool, name string, props ...string) {
 func newIndex(c *sm.Corpus) *index {
 	x := &index{
 		comps: map[string]map[string]bool{}, views: map[string]map[string]bool{},
-		reqs: map[string]map[string]bool{}, msgs: map[string]map[string]bool{},
+		urlViews: map[string]map[string]bool{},
+		reqs:     map[string]map[string]bool{}, msgs: map[string]map[string]bool{},
 		anyReq: map[string]bool{}, anyMsg: map[string]bool{},
 	}
 	addComp := func(d sm.ComponentDef) {
@@ -84,6 +89,10 @@ func newIndex(c *sm.Corpus) *index {
 		add(x.views, v.Name, routeParams(v.Route)...)
 		for _, p := range v.Properties {
 			add(x.views, v.Name, p.Name)
+		}
+		add(x.urlViews, v.Name)
+		for p := range viewPropSources(&v) {
+			add(x.urlViews, v.Name, p)
 		}
 		for _, d := range v.Components {
 			addComp(d)

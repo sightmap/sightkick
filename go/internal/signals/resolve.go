@@ -148,10 +148,37 @@ func (r *resolver) state(s *State) {
 	}
 	r.query(s.Query)
 	pos := s.Pos
+	if s.Form == SAt {
+		r.atProperties(s)
+	}
 	if s.Form == SList && s.Query != nil && len(s.Query.Parts) > 0 && s.Field != "" {
 		last := s.Query.Parts[len(s.Query.Parts)-1]
 		if props, ok := r.x.comps[last.Name]; ok && !props[s.Field] {
 			r.s.unknown(pos, "resolve.property", "property", s.Field, keys(props), "on component %q (the `field:` of a list state)", last.Name)
+		}
+	}
+}
+
+// atProperties checks that an `at:` state asks a view only about what the
+// page's URL holds: its route's `:name` parameters (unless a `url.path`
+// property renames one) and its `url.query` properties. A property read from
+// anywhere else can't be judged from the URL, so the state would pass without
+// checking it (and leave a capture on it unbound). That is a static fact about
+// the corpus, so it is an error here, not a pass at run time. A property the
+// view doesn't declare at all is resolve.view-property's.
+func (r *resolver) atProperties(s *State) {
+	if s.Query == nil || s.Query.Wild {
+		return
+	}
+	for _, part := range s.Query.Parts {
+		declared, ok := r.x.views[part.Name]
+		if !ok {
+			continue
+		}
+		for _, pr := range part.Preds {
+			if declared[pr.Prop] && !r.x.urlViews[part.Name][pr.Prop] {
+				r.s.errorf(s.Pos, "resolve.at-property", "view %q property %q isn't read from the URL (only a `url.path` or `url.query` property, or a route parameter, is), so `at:` can't judge it in query %q", part.Name, pr.Prop, s.Query.Raw)
+			}
 		}
 	}
 }
