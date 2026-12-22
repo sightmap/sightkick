@@ -7,4 +7,4 @@ priority: 3
 created: '2026-12-22T00:10:34Z'
 ---
 
-[go/cmd/sightkick/cmd_call_webmcp.go](code:go/cmd/sightkick/cmd_call_webmcp.go#L23:40)
+[go/cmd/sightkick/cmd_browser.go](code:go/cmd/sightkick/cmd_browser.go)
