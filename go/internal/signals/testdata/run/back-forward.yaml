@@ -1,0 +1,28 @@
+# Browser history as caused events: `back:` and `forward:`.
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, back, forward, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+  # Causes no history movement: a check that goes back isn't a test here.
+  test-static:
+    causes: [click, input, key, navigate, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
+signals:
+  - name: ThereAndBack
+    match:
+      seq:
+        - navigate: TodoList
+        - click: AddButton
+        - back:
+        - forward:
+
+checks:
+  - name: there-and-back
+    env: test-cli
+    drive: {signal: ThereAndBack}
+  - name: there-and-back-static
+    env: test-static
+    drive: {signal: ThereAndBack}

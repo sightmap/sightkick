@@ -489,7 +489,19 @@ func (b *CLIBackend) History(dir string) error {
 	if dir != "back" && dir != "forward" {
 		return fmt.Errorf("history %q", dir)
 	}
-	return b.act("browser", "eval", "history."+dir+"(); 'ok'")
+	// sightmap's own verb waits for the page to arrive and fails when the history
+	// has no entry that way; an older sightmap has no such verb.
+	_, se, code, err := b.run(cmdLimit, "browser", dir)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(se, `unknown subcommand "`+dir+`"`) {
+		return b.act("browser", "eval", "history."+dir+"(); 'ok'")
+	}
+	if code != 0 {
+		return errors.New(strings.TrimPrefix(se, "sightmap browser: "))
+	}
+	return nil
 }
 
 // historyVar is where the page keeps how its most recent navigation changed
