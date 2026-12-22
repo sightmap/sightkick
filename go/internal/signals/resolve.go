@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -404,6 +405,38 @@ func (r *resolver) driveWith(drive *Node, scope map[string]bool) {
 				}
 				continue
 			}
+			if b.Yield {
+				// A step's `yields:` names what the signal hands back, nothing else
+				// (a parameter is `with:`).
+				if _, _, found := r.an.lookupYield(in, b.Key); !found {
+					r.s.unknownYield(b.Pos, n.Name, b.Key, in)
+					continue
+				}
+				if b.Val.Capture == "" {
+					// A literal is a comparison with what the signal gives back at the
+					// end of the call. In a drive, a result can't be set to one (an
+					// expectation about it belongs in `expect:`), and a parameter or a
+					// read can only be pinned: the same rule as `with:`.
+					r.paramOnly(b.Pos, n.Name, b.Key, in)
+					continue
+				}
+				// A capture: what the runner does with it (Runner.returned). A key the
+				// callee yields explicitly, a result, and a read nothing has bound are
+				// handed back, and bind the capture; a parameter, or a read the
+				// capture already has a value for, is an input the call is pinned by,
+				// so the capture must be in scope as for `with:`.
+				kind, of, _ := r.lookupAny(in, b.Key)
+				isInput := kind == CParam || kind == CBranch || kind == CRead || kind == CList && (of == CParam || of == CRead)
+				isRead := kind == CRead || kind == CList && of == CRead
+				switch {
+				case !isInput || r.yieldsExplicitly(n.Name, in, b.Key) || isRead && !scope[b.Val.Capture]:
+					scope[b.Val.Capture] = true
+				case !scope[b.Val.Capture]:
+					r.s.hinted(b.Pos, "check.drive-capture", "a precondition `yields:` it, or an earlier step's result binds it; a parameter is an input the call is pinned by: bind the capture earlier, or give the value with `with:`",
+						"`%s: %s` reads `$%s`, which neither the check's `given:` nor an earlier step binds", b.Key, b.Val.Raw, b.Val.Capture)
+				}
+				continue
+			}
 			kind, of, ok := r.lookupAny(in, b.Key)
 			isInput := kind == CParam || kind == CBranch || kind == CRead || kind == CList && (of == CParam || of == CRead)
 			switch {
@@ -419,6 +452,30 @@ func (r *resolver) driveWith(drive *Node, scope map[string]bool) {
 			}
 		}
 	})
+}
+
+// yieldsExplicitly says whether the signal's own `yields:` hands key back: it
+// names key, and does not shadow a capture of that name. This is the one
+// definition of what a call hands back, read by lint and by the runner.
+func (r *resolver) yieldsExplicitly(sig string, in *info, key string) bool {
+	sg := r.sigs[sig]
+	if sg == nil || !sg.YieldsSet {
+		return false
+	}
+	return slices.ContainsFunc(sg.Yields, func(y Yield) bool {
+		return y.Name == key && !shadows(y, in, key)
+	})
+}
+
+// shadows says whether the yield y, named key, is hidden by a capture of the
+// same name that it points elsewhere from (`yields: {n: $m}` where the signal
+// also reads `$n`): a caller's `n` then means the capture, as every lookup of
+// the signal's names does (lookupAny).
+func shadows(y Yield, in *info, key string) bool {
+	if _, captured := in.byName[key]; !captured {
+		return false
+	}
+	return y.Branch || y.Single != "" && y.Single != key
 }
 
 // paramOnly reports a `with:` key that a drive can't set. A drive sets

@@ -178,11 +178,13 @@ type Val struct {
 	Structured bool     // a list or mapping literal (a list parameter's value)
 }
 
-// Bind is one `k: v` of a `with:`.
+// Bind is one `k: v` of a `with:`, or of a call-site `yields:` (Yield), which
+// binds the same way but may only name a yield of the callee.
 type Bind struct {
-	Pos Pos
-	Key string
-	Val *Val
+	Pos   Pos
+	Key   string
+	Val   *Val
+	Yield bool
 }
 
 // StateForm is the shape of a state.

@@ -626,7 +626,7 @@ func (p *parser) node(n *yaml.Node, path string) *Node {
 			if ym != nil {
 				for _, key := range ym.order {
 					yv, _ := ym.take(key)
-					nd.With = append(nd.With, Bind{Pos: ym.pos(key), Key: key, Val: p.val(yv, join(path, "yields", key))})
+					nd.With = append(nd.With, Bind{Pos: ym.pos(key), Key: key, Val: p.val(yv, join(path, "yields", key)), Yield: true})
 				}
 			}
 		}

@@ -497,7 +497,7 @@ func (r *Runner) leave(s *Step) error {
 // result, a capture of the signal's own `yields:`, or a read the caller has no
 // value for (a parameter it has none for is an error elsewhere, not a yield).
 func (r *Runner) returned(s *Step, b Bind) bool {
-	if !r.isInput(s.Child, b.Key) || r.yieldNamed(s.Child, b.Key) != nil && !r.shadowed(s.Child, b.Key) {
+	if !r.isInput(s.Child, b.Key) || r.L.r.yieldsExplicitly(s.Child.Sig, s.Child.info, b.Key) {
 		return true
 	}
 	kind, of, _ := r.L.r.lookupAny(s.Child.info, b.Key)
@@ -528,11 +528,8 @@ func (r *Runner) yieldNamed(f *Frame, key string) *Yield {
 // part's names does (lookupAny): a `with: {n: 3}` pins `$n`, and what comes back
 // under `n` is `$n`, not the alias.
 func (r *Runner) shadowed(f *Frame, key string) bool {
-	if _, ok := f.info.byName[key]; !ok {
-		return false
-	}
 	y := r.yieldNamed(f, key)
-	return y != nil && (y.Branch || y.Single != "" && y.Single != key)
+	return y != nil && shadows(*y, f.info, key)
 }
 
 // callValue is what a part gives back to a call's `key`: the capture it is
