@@ -2,6 +2,7 @@ package signals
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -65,7 +66,12 @@ func (d Diagnostic) Format() string {
 type sink struct{ list []Diagnostic }
 
 func (s *sink) add(sev string, pos Pos, code, hint, format string, args ...any) {
-	s.list = append(s.list, Diagnostic{Severity: sev, Code: code, Message: fmt.Sprintf(format, args...), Hint: hint, Pos: pos})
+	d := Diagnostic{Severity: sev, Code: code, Message: fmt.Sprintf(format, args...), Hint: hint, Pos: pos}
+	// An inherited procedure binding is read in each environment that extends
+	// it and says the same thing each time: report it once.
+	if !slices.Contains(s.list, d) {
+		s.list = append(s.list, d)
+	}
 }
 
 func (s *sink) errorf(pos Pos, code, format string, args ...any) {

@@ -6,9 +6,10 @@ import (
 	"testing"
 )
 
-// Environment `extends:` (dok §19, Bindings): the child inherits what the
-// parent binds, adds its own, replaces a binding by name, and replaces the
-// single-valued keys it sets.
+// Environment `extends:`: the child inherits what the parent binds (`establish:`
+// and `condition:` bindings merge by name, a name the child binds again replaces
+// the parent's), adds its own, and replaces the single-valued keys it sets
+// (`causes:`, `observes:`, `viewport:`, `platform:`) whole.
 
 const extendBase = `version: 1
 signals:
@@ -184,6 +185,59 @@ environments:
 	}
 	if !found {
 		t.Errorf("an inherited url: binding is wrong on an ios child:\n%s", formatAll(rep))
+	}
+}
+
+// A procedure binding is read again in each environment that inherits it (its
+// `from:` chain runs in the child's bindings), but what is wrong with it in
+// itself is reported once.
+func TestEnvironmentExtendsInheritedProcedureErrorIsReportedOnce(t *testing.T) {
+	rep := lintSrc(t, map[string]string{"x.yaml": extendBase + `
+environments:
+  base:
+    causes: [click]
+    observes: [click, state]
+    establish:
+      OnList: {url: '/'}
+      EmptyList: {procedure: Nope, from: OnList}
+  child:
+    extends: base
+  other:
+    extends: base
+`})
+	n := 0
+	for _, d := range rep.Diagnostics {
+		if d.Code == "resolve.signal" && strings.Contains(d.Message, "Nope") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("one resolve.signal for the one procedure, got %d:\n%s", n, formatAll(rep))
+	}
+}
+
+// Writing `platform: web` over a parent that left the platform out changes
+// nothing, so the inherited bindings are not checked again for the child.
+func TestEnvironmentExtendsSameImplicitPlatformIsNotRechecked(t *testing.T) {
+	rep := lintSrc(t, map[string]string{"x.yaml": extendBase + `
+environments:
+  base:
+    causes: [click]
+    observes: [click, state]
+    establish:
+      OnLst: {url: '/'}
+  child:
+    extends: base
+    platform: web
+`})
+	n := 0
+	for _, d := range rep.Diagnostics {
+		if d.Code == "binding.unknown" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("one binding.unknown for the one binding, got %d:\n%s", n, formatAll(rep))
 	}
 }
 

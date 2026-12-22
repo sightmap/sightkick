@@ -412,6 +412,31 @@ environments:
 `{{method(request)}}` is the request's HTTP method. An unbound name means the check isn't runnable
 as a test there; lint's table says `-`.
 
+**An environment can extend another** (`extends: base`) instead of copying its bindings:
+
+```yaml
+environments:
+  base:
+    causes: [click, input]
+    observes: [click, response, state]
+    viewport: {width: 1280, height: 800}
+    establish:
+      OnList:    {url: '/?fixture=seed'}
+      EmptyList: {url: '/?fixture=empty'}
+  mobile:
+    extends: base
+    viewport: {width: 390, height: 844}         # replaces the parent's viewport
+    establish:
+      EmptyList: {url: '/?fixture=empty&mobile=1'}   # replaces the parent's binding of that name
+```
+
+`establish:` and `condition:` merge by name: the child keeps the parent's bindings, adds its own, and a
+name it binds again replaces the parent's. `causes:`, `observes:`, `viewport:` and `platform:` are
+inherited unless the child sets them, and then the child's value replaces the parent's whole (`causes: []`
+causes nothing). Environments chain; lint and the runner see the resolved environment. An unknown parent
+is `env.extends-unknown`, a cycle is `env.extends-cycle`, and `extends: ""` is `env.extends-empty`; an
+environment whose parent chain fails inherits nothing.
+
 **sightkick runs a binding, then verifies it.** A broken hook can't make a check pass:
 
 - `given:` is verified after the binding and before driving. Not holding is an **error**,

@@ -74,6 +74,14 @@ func (r *resolver) extendEnvironments() {
 	}
 }
 
+// platform is what the environment drives: "web" unless it says otherwise.
+func (e *Environment) platform() string {
+	if e.Platform == "" {
+		return PlatformWeb
+	}
+	return e.Platform
+}
+
 // inherit fills in what e left to its parent, which is already resolved.
 func (e *Environment) inherit(p *Environment) {
 	if !e.own["causes"] {
@@ -106,7 +114,7 @@ func mergeBindings(parent map[string]*Binding, parentOrder []string, own map[str
 	for _, n := range parentOrder {
 		out[n] = parent[n]
 		order = append(order, n)
-		if _, replaced := own[n]; !replaced && child.Platform == from.Platform && parent[n].Kind != BProcedure {
+		if _, replaced := own[n]; !replaced && child.platform() == from.platform() && parent[n].Kind != BProcedure {
 			child.skipCheck[parent[n]] = true
 		}
 	}
