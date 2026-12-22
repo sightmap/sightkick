@@ -428,6 +428,9 @@ func routePrefix(route string) string {
 func (r *resolver) bindings(e *Environment) {
 	for _, name := range e.EstablishOrder {
 		b := e.Establish[name]
+		if e.skipCheck[b] {
+			continue
+		}
 		if _, ok := r.preconds[name]; !ok {
 			r.s.unknown(b.Pos, "binding.unknown", "precondition", name, r.preconditionNames(), "in environment %q `establish:` (declare it under `preconditions:`)", e.Name)
 			continue
@@ -451,6 +454,9 @@ func (r *resolver) bindings(e *Environment) {
 	}
 	for _, name := range e.ConditionOrder {
 		b := e.Condition[name]
+		if e.skipCheck[b] {
+			continue
+		}
 		cd, ok := r.conds[name]
 		if !ok {
 			r.s.unknown(b.Pos, "binding.unknown", "condition", name, r.conditionNames(), "in environment %q `condition:` (declare it under `conditions:`)", e.Name)

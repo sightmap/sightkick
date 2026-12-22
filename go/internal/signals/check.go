@@ -141,8 +141,8 @@ func (l *Loaded) RunsIn(c *Check, env string) Verdict {
 
 // EnvPlatform is what an environment drives: "web" unless it says "ios".
 func (l *Loaded) EnvPlatform(env string) string {
-	if e := l.r.envs[env]; e != nil && e.Platform != "" {
-		return e.Platform
+	if e := l.r.envs[env]; e != nil {
+		return e.platform()
 	}
 	return PlatformWeb
 }
