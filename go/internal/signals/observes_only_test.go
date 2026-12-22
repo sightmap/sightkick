@@ -137,7 +137,9 @@ signals:
 }
 
 // A chain of assertions that each reference the previous one twice must not
-// be walked once per path (2^n): the inversion is memoized per signal.
+// be walked once per path (2^n): the inversion is memoized per signal, so the
+// number of inversions grows with the chain, not with its paths. Counting them
+// fails fast if the memo regresses, where a deep chain would only hang.
 func TestAChainOfAssertionsIsInvertedOnce(t *testing.T) {
 	var b strings.Builder
 	b.WriteString(`version: 1
@@ -149,15 +151,19 @@ signals:
   - name: S0
     match: {state: 'ListStatus[status=ready]'}
 `)
-	const depth = 40
+	const depth = 12
 	for i := 1; i <= depth; i++ {
 		fmt.Fprintf(&b, "  - name: S%d\n    match:\n      seq:\n        - signal: S%d\n        - signal: S%d\n", i, i-1, i-1)
 	}
 	fmt.Fprintf(&b, "  - name: Top\n    match:\n      seq:\n        - click: 'FilterButton[filter=active]'\n        - signal: S%d\n", depth)
-	rep := lintSrc(t, map[string]string{"x.yaml": b.String()})
-	for _, s := range rep.Signals {
-		if s.Name == "Top" && !s.Env["test-cli"].Invert.OK {
-			t.Errorf("Top should invert: %v", s.Env["test-cli"].Invert.Reasons)
-		}
+	l := loadApp(t, map[string]string{"x.yaml": b.String()})
+	ev := newEnvEval(l.r, l.Doc.Environments[0])
+	if c := ev.cell("Top"); !c.Invert.OK {
+		t.Errorf("Top should invert: %v", c.Invert.Reasons)
+	}
+	// Once per signal and calling context (with and without something caused
+	// before it); 2^12 inversions would be the regression.
+	if max := 2 * (depth + 1); ev.obsInversions > max {
+		t.Errorf("the chain was inverted %d times, want at most %d", ev.obsInversions, max)
 	}
 }

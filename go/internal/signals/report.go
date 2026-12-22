@@ -28,6 +28,8 @@ type envEval struct {
 	// obs memoizes observesOnly per signal and caller context: a chain of
 	// assertions that each reference the previous one twice is walked once.
 	obs map[obsKey]inv
+	// obsInversions counts the inversions observesOnly actually performed.
+	obsInversions int
 }
 
 type obsKey struct {
@@ -268,8 +270,6 @@ func (e *envEval) inv(n *Node, caused, optional bool) (inv, bool) {
 				out.notes = append(out.notes, r.notes...)
 				break
 			}
-		}
-		if !c.Invert.OK {
 			out.ok = false
 			for _, rs := range c.Invert.Reasons {
 				out.reasons = append(out.reasons, rs+" (via "+n.Name+")")
@@ -316,6 +316,7 @@ func (e *envEval) observesOnly(name string, caused, optional bool) (inv, bool) {
 	r, done := e.obs[k]
 	if !done {
 		e.busy[name] = true
+		e.obsInversions++
 		r, _ = e.inv(sg.Match, caused, optional)
 		delete(e.busy, name)
 		e.obs[k] = r
