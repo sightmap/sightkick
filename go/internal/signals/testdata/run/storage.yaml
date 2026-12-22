@@ -1,0 +1,77 @@
+# Web storage states, judged in a driven record (storage_test.go). The corpus is
+# todo's: an app that keeps the half-typed todo in localStorage under todo.draft.
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state, storage]
+
+signals:
+  # What is typed is saved as the draft.
+  - name: TypeAndSave
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - state: {storage: todo.draft, path: text, equals: $text}
+          within: 1s
+
+  # Adding clears it.
+  - name: AddClearsTheDraft
+    match:
+      seq:
+        - click: AddButton
+        - state: {storage: todo.draft, absent: true}
+          within: 1s
+
+  - name: DraftIsNotShouted
+    match:
+      state: {storage: todo.draft, path: text, equals: SHOUT}
+      negate: true
+
+  - name: ReadsTheDraft
+    match:
+      seq:
+        - state: {storage: todo.draft, path: text, equals: $was}
+        - click: AddButton
+
+  - name: Type
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+
+  # `where:` judges the stored value a capture bound.
+  - name: DraftReadsMilk
+    match:
+      seq:
+        - state: {storage: todo.draft, path: text, equals: $was}
+          where: $was == milk
+        - click: AddButton
+
+  # A key that is itself dotted: the name is the key, then the path.
+  - name: DottedKeyDraft
+    match:
+      state: {storage: app.draft, path: values.title, equals: x}
+
+  # `hold:` on a storage state.
+  - name: DraftStaysGone
+    match:
+      seq:
+        - click: AddButton
+        - state: {storage: todo.draft, absent: true}
+          hold: 1s
+
+checks:
+  - name: draft-is-saved
+    drive: {signal: Type, with: {text: milk}}
+    expect: {state: {storage: todo.draft, path: text, equals: milk}}
+
+  - name: draft-is-saved-as-typed
+    drive: {signal: Type, with: {text: milk}}
+    expect: {signal: TypeAndSave}
+
+  - name: draft-is-gone
+    drive: {signal: Type, with: {text: milk}}
+    expect: {state: {storage: todo.draft, absent: true}}

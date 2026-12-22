@@ -20,6 +20,8 @@ type recordWire struct {
 	Events  []eventWire  `json:"events"`
 	Samples []sampleWire `json:"samples"`
 	Cover   []coverWire  `json:"coverage,omitempty"`
+	// StorageErr: the last failed read of web storage (see Record.StorageErr).
+	StorageErr string `json:"storage_error,omitempty"`
 }
 
 type coverWire struct {
@@ -49,7 +51,7 @@ type sampleWire struct {
 
 // MarshalJSON implements json.Marshaler.
 func (r *Record) MarshalJSON() ([]byte, error) {
-	w := recordWire{Start: r.Start.UTC(), End: r.End.UTC(), Events: []eventWire{}, Samples: []sampleWire{}}
+	w := recordWire{Start: r.Start.UTC(), End: r.End.UTC(), Events: []eventWire{}, Samples: []sampleWire{}, StorageErr: r.StorageErr}
 	for _, iv := range r.Cover {
 		w.Cover = append(w.Cover, coverWire{From: iv.From.UTC(), To: iv.To.UTC()})
 	}
@@ -227,7 +229,7 @@ func (r *Record) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &w); err != nil {
 		return err
 	}
-	*r = Record{Start: w.Start, End: w.End}
+	*r = Record{Start: w.Start, End: w.End, StorageErr: w.StorageErr}
 	for i, ew := range w.Events {
 		e := &Event{At: ew.At, Kind: ew.Kind, Desc: ew.Desc, Names: ew.Names, Fields: ew.Fields, Key: ew.Key, Value: ew.Value, URL: ew.URL, Nav: ew.Nav}
 		if ew.Target != "" {

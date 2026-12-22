@@ -103,6 +103,10 @@ That makes the samples a *timeline*: a state **holds from its sample until the n
 the same key**. Everything the recognizer says about "held at the start of a span", "never held
 during it", "appeared" and "vanished" is read from that.
 
+Web storage is not part of a capture: a `{storage: ...}` state is sampled only while a test
+drives (`storage:NAME` keys, one `{"value": V}` row or none), so a pattern that reads storage has
+no natural instance in a capture.
+
 ## coverage: where the timeline is complete
 
 ```json

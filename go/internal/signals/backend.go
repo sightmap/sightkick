@@ -263,10 +263,17 @@ func (b *CLIBackend) Drain() []string {
 // run runs one subcommand. code is its exit status; err is only for a failure
 // to run it at all.
 func (b *CLIBackend) run(limit time.Duration, args ...string) (stdout, stderr string, code int, err error) {
+	return b.runFlagsAt(limit, len(args), args...)
+}
+
+// runFlagsAt is run with the session-selecting flag put before args[at:]
+// instead of after all of them: a command whose last arguments are positional
+// values (after a `--` terminator) takes its flags before them.
+func (b *CLIBackend) runFlagsAt(limit time.Duration, at int, args ...string) (stdout, stderr string, code int, err error) {
 	b.record(args)
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, b.Bin, append(append([]string(nil), args...), "--sightmap-dir", b.CorpusDir)...)
+	cmd := exec.CommandContext(ctx, b.Bin, withCorpusDir(args, b.CorpusDir, at)...)
 	cmd.Dir = b.Dir
 	cmd.Stdin = nil
 	var so, se bytes.Buffer
@@ -281,6 +288,15 @@ func (b *CLIBackend) run(limit time.Duration, args ...string) (stdout, stderr st
 		err = fmt.Errorf("sightmap %s: no answer after %s", args[0:min(len(args), 2)], limit)
 	}
 	return so.String(), strings.TrimSpace(se.String()), code, err
+}
+
+// withCorpusDir adds the session-selecting `--sightmap-dir` to a command's
+// arguments, before args[at:] (at == len(args): at the end). The caller says
+// where, because only it knows which `--` is a terminator and which is a value.
+func withCorpusDir(args []string, dir string, at int) []string {
+	out := append([]string(nil), args[:at]...)
+	out = append(out, "--sightmap-dir", dir)
+	return append(out, args[at:]...)
 }
 
 const cmdLimit = 60 * time.Second
@@ -608,6 +624,29 @@ func (b *CLIBackend) BeginNavigations() (string, error) {
 		u = strings.Trim(out, `"`)
 	}
 	return u, nil
+}
+
+// Storage implements StorageReader with `sightmap browser storage get NAME`:
+// the value (a JSON path into a JSON value works, and an exact key containing
+// dots wins over a path into a shorter one), whether anything is stored there.
+func (b *CLIBackend) Storage(name string) (string, bool, error) {
+	// The name is positional, after a `--`, so the session flag goes before it.
+	so, se, code, err := b.runFlagsAt(cmdLimit, 3, "browser", "storage", "get", "--", name)
+	if err != nil {
+		return "", false, err
+	}
+	if code != 0 {
+		msg := strings.TrimPrefix(strings.TrimSpace(se), "sightmap browser: ")
+		// sightmap says "storage get: no localStorage "KEY"" for a key that
+		// isn't there and "... with no .path" for a path that isn't in the value:
+		// both are an absence. Anything else (storage not readable on this page,
+		// an old sightmap with no such verb) is an error.
+		if strings.HasPrefix(msg, "storage get: no localStorage ") || strings.Contains(msg, ", with no .") {
+			return "", false, nil
+		}
+		return "", false, fmt.Errorf("reading storage %s: %s", name, firstLine(msg))
+	}
+	return strings.TrimSuffix(so, "\n"), true, nil
 }
 
 // DrainNavigations implements NavigationLog.
