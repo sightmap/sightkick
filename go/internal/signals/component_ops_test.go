@@ -134,3 +134,54 @@ func TestComponentPredicateOperatorsInLint(t *testing.T) {
 		t.Errorf("an unbound capture under >= is a finding:\n%s", formatAll(rep))
 	}
 }
+
+func TestComponentPredicateOperatorsReadABoundCapture(t *testing.T) {
+	l := loadRun(t, "component-ops")
+	for _, c := range []struct {
+		first, second string
+		want          int
+	}{
+		{"seed-1", "seed-2", 1},
+		{"seed-2", "seed-1", 0},
+		{"seed-2", "seed-2", 0},
+	} {
+		r := rec([]*Event{
+			click(t, 0, `TodoItem[id="`+c.first+`"]`),
+			click(t, 10, `TodoItem[id="`+c.second+`"]`),
+		})
+		if res := l.RecognizeSignal(r, "ThenALaterRow"); len(res.Matches) != c.want {
+			t.Errorf("%s then %s: %d matches, want %d (%s)", c.first, c.second, len(res.Matches), c.want, res.Why)
+		}
+	}
+}
+
+// cmpPred asks sightmap's component query, so a recognized record reads a
+// predicate as the live page does.
+func TestCmpPredReadsAsTheDriversQueryDoes(t *testing.T) {
+	cases := []struct {
+		name      string
+		op        string
+		have      string
+		present   bool
+		want      string
+		ci        bool
+		wantMatch bool
+	}{
+		{"!= on 1.0 vs 1 is different", "!=", "1.0", true, "1", false, true},
+		{"!= on equal values", "!=", "1", true, "1", false, false},
+		{"!= folds case when ci", "!=", "ABC", true, "abc", true, false},
+		{"!= absent, non-empty operand", "!=", "", false, "x", false, true},
+		{"!= absent, empty operand", "!=", "", false, "", false, false},
+		{">= absent", ">=", "", false, "0", false, false},
+		{">= reads numbers", ">=", "10", true, "2", false, true},
+		{"< reads dates as strings", "<", "2026-03-04", true, "2026-04-01", false, true},
+		{"> compares integers exactly", ">", "9007199254740993", true, "9007199254740992", false, true},
+		{"<= on NaN is a string", "<=", "NaN", true, "2", false, false},
+		{"< on 0x10 is a string", "<", "0x10", true, "5", false, true},
+	}
+	for _, c := range cases {
+		if got := cmpPred(c.op, c.have, c.present, c.want, c.ci); got != c.wantMatch {
+			t.Errorf("%s: cmpPred(%q, %q, %v, %q, %v) = %v, want %v", c.name, c.op, c.have, c.present, c.want, c.ci, got, c.wantMatch)
+		}
+	}
+}

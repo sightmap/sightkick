@@ -275,7 +275,7 @@ func TestToolQueryRefusesComparisonOperators(t *testing.T) {
 			}},
 		}
 		_, diags := Compile(m, c)
-		if findDiag(diags, "compile.query-op") == nil && findDiag(diags, "compile.query-parse") == nil {
+		if findDiag(diags, "compile.query-op") == nil {
 			t.Errorf("%s: expected a refusal; got:\n%s", q, Format(diags))
 		}
 	}

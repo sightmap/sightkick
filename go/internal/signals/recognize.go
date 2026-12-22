@@ -1321,12 +1321,14 @@ func actionQuery(pat, got *Query, c *mctx) (map[string]string, bool) {
 				return nil, false
 			}
 			if pr.Op != "=" {
-				// `!=`, `^=` and the orderings hold of the literal the action
-				// used, when the pattern's value is one too.
-				if pr.Val == nil || pr.Val.Capture != "" || have.Val == nil {
+				// `!=`, `^=`, `*=` and the orderings hold of the literal the
+				// action used, against a value that is already known (a capture
+				// under one can't bind, so one with no value yet fails).
+				if pr.Val == nil || have.Val == nil {
 					return nil, false
 				}
-				if !cmpPred(pr.Op, have.Val.Raw, true, pr.Val.Raw, pr.CI) {
+				want, err := substVal(pr.Val, c.f)
+				if err != nil || !cmpPred(pr.Op, have.Val.Raw, true, want, pr.CI) {
 					return nil, false
 				}
 				continue

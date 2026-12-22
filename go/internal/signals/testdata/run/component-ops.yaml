@@ -31,6 +31,13 @@ signals:
     match:
       click: 'TodoItem[text!=x][id>=seed-2]'
 
+  # A capture bound by an earlier click is what a later ordering compares with.
+  - name: ThenALaterRow
+    match:
+      seq:
+        - click: 'TodoItem[id=$id]'
+        - click: 'TodoItem[id>$id]'
+
 checks:
   - name: open-rows
     drive: {signal: OpenRows}

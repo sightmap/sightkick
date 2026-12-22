@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sightmap/sightmap/go/compquery"
 	sm "github.com/sightmap/sightmap/go/sightmap"
 )
 
@@ -152,30 +153,18 @@ func consoleFields(e ConsoleEntry) map[string]string {
 	return out
 }
 
-// cmpPred applies one predicate operator. `=` `^=` `*=` read strings;
-// the orderings read numbers when both sides are numbers, and strings
-// otherwise. A property the record lacks satisfies only `!=`, and not even that
-// when the operand is empty: sightmap omits a property whose value is empty, so
-// `[note!=""]` asks for a note that is there.
+// cmpPred applies one predicate operator the way the driver's component query
+// does, by asking sightmap's compquery itself, so a recognized record and a
+// live page can't disagree: `!=` is the negation of `=`, orderings read plain
+// decimal numbers as numbers (integers exactly) and anything else as strings,
+// and a property the record lacks satisfies only `!=` (it reads as empty, so
+// `[note!=""]` asks for a note that is there).
 func cmpPred(op string, have string, ok bool, want string, ci bool) bool {
-	if !ok {
-		return op == "!=" && want != ""
+	var props map[string]string
+	if ok {
+		props = map[string]string{"p": have}
 	}
-	a, b := have, want
-	if ci {
-		a, b = strings.ToLower(a), strings.ToLower(b)
-	}
-	switch op {
-	case "=":
-		return a == b
-	case "^=":
-		return strings.HasPrefix(a, b)
-	case "*=":
-		return strings.Contains(a, b)
-	case "!=", ">=", "<=", ">", "<":
-		return compareScalars(op, a, b)
-	}
-	return false
+	return compquery.Predicate{Prop: "p", Op: op, Val: want, CI: ci}.Match(props)
 }
 
 // predField is the value a record's fields hold for a predicate's property: a
