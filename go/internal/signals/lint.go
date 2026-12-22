@@ -20,10 +20,16 @@ type Report struct {
 }
 
 // SignalReport is one signal's captures, yields and environment matrix.
+// Params, Reads and Results are its captures by role, the signature a caller
+// sees (a list capture is written `name[]`): what the caller supplies, what the
+// procedure reads off the page before acting, and what the app decides.
 type SignalReport struct {
 	Name     string           `json:"name"`
 	File     string           `json:"file,omitempty"`
 	Line     int              `json:"line,omitempty"`
+	Params   []string         `json:"params"`
+	Reads    []string         `json:"reads"`
+	Results  []string         `json:"results"`
 	Captures []CaptureReport  `json:"captures"`
 	Yields   []YieldReport    `json:"yields"`
 	Uses     []string         `json:"uses,omitempty"`
@@ -107,7 +113,7 @@ func LintWith(target string, coverage bool) (*Report, error) {
 			continue
 		}
 		in := r.infos[sg.Name]
-		sr := SignalReport{Name: sg.Name, File: sg.Pos.File, Line: sg.Pos.Line, Cycle: sg.Cyclic, Env: map[string]*Cell{}, Captures: []CaptureReport{}, Yields: []YieldReport{}, Uses: sg.Refs}
+		sr := SignalReport{Name: sg.Name, File: sg.Pos.File, Line: sg.Pos.Line, Cycle: sg.Cyclic, Env: map[string]*Cell{}, Params: []string{}, Reads: []string{}, Results: []string{}, Captures: []CaptureReport{}, Yields: []YieldReport{}, Uses: sg.Refs}
 		if in != nil {
 			for _, c := range in.caps {
 				cr := CaptureReport{Name: c.Name, Kind: string(c.Kind), Source: c.Source, Yielded: c.Yielded, Derived: c.Derived}
@@ -115,6 +121,18 @@ func LintWith(target string, coverage bool) (*Report, error) {
 					cr.Of = string(c.Of)
 				}
 				sr.Captures = append(sr.Captures, cr)
+				role, name := c.Kind, c.Name
+				if c.Kind == CList {
+					role, name = c.Of, c.Name+"[]"
+				}
+				switch role {
+				case CParam:
+					sr.Params = append(sr.Params, name)
+				case CRead:
+					sr.Reads = append(sr.Reads, name)
+				case CResult:
+					sr.Results = append(sr.Results, name)
+				}
 			}
 			for _, y := range in.yields {
 				yr := YieldReport{Name: y.Name, Kind: string(y.Kind), Explicit: y.Explicit}

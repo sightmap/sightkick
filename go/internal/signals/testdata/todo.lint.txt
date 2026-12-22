@@ -7,10 +7,12 @@ none
 ## Captures
 
 LoadList() → {filter, left}
+  params: -  reads: -  results: filter, left
   $filter         result           response: ListTodos[status=200][filter=$filter][active_count=$left]
   $left           result           response: ListTodos[status=200][filter=$filter][active_count=$left]
 
 AddTodo(text) → {id}
+  params: text  reads: -  results: id
   $text           param            input: NewTodoField
   $id             result           response: AddTodo[status=201][text=$text][id=$id]
 
@@ -18,42 +20,52 @@ SubmitTodo()
   (no captures)
 
 AddTodoByEnter(text) → {id}
+  params: text  reads: -  results: id
   $text           param            input: NewTodoField
   $id             result           response: AddTodo[status=201][text=$text][id=$id]
 
 BlankIsIgnored(blank) → {blank (param)}
+  params: blank  reads: -  results: -
   $blank          param            input: NewTodoField
 
 ToggleTodo() → {id (read), completed}
+  params: -  reads: text, id, was  results: now
   $text           read             state TodoItem[text=$text][id=$id][completed=$was]
   $id             read             state TodoItem[text=$text][id=$id][completed=$was]
   $was            read             state TodoItem[text=$text][id=$id][completed=$was]
   $now            result           response: UpdateTodo[status=200][id=$id][completed=$now]
 
 DeleteTodo() → {text (read), id (read)}
+  params: -  reads: text, id  results: -
   $text           read             state TodoItem[text=$text][id=$id]
   $id             read             state TodoItem[text=$text][id=$id]
 
 ChooseFilter(filter) → {filter (param), flags (list)}
+  params: filter  reads: -  results: flags[]
   $filter         param            click: FilterButton[filter=$filter]
   $flags          list of results  state {list: TodoItem, field: completed}
 
 CountFollows() → {left}
+  params: -  reads: -  results: left
   $left           result           response: *[active_count=$left]
 
 ClearCompleted() → {left}
+  params: -  reads: -  results: left
   $left           result           response: ClearCompleted[status=200][active_count=$left]
 
 EmptyFilter() → {ids (list)}
+  params: -  reads: ids[]  results: -
   $ids            list of reads    state {list: TodoItem, field: id}
 
 AddFails(text) → {text (param)}
+  params: text  reads: -  results: -
   $text           param            input: NewTodoField
 
 UncaughtError()
   (no captures)
 
-Tidy(AddTodo.text: list)
+Tidy(AddTodo.text[])
+  params: AddTodo.text[]  reads: -  results: -
   $AddTodo.text   list of params   signal: AddTodo (a part's)
 
 ## Environments
