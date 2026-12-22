@@ -331,7 +331,9 @@ func (r *Runner) state(s *Step, ts *TraceStep) error {
 			return nil
 		}
 	case SAt:
-		return r.at(n, st, f, w, ts)
+		if err := r.at(n, st, f, w, ts); err != nil {
+			return err
+		}
 	case SList:
 		return r.listState(n, st, f, w, ts)
 	case SHistory:

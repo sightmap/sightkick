@@ -1,0 +1,63 @@
+# A precondition's `holds:` may carry a `where:` over the captures its states bind.
+version: 1
+
+signals:
+  - name: AddOne
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - response: 'AddTodo[status=201][text=$text][id=$id]'
+          within: 3s
+
+preconditions:
+  - name: OnList
+    holds:
+      - state: FilterBar
+
+  # A row that isn't the first one the page shows.
+  - name: AnotherRow
+    extends: OnList
+    holds:
+      - state: 'TodoItem[id=$first]'
+      - state: 'TodoItem[id=$other][text=$text]'
+        where: $other != $first
+    yields: {id: $other, text: $text}
+
+  # Two or more rows: an aggregate over a list state.
+  - name: SeveralRows
+    extends: OnList
+    holds:
+      - state: {list: TodoItem, field: id, as: $ids}
+        where: count($ids) > 1
+
+  # An `at:` item takes a `where:` too.
+  - name: AtListWhere
+    extends: OnList
+    holds:
+      - state: 'TodoItem[id=$first]'
+      - at: TodoList
+        where: $first == nothing
+
+environments:
+  test-url:
+    causes: [click, input, key, submit, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+    establish:
+      OnList:      {url: '/?fixture=seed'}
+      AnotherRow:  {url: '/?fixture=seed'}
+      SeveralRows: {url: '/?fixture=seed'}
+      AtListWhere: {url: '/?fixture=seed'}
+
+checks:
+  - name: another-row
+    given: AnotherRow
+    drive: {signal: AddOne, with: {text: x}}
+    expect: {state: 'TodoItem[id=$id]'}
+  - name: several-rows
+    given: SeveralRows
+    drive: {signal: AddOne, with: {text: y}}
+  - name: at-where
+    given: AtListWhere
+    drive: {signal: AddOne, with: {text: z}}

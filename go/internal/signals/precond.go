@@ -163,12 +163,14 @@ func (p *parser) precondition(n *yaml.Node, path string, idx int) *Precondition 
 
 // holds reads a precondition's list of states. An item is a state in the signal
 // grammar (`state: 'ListStatus[status=loading]'`, `at: TodoList`), optionally
-// `negate: true`.
+// `negate: true`, and optionally a `where:` over the captures that state binds
+// and the ones before it (`$team != $primary`, `count($teams) > 1`): the state
+// holds when some match satisfies the captures and the `where:` together.
 func (p *parser) holds(n *yaml.Node, path string) []*Node {
 	var out []*Node
 	for i, it := range p.seq(n, path, "`holds`") {
 		ip := fmt.Sprintf("%s[%d]", path, i)
-		m := p.mapping(it, ip, "a state that holds", "state", "at", "negate")
+		m := p.mapping(it, ip, "a state that holds", "state", "at", "negate", "where")
 		if m == nil {
 			continue
 		}
@@ -202,6 +204,16 @@ func (p *parser) holds(n *yaml.Node, path string) []*Node {
 				if b && nd.State.Form == SList {
 					p.sink.errorf(m.pos("negate"), "state.negate-list", "a list state can't be negated")
 				}
+			}
+		}
+		if v, ok := m.take("where"); ok {
+			if s, ok := p.str(v, join(ip, "where"), "`where`"); ok {
+				nd.Where = p.expr(s, p.pos(v, join(ip, "where")))
+			}
+			if nd.State != nil && nd.State.Negate {
+				// A negated state holds when nothing matches and binds nothing, so
+				// there is no capture for a `where:` to judge.
+				p.sink.errorf(m.pos("where"), "state.negate-where", "a negated state holds when nothing matches, so a `where:` has nothing to read: put the `where:` on a state that holds")
 			}
 		}
 		m.finish()
