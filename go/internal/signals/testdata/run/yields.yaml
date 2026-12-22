@@ -85,3 +85,19 @@ signals:
       seq:
         - signal: ReadsCountAndText
           with: {n: 3}
+
+  # A read inside an `any:` arm: the driver takes the first arm, which reads
+  # nothing, so the caller's `$n` is never brought back.
+  - name: ReadsInTheSecondArm
+    match:
+      any:
+        - click: AddButton
+        - seq:
+            - state: 'ItemCount[count=$n]'
+            - click: AddButton
+
+  - name: AsksForAReadOfAnUnchosenArm
+    match:
+      seq:
+        - signal: ReadsInTheSecondArm
+          yields: {n: $n}

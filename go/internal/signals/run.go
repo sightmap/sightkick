@@ -497,7 +497,7 @@ func (r *Runner) leave(s *Step) error {
 // result, a capture of the signal's own `yields:`, or a read the caller has no
 // value for (a parameter it has none for is an error elsewhere, not a yield).
 func (r *Runner) returned(s *Step, b Bind) bool {
-	if !r.isInput(s.Child, b.Key) || r.yielded(s.Child, b.Key) && !r.shadowed(s.Child, b.Key) {
+	if !r.isInput(s.Child, b.Key) || r.yieldNamed(s.Child, b.Key) != nil && !r.shadowed(s.Child, b.Key) {
 		return true
 	}
 	kind, of, _ := r.L.r.lookupAny(s.Child.info, b.Key)
@@ -509,16 +509,17 @@ func (r *Runner) returned(s *Step, b Bind) bool {
 	return !bound
 }
 
-// yielded says whether the signal the frame is of names key in its `yields:`.
-func (r *Runner) yielded(f *Frame, key string) bool {
+// yieldNamed is the entry of the `yields:` of the signal the frame is of that
+// names key, or nil when it has none by that name.
+func (r *Runner) yieldNamed(f *Frame, key string) *Yield {
 	if sg := r.L.r.sigs[f.Sig]; sg != nil && sg.YieldsSet {
-		for _, y := range sg.Yields {
-			if y.Name == key {
-				return true
+		for i := range sg.Yields {
+			if sg.Yields[i].Name == key {
+				return &sg.Yields[i]
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 // shadowed says whether key is both a capture of the part and a name its
@@ -530,14 +531,8 @@ func (r *Runner) shadowed(f *Frame, key string) bool {
 	if _, ok := f.info.byName[key]; !ok {
 		return false
 	}
-	if sg := r.L.r.sigs[f.Sig]; sg != nil && sg.YieldsSet {
-		for _, y := range sg.Yields {
-			if y.Name == key && (y.Branch || y.Single != "" && y.Single != key) {
-				return true
-			}
-		}
-	}
-	return false
+	y := r.yieldNamed(f, key)
+	return y != nil && (y.Branch || y.Single != "" && y.Single != key)
 }
 
 // callValue is what a part gives back to a call's `key`: the capture it is
@@ -552,20 +547,14 @@ func (r *Runner) callValue(f *Frame, key string) (Value, bool) {
 
 // yieldValue reads a signal's yield from the frame it ran in.
 func (r *Runner) yieldValue(f *Frame, name string) (Value, bool) {
-	sg := r.L.r.sigs[f.Sig]
-	if sg != nil && sg.YieldsSet {
-		for _, y := range sg.Yields {
-			if y.Name != name {
-				continue
-			}
-			switch {
-			case y.Branch:
-				return str(f.Branch), f.Branch != ""
-			case y.Single != "":
-				return f.lookup(y.Single)
-			}
-			return Value{}, false
+	if y := r.yieldNamed(f, name); y != nil {
+		switch {
+		case y.Branch:
+			return str(f.Branch), f.Branch != ""
+		case y.Single != "":
+			return f.lookup(y.Single)
 		}
+		return Value{}, false
 	}
 	return f.lookup(name)
 }

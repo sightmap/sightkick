@@ -55,9 +55,40 @@ func TestDriverComparesWhatACallYielded(t *testing.T) {
 // same value: the page shows 3, so a caller that says 3 passes and one that
 // says otherwise fails inside the part.
 func TestDriverPinsABoundCaptureOnEntry(t *testing.T) {
-	if tr := runYields(t, "PinnedBeforeTheCall", "3", "3"); !tr.OK {
-		t.Fatalf("%+v", tr.Failure)
+	for _, c := range []struct {
+		name, shown string
+		ok          bool
+	}{
+		{"the page agrees with the pin", "3", true},
+		{"the page shows something else", "4", false},
+	} {
+		f := &fakeBackend{}
+		l := loadRun(t, "yields")
+		// The caller reads 3 off the page before the call, and passes it in; the
+		// part's pinned read (`ItemCount[count=3]`) then holds only if the page
+		// still shows what the caller read.
+		f.rows = func(q string, props []string) []map[string]string {
+			return []map[string]string{{"count": "3", "text": "items left"}}
+		}
+		f.expect = func(q string, o ExpectOpts) ExpectResult {
+			return ExpectResult{OK: !strings.Contains(q, "count=") || strings.Contains(q, `count="`+c.shown+`"`)}
+		}
+		tr := newRunner(l, f).Run(mustInvert(t, l, "PinnedBeforeTheCall", Options{}))
+		if tr.OK != c.ok {
+			t.Errorf("%s: OK = %v: %+v", c.name, tr.OK, tr.Failure)
+		}
 	}
+}
+
+// A read the caller asked for in an `any:` arm the driver didn't take never
+// came: the call fails saying which value is missing, rather than leaving it
+// unbound.
+func TestDriverFailsACallForAReadItsPathNeverBound(t *testing.T) {
+	tr := runYields(t, "AsksForAReadOfAnUnchosenArm", "3", "3")
+	if tr.OK {
+		t.Fatalf("the part never read $n, and the check passed")
+	}
+	has(t, tr.Failure.Message+tr.Failure.Want+tr.Failure.Saw, `yielded no "n" to bind`)
 }
 
 // A yield alias that shadows a different capture of the part (`yields: {n: $m}`
