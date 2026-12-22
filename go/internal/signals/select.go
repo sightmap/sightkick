@@ -2,8 +2,9 @@ package signals
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -52,12 +53,7 @@ func (l *Loaded) SelectChecks(s Selector) ([]*Check, error) {
 		for _, f := range s.Files {
 			rel := l.layerFile(f)
 			if !declared[rel] {
-				var have []string
-				for d := range declared {
-					have = append(have, d)
-				}
-				sort.Strings(have)
-				return nil, fmt.Errorf("no checks are declared in %q (files declaring checks: %s)", f, strings.Join(have, ", "))
+				return nil, fmt.Errorf("no checks are declared in %q (files declaring checks: %s)", f, strings.Join(slices.Sorted(maps.Keys(declared)), ", "))
 			}
 			files[rel] = true
 		}

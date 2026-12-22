@@ -41,7 +41,7 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	envName := fset.String("env", "", "Run only the checks of this environment (default: all).")
 	var files, matches stringList
 	fset.Var(&files, "file", "Run only the checks declared in this .sightkick/ file, e.g. `todo.yaml` (repeatable: any of them).")
-	fset.Var(&matches, "match", "Run only the checks whose name matches this pattern, where `*` matches any run of characters, e.g. 'style/*on lists*' (repeatable: any of them).")
+	fset.Var(&matches, "match", "Run only the checks whose name matches this `pattern`, where `*` matches any run of characters, e.g. 'style/*on lists*' (repeatable: any of them).")
 	shard := fset.String("shard", "", "Run only part I of N (`I/N`, from 1) of the selected checks: every N-th one, so N runs with I = 1..N cover the selection exactly once.")
 	on := fset.String("on", "", "Run every check in this environment instead of its own `env:` (an iOS environment drives `sightmap device`): the same checks on another platform. A check the environment can't perform is skipped.")
 	verbose := fset.Bool("v", false, "Also print each check's drive trace.")
@@ -128,29 +128,33 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	if *on != "" && !l.HasEnv(*on) {
 		return fail(fmt.Errorf("no environment %q to run on (declared: %s)", *on, strings.Join(l.EnvNames(), ", ")))
 	}
-	// The platform the checks run on: the environment `--on` names, else the one the first check
-	// names (every check of one run drives one session).
-	platform := signals.PlatformWeb
-	switch {
-	case *on != "":
-		platform = l.EnvPlatform(*on)
-	case len(checks) > 0:
-		platform = l.EnvPlatform(checks[0].Env)
+	// A selection with nothing in it (a valid shard of a small selection) is a
+	// success that needs no session, so no browser or device is started for it.
+	var checker *signals.Checker
+	url := *base
+	if len(checks) > 0 {
+		// The platform the checks run on: the environment `--on` names, else the
+		// one the first check names (every check of one run drives one session).
+		platform := l.EnvPlatform(checks[0].Env)
+		if *on != "" {
+			platform = l.EnvPlatform(*on)
+		}
+		sm, err := sightmapBin(*bin)
+		if err != nil {
+			return fail(err)
+		}
+		corpus, err := filepath.Abs(l.CorpusDir)
+		if err != nil {
+			return fail(err)
+		}
+		var mk func() signals.Backend
+		mk, url, err = sessionFor(l, platform, sm, corpus, *base)
+		if err != nil {
+			return fail(err)
+		}
+		runner := &signals.Runner{L: l, B: mk(), Base: url, Wait: time.Duration(*waitMs) * time.Millisecond}
+		checker = &signals.Checker{R: runner, On: *on, Sampler: func() signals.Backend { return mk() }}
 	}
-	sm, err := sightmapBin(*bin)
-	if err != nil {
-		return fail(err)
-	}
-	corpus, err := filepath.Abs(l.CorpusDir)
-	if err != nil {
-		return fail(err)
-	}
-	mk, url, err := sessionFor(l, platform, sm, corpus, *base)
-	if err != nil {
-		return fail(err)
-	}
-	runner := &signals.Runner{L: l, B: mk(), Base: url, Wait: time.Duration(*waitMs) * time.Millisecond}
-	checker := &signals.Checker{R: runner, On: *on, Sampler: func() signals.Backend { return mk() }}
 
 	rep := &checkReport{Base: url, Checks: []*signals.CheckResult{}}
 	rep.App = appName(l)

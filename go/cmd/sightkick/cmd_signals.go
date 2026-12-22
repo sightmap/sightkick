@@ -16,7 +16,7 @@ func runSignals(args []string) error {
 		fmt.Fprintln(os.Stderr, "usage: sightkick signals lint <app-dir> [--coverage] [--strict] [--json]")
 		fmt.Fprintln(os.Stderr, "       sightkick signals run <app-dir> <signal> [--param k=v ...] [--env test-cli] [--url BASE] [--given PRECONDITION] [--condition NAME[:args]] [--sightmap BIN] [--json]")
 		fmt.Fprintln(os.Stderr, "       sightkick signals recognize <app-dir> (--record FILE | --capture FILE) [signals...] [--json]")
-		fmt.Fprintln(os.Stderr, "       sightkick signals check <app-dir> [names...] [--url BASE] [--sightmap BIN] [--json] [--keep-going]")
+		fmt.Fprintln(os.Stderr, "       sightkick signals check <app-dir> [names...] [--file F] [--match PATTERN] [--shard I/N] [--url BASE] [--sightmap BIN] [--json] [--keep-going]")
 		fmt.Fprintln(os.Stderr, "       sightkick signals check <app-dir> [names...] --capture FILE [--capture FILE ...] [--json]   (natural experiments)")
 		if len(args) < 1 {
 			return errors.New("missing subcommand")

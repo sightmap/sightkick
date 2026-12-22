@@ -143,3 +143,18 @@ func TestSignalsCheckSelection(t *testing.T) {
 		}
 	}
 }
+
+// An empty shard is a success that reports "0 passed" without starting a
+// session: with no sightmap binary to be found, the run still passes.
+func TestSignalsCheckEmptyShardNeedsNoSession(t *testing.T) {
+	app := naturalApp(t)
+	t.Setenv("PATH", "")
+	t.Setenv("SIGHTMAP_BIN", "")
+	var out, errOut bytes.Buffer
+	if err := runSignalsCheck(&out, &errOut, []string{app, "--match", "add-shows-row", "--shard", "2/2"}); err != nil {
+		t.Fatalf("an empty shard should pass: %v", err)
+	}
+	if !strings.Contains(out.String(), "0 passed, 0 failed") {
+		t.Errorf("report: %q", out.String())
+	}
+}
