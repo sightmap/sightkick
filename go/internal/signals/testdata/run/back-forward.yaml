@@ -19,14 +19,6 @@ signals:
         - back:
         - forward:
 
-  - name: BackLeavesTheList
-    match:
-      seq:
-        - navigate: TodoList
-        - back:
-        - state: {at: TodoList}
-          negate: true
-
 checks:
   - name: there-and-back
     env: test-cli

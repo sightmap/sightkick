@@ -3,12 +3,13 @@ package signals
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// `back:` and `forward:` are caused events (dok §2, events): the driver goes
-// one step through the history, and a record carries them as actions.
+// `back:` and `forward:` are caused events: the driver goes one step through
+// the history, and a record carries them as actions.
 
 // historyMoves is a fake session that remembers how it was moved through history.
 type historyMoves struct {
@@ -27,9 +28,8 @@ func TestBackAndForwardAreCausedInOrder(t *testing.T) {
 	if tr := newRunnerOn(l, h, h.fakeBackend).Run(mustInvert(t, l, "ThereAndBack", Options{})); !tr.OK {
 		t.Fatalf("failed: %+v", tr.Failure)
 	}
-	moves := h.moves
-	if strings.Join(moves, ",") != "back,forward" {
-		t.Errorf("history moves = %v", moves)
+	if !slices.Equal(h.moves, []string{"back", "forward"}) {
+		t.Errorf("history moves = %v", h.moves)
 	}
 }
 
@@ -42,14 +42,8 @@ func TestBackAndForwardShowAsActionsInTheRecord(t *testing.T) {
 	if tr := r.Run(mustInvert(t, l, "ThereAndBack", Options{})); !tr.OK {
 		t.Fatalf("failed: %+v", tr.Failure)
 	}
-	want := []Kind{KNavigate, KClick, KBack, KForward}
-	if len(seen) != len(want) {
-		t.Fatalf("actions = %v", seen)
-	}
-	for i := range want {
-		if seen[i] != want[i] {
-			t.Errorf("actions = %v, want %v", seen, want)
-		}
+	if want := []Kind{KNavigate, KClick, KBack, KForward}; !slices.Equal(seen, want) {
+		t.Errorf("actions = %v, want %v", seen, want)
 	}
 }
 
@@ -87,13 +81,28 @@ func TestBackNeedsAnEnvironmentThatCausesIt(t *testing.T) {
 
 // The CLI backend uses sightmap's own `back` and `forward`, which wait for the
 // page and fail when the history has no entry; an older sightmap without them
-// gets history.back() through eval.
+// gets history.back() through eval. A history with no entry is the native
+// verb's own error, and is not retried through eval, where it would succeed
+// and hide it.
 func TestCLIBackendGoesBackAndForward(t *testing.T) {
-	run := func(script string) (string, error) {
+	for _, c := range []struct {
+		name, script string
+		wantCalls    []string
+		wantErr      string
+	}{
+		{"native verbs", "exit 0\n",
+			[]string{"browser back --sightmap-dir", "browser forward --sightmap-dir"}, ""},
+		{"an older sightmap", "case \"$2\" in back|forward) echo \"unknown subcommand \\\"$2\\\"\" >&2;; esac\n",
+			[]string{"browser back --sightmap-dir", "browser eval history.back(); 'ok'", "browser forward --sightmap-dir", "browser eval history.forward(); 'ok'"}, ""},
+		{"nothing to go back to", "case \"$2\" in eval) exit 0;; esac\necho 'sightmap browser: back: nothing to go back to' >&2; exit 1\n",
+			[]string{"browser back --sightmap-dir"}, "nothing to go back to"},
+		{"nothing to go forward to", "case \"$2\" in eval) exit 0;; forward) echo 'sightmap browser: forward: nothing to go forward to' >&2; exit 1;; esac\n",
+			[]string{"browser back --sightmap-dir", "browser forward --sightmap-dir"}, "nothing to go forward to"},
+	} {
 		dir := t.TempDir()
 		bin := filepath.Join(dir, "sightmap")
 		log := filepath.Join(dir, "calls")
-		if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$1 $2 $3\" >> "+log+"\n"+script), 0o755); err != nil {
+		if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$1 $2 $3\" >> "+log+"\n"+c.script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		b := &CLIBackend{Bin: bin, CorpusDir: dir, Dir: dir}
@@ -101,24 +110,19 @@ func TestCLIBackendGoesBackAndForward(t *testing.T) {
 		if err == nil {
 			err = b.History("forward")
 		}
-		calls, _ := os.ReadFile(log)
-		return strings.TrimSpace(string(calls)), err
-	}
-	calls, err := run("exit 0\n")
-	if err != nil || !strings.HasPrefix(calls, "browser back") || !strings.Contains(calls, "browser forward") {
-		t.Errorf("calls %q, err %v", calls, err)
-	}
-	calls, err = run("case \"$2\" in back|forward) echo \"unknown subcommand \\\"$2\\\"\" >&2;; esac\n")
-	if err != nil || !strings.Contains(calls, "browser eval history.back()") || !strings.Contains(calls, "browser eval history.forward()") {
-		t.Errorf("fallback: calls %q, err %v", calls, err)
-	}
-	// A history with no entry is the native verb's own error, and is not retried
-	// through eval: here eval would succeed, and hide it. Only `back` is called.
-	calls, err = run("case \"$2\" in eval) exit 0;; esac\necho 'sightmap browser: back: nothing to go back to' >&2; exit 1\n")
-	if err == nil || !strings.Contains(err.Error(), "nothing to go back to") {
-		t.Errorf("a history with no entry is an error: %v", err)
-	}
-	if strings.Contains(calls, "eval") || strings.Contains(calls, "\n") || !strings.HasPrefix(calls, "browser back") {
-		t.Errorf("only the native back is called, never eval: %q", calls)
+		raw, _ := os.ReadFile(log)
+		var calls []string
+		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			calls = append(calls, strings.TrimSpace(line))
+		}
+		if !slices.Equal(calls, c.wantCalls) {
+			t.Errorf("%s: calls %q, want %q", c.name, calls, c.wantCalls)
+		}
+		switch {
+		case c.wantErr == "" && err != nil:
+			t.Errorf("%s: err %v", c.name, err)
+		case c.wantErr != "" && (err == nil || !strings.Contains(err.Error(), c.wantErr)):
+			t.Errorf("%s: err %v, want %q", c.name, err, c.wantErr)
+		}
 	}
 }
