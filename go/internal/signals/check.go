@@ -2,6 +2,7 @@ package signals
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -472,12 +473,8 @@ func (c *Checker) Run(chk *Check) *CheckResult {
 	// its drive bound.
 	scopeOf := func() map[string]Value {
 		scope := map[string]Value{}
-		for k, v := range su.Captures {
-			scope[k] = v
-		}
-		for k, v := range plan.Frame.Vars {
-			scope[k] = v
-		}
+		maps.Copy(scope, su.Captures)
+		maps.Copy(scope, plan.Frame.Vars)
 		return scope
 	}
 	if tr.OK {

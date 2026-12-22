@@ -5,52 +5,80 @@ import (
 	"time"
 )
 
-// The app shows its answer a second and a half after the drive ends, with the
-// page unchanged and the network quiet until then: the settle would close the
-// record first. The expectation says it allows 3s, so the checker goes on
-// observing, and stops as soon as the expectation holds.
+// How long a check's `expect:` is watched: each element's `within:` runs from
+// the one before it, so a sequence's windows add up, and the arms of a `one:`
+// or an `any:` take the longest.
+func TestObserveFor(t *testing.T) {
+	l := loadRun(t, "expectwait")
+	for _, c := range []struct {
+		check string
+		want  time.Duration
+	}{
+		{"untimed", 0},
+		{"late-but-within", 3 * time.Second},
+		{"two-windows", 6 * time.Second},
+		{"response-only", 2 * time.Second},
+		{"one-arm", 5 * time.Second},
+		{"any-arm", 5 * time.Second},
+	} {
+		if d := l.ObserveFor(l.CheckNamed(c.check).Expect); d != c.want {
+			t.Errorf("%s: ObserveFor = %v, want %v", c.check, d, c.want)
+		}
+	}
+}
+
+// The app shows its answer some time after the drive ends, with the page
+// unchanged and the network quiet until then: the settle would close the record
+// first. The expectation says it allows 3s, so the checker goes on observing,
+// stops as soon as the expectation holds, and gives up after the 3s. With no
+// `within:` the settle ends the record on a quiet page, as before.
 func TestExpectIsWatchedForItsWithin(t *testing.T) {
 	l := loadRun(t, "expectwait")
-	run := func(name string, shows time.Duration) (*CheckResult, time.Duration) {
+	for _, c := range []struct {
+		name, check      string
+		shows            time.Duration // after the click
+		wantStatus       string
+		minWait, maxWait time.Duration
+	}{
+		{"within the window", "late-but-within", 1500 * time.Millisecond, StatusPass, 0, 2500 * time.Millisecond},
+		{"after the window", "late-but-within", 10 * time.Second, StatusFail, 3 * time.Second, 4500 * time.Millisecond},
+		{"untimed", "untimed", 10 * time.Second, StatusFail, 0, 2 * time.Second},
+	} {
 		f := &fakeBackend{}
 		r := newRunnerOn(l, f, f)
 		var start time.Time
 		f.onClick = func(f *fakeBackend, q string) { start = f.now }
 		f.rows = func(q string, props []string) []map[string]string {
-			if start.IsZero() || f.now.Before(start.Add(shows)) {
+			if start.IsZero() || f.now.Before(start.Add(c.shows)) {
 				return []map[string]string{{"status": "loading"}}
 			}
 			return []map[string]string{{"status": "empty"}}
 		}
 		t0 := f.now
-		res := (&Checker{R: r}).Run(l.CheckNamed(name))
-		return res, f.now.Sub(t0)
+		res := (&Checker{R: r}).Run(l.CheckNamed(c.check))
+		took := f.now.Sub(t0)
+		if res.Status != c.wantStatus {
+			t.Errorf("%s: %s %+v, want %s", c.name, res.Status, res.Problems, c.wantStatus)
+		}
+		if took < c.minWait || took > c.maxWait {
+			t.Errorf("%s: took %v, want between %v and %v", c.name, took, c.minWait, c.maxWait)
+		}
 	}
-	res, took := run("late-but-within", 1500*time.Millisecond)
-	if res.Status != StatusPass {
-		t.Fatalf("%s: %+v", res.Status, res.Problems)
-	}
-	if took > 2500*time.Millisecond {
-		t.Errorf("went on observing for %v after the answer was there (1.5s)", took)
-	}
-	// Shown after the 3s it allows: a fail, after waiting that long and no more.
-	res, took = run("never", 10*time.Second)
+}
+
+// An `expect:` whose only timed element is a response has no state to sample:
+// it is still waited for, and fails when the response never comes.
+func TestExpectOfOnlyAResponseIsWaitedFor(t *testing.T) {
+	l := loadRun(t, "expectwait")
+	f := &fakeBackend{}
+	r := newRunnerOn(l, f, f)
+	t0 := f.now
+	res := (&Checker{R: r}).Run(l.CheckNamed("response-only"))
 	if res.Status != StatusFail {
 		t.Fatalf("%s: %+v", res.Status, res.Problems)
 	}
-	if took < 3*time.Second || took > 4500*time.Millisecond {
-		t.Errorf("waited %v for an expectation that allows 3s", took)
-	}
-	// With no within: today's settle, which closes the record on a quiet page.
-	_, took = run("untimed", 10*time.Second)
-	if took > 2*time.Second {
-		t.Errorf("an untimed expectation waited %v", took)
-	}
-	if d := l.ObserveFor(l.CheckNamed("untimed").Expect); d != 0 {
-		t.Errorf("ObserveFor = %v", d)
-	}
-	if d := l.ObserveFor(l.CheckNamed("never").Expect); d != 3*time.Second {
-		t.Errorf("ObserveFor = %v", d)
+	if took := f.now.Sub(t0); took < 2*time.Second || took > 3500*time.Millisecond {
+		t.Errorf("waited %v for a response that allows 2s", took)
 	}
 }
 
@@ -114,9 +142,6 @@ func TestCheckFindsALateSequence(t *testing.T) {
 // not one, so the checker goes on observing for their sum.
 func TestExpectIsWatchedThroughEveryWindowOfASequence(t *testing.T) {
 	l := loadRun(t, "expectwait")
-	if d := l.ObserveFor(l.CheckNamed("two-windows").Expect); d != 6*time.Second {
-		t.Fatalf("ObserveFor = %v, want the 3s and the 3s", d)
-	}
 	f := &fakeBackend{}
 	r := newRunnerOn(l, f, f)
 	var start time.Time

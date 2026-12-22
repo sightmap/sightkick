@@ -1,13 +1,16 @@
 package signals
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // An `expect:` that says how long the app may take (`within: 8s` on a state or
 // a response) is a promise about the record: it is watched for that long. The
 // settle that ends a drive stops at two equal reads and a quiet network, which
 // can fall in a gap between two things the app does (it asks the server five
 // times, a second apart, and shows its answer after the fifth), so the checker
-// goes on observing until the time what it expects allows (ObserveFor) has run
+// goes on observing until the time the expectation allows (ObserveFor) has run
 // out, counted from the moment the drive ended, or until the expectation is met.
 
 // ObserveFor is how long the app may take to satisfy a pattern, counted from
@@ -106,10 +109,10 @@ func (c *Checker) addLogs(rec *Record, net0, con0 int) {
 // snapshot is the record as it stands, sealed, with the logs read now: a copy,
 // so the one being kept can go on being added to.
 func (c *Checker) snapshot(rec *Record, net0, con0 int) *Record {
-	snap := &Record{Start: rec.Start, End: rec.End, SettleAt: rec.SettleAt, DriveEnd: rec.DriveEnd, Cover: rec.Cover}
-	snap.Events = append([]*Event(nil), rec.Events...)
-	snap.Obs = append([]*Obs(nil), rec.Obs...)
-	c.addLogs(snap, net0, con0)
+	snap := *rec
+	snap.Events, snap.Obs = slices.Clone(rec.Events), slices.Clone(rec.Obs)
+	snap.byKey, snap.byKeyN, snap.prepared = nil, 0, false
+	c.addLogs(&snap, net0, con0)
 	snap.Seal()
-	return snap
+	return &snap
 }

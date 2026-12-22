@@ -42,12 +42,35 @@ signals:
         - state: 'ListStatus[status=empty]'
           within: 3s
 
+  # No state to watch: the only thing timed is a response.
+  - name: RepliesWithin2s
+    match:
+      seq:
+        - click: AddButton
+        - response: 'AddTodo[status=201]'
+          within: 2s
+
+  # The longest arm of a `one:` or an `any:` is the time allowed.
+  - name: EitherArmOfOne
+    match:
+      seq:
+        - one:
+            - state: 'ListStatus[status=loading]'
+              within: 2s
+            - state: 'ListStatus[status=empty]'
+              within: 5s
+
+  - name: EitherArmOfAny
+    match:
+      seq:
+        - any:
+            - state: 'ListStatus[status=loading]'
+              within: 2s
+            - state: 'ListStatus[status=empty]'
+              within: 5s
+
 checks:
   - name: late-but-within
-    drive: {signal: Click}
-    expect: {signal: ShowsEmptyWithin3s}
-
-  - name: never
     drive: {signal: Click}
     expect: {signal: ShowsEmptyWithin3s}
 
@@ -61,3 +84,13 @@ checks:
   - name: two-windows
     drive: {signal: Click}
     expect: {signal: LoadsThenEmptiesInTwoSteps}
+
+  - name: response-only
+    drive: {signal: Click}
+    expect: {signal: RepliesWithin2s}
+
+  - name: one-arm
+    expect: {signal: EitherArmOfOne}
+
+  - name: any-arm
+    expect: {signal: EitherArmOfAny}
