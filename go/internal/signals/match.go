@@ -176,6 +176,27 @@ func cmpPred(op string, have string, ok bool, want string, ci bool) bool {
 	return false
 }
 
+// predField is the value a record's fields hold for a predicate's property: a
+// computed property under the name it is read by.
+func predField(pr QPred, fields map[string]string) (string, bool) {
+	if isComputed(pr.Prop) {
+		v, ok := fields[wireProp(pr.Prop)]
+		return v, ok
+	}
+	v, ok := fields[pr.Prop]
+	return v, ok
+}
+
+// predHolds applies one predicate to a record's fields, with the value it is
+// compared with.
+func predHolds(pr QPred, fields map[string]string, want string) bool {
+	have, present := predField(pr, fields)
+	if isComputed(pr.Prop) {
+		return cmpComputed(pr.Prop, pr.Op, have, present, want)
+	}
+	return cmpPred(pr.Op, have, present, want, pr.CI)
+}
+
 // recordMatch tests a record's fields against the first part of a query
 // (requests, messages and views are one name with predicates). A predicate
 // that is a capture compares with the capture's value when it has one, and
@@ -187,10 +208,6 @@ func recordMatch(q *Query, fields map[string]string, f *Frame) (binds map[string
 		return binds, true, nil
 	}
 	for _, pr := range q.Parts[0].Preds {
-		have, present := fields[pr.Prop]
-		if isComputed(pr.Prop) {
-			have, present = fields[wireProp(pr.Prop)]
-		}
 		want := ""
 		switch {
 		case pr.Val != nil && pr.Val.Capture != "":
@@ -199,6 +216,7 @@ func recordMatch(q *Query, fields map[string]string, f *Frame) (binds map[string
 			} else if prev, seen := binds[pr.Val.Capture]; seen {
 				want = prev
 			} else if pr.Op == "=" {
+				have, present := predField(pr, fields)
 				if !present {
 					return nil, false, nil
 				}
@@ -214,13 +232,7 @@ func recordMatch(q *Query, fields map[string]string, f *Frame) (binds map[string
 			}
 			want = w
 		}
-		if isComputed(pr.Prop) {
-			if !cmpComputed(pr.Prop, pr.Op, have, present, want) {
-				return nil, false, nil
-			}
-			continue
-		}
-		if !cmpPred(pr.Op, have, present, want, pr.CI) {
+		if !predHolds(pr, fields, want) {
 			return nil, false, nil
 		}
 	}

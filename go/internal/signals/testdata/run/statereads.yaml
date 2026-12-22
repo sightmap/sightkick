@@ -1,5 +1,6 @@
-# Signals whose states read captures: off any row that satisfies them, and off
-# components above the last, and list states. Asserted by state_read_test.go on todo's corpus.
+# Signals whose states read captures: off any row that satisfies them, off
+# components above the last, and list states. Asserted by state_read_test.go on
+# todo's corpus.
 version: 1
 
 environments:

@@ -3,6 +3,11 @@
 # on todo's corpus.
 version: 1
 
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+
 signals:
   # A literal predicate on the last component selects too: one Walk, of three.
   - name: OneWalkRow
@@ -12,13 +17,13 @@ signals:
           where: seq($walks, [Walk])
         - click: 'TodoItem[id=i2] TodoCheckbox'
 
-  # An empty-string predicate selects rows that say the property is empty: a
-  # row that doesn't carry it at all is not one, as in the driver's query.
+  # An empty-string predicate selects the rows whose property is empty or
+  # absent (sightmap omits an empty property), as it does in a query state.
   - name: ListOfEmptyStatus
     match:
       seq:
         - state: {list: 'TodoItem[completed=""]', field: id, as: $open}
-          where: seq($open, [i1])
+          where: seq($open, [i1, i2])
         - click: 'TodoItem[id=i2] TodoCheckbox'
 
   # A capture nothing bound can't select, whatever rows the page showed.
@@ -34,4 +39,12 @@ signals:
       seq:
         - state: {list: TodoItem, field: id, as: $ids}
         - state: {list: 'TodoItem[id=$ids]', field: id, as: $again}
+        - click: 'TodoItem[id=i2] TodoCheckbox'
+
+  # A computed property is read off a record, not a row: refused, as the
+  # driver refuses it.
+  - name: ListOfComputed
+    match:
+      seq:
+        - state: {list: 'TodoItem[style:color=red]', field: id, as: $ids}
         - click: 'TodoItem[id=i2] TodoCheckbox'
