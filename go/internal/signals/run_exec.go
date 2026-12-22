@@ -458,45 +458,72 @@ func (r *Runner) historyState(n *Node, st *State, f *Frame, w Wait, ts *TraceSte
 	if !ok {
 		return failf("this driver can't read the history state")
 	}
+	return r.pollState(n, f, w, ts, func() stateRead {
+		got, err := h.LastNavigation()
+		// No recognized navigation (the page was loaded before the watcher, or
+		// has none to report) is no observation: it satisfies neither polarity,
+		// or a negated check would pass on a page it never saw.
+		saw := "the most recent navigation was " + got
+		if got == "" {
+			saw = "the page records no navigations: it was loaded before the driver began watching"
+		}
+		return stateRead{holds: err == nil && got != "" && (got == st.History) != st.Negate, did: saw, saw: saw, err: err}
+	})
+}
+
+// stateRead is one read of a state a driver polls for: whether it holds, what
+// to say when it does (did) and when the wait ends without it (saw), the
+// captures it binds, and the error if the read failed.
+type stateRead struct {
+	holds    bool
+	did, saw string
+	binds    map[string]string
+	err      error
+}
+
+// pollState waits for a state, read by read, as `expect` would: until it holds
+// (and, for `hold:`, has held that long, and for `after:` not before then) or
+// the wait runs out. A read that fails (the document is being replaced) is no
+// observation yet, as it is for a load; its error is what the wait ends with if
+// it was the last read.
+func (r *Runner) pollState(n *Node, f *Frame, w Wait, ts *TraceStep, read func() stateRead) error {
 	start := r.Now()
 	deadline := start.Add(w.Timeout)
 	var since time.Time // when the state began to hold, for `hold:`
 	for {
 		now := r.Now()
-		got, err := h.LastNavigation()
-		// A read that fails mid-navigation (the document is being replaced) is no
-		// observation yet, as it is for a load; the last error is reported if the
-		// wait ends on it.
-		// No recognized navigation (the page was loaded before the watcher, or
-		// has none to report) is no observation: it satisfies neither polarity,
-		// or a negated check would pass on a page it never saw.
-		holds := err == nil && got != "" && (got == st.History) != st.Negate
+		rd := read()
+		done := false
 		switch {
-		case !holds:
+		case !rd.holds:
 			since = time.Time{}
 		case now.Sub(start) < w.NotBefore:
-			return &failure{want: r.desc(n, f) + r.timingNote(n), saw: fmt.Sprintf("it already held after %dms: the most recent navigation was %s", Ms(now.Sub(start)), got)}
+			return &failure{want: r.desc(n, f) + r.timingNote(n), saw: fmt.Sprintf("it already held after %dms: %s", Ms(now.Sub(start)), rd.saw)}
 		case w.For == 0:
-			ts.Did = "the most recent navigation was " + got
-			return nil
+			done = true
 		default:
 			if since.IsZero() {
 				since = now
 			}
-			if now.Sub(since) >= w.For {
-				ts.Did = "the most recent navigation was " + got + " for " + w.For.String()
-				return nil
+			done = now.Sub(since) >= w.For
+		}
+		if done {
+			for _, k := range sortedKeys(rd.binds) {
+				if err := r.bindVal(f, k, str(rd.binds[k])); err != nil {
+					return err
+				}
 			}
+			ts.Did = rd.did
+			if w.For > 0 {
+				ts.Did += " for " + w.For.String()
+			}
+			return nil
 		}
 		if !now.Before(deadline) && since.IsZero() {
-			if err != nil {
-				return err
+			if rd.err != nil {
+				return rd.err
 			}
-			saw := "the most recent navigation was " + got
-			if got == "" {
-				saw = "the page records no navigations: it was loaded before the driver began watching"
-			}
-			return &failure{want: r.desc(n, f) + r.timingNote(n), saw: saw}
+			return &failure{want: r.desc(n, f) + r.timingNote(n), saw: rd.saw}
 		}
 		r.Sleep(r.Poll)
 	}

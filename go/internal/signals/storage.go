@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // Web storage states: `{storage: KEY, path: P, equals: V}` and `absent: true`
@@ -39,15 +40,38 @@ func storageWatch(st *State) (Watch, bool) {
 	return Watch{Key: storagePrefix + name, Storage: name}, true
 }
 
-// readsStorage says whether the record holds reads of web storage: it was
-// taken by a driver that reads it.
-func (r *Record) readsStorage() bool {
+// storageReads is what a record says about web storage: whether it holds reads
+// of it (it was taken by a driver that reads it), and, when it holds none, the
+// last read that failed.
+type storageReads struct {
+	ok  bool
+	err string
+}
+
+func (s storageReads) lastErr() string {
+	if s.err == "" {
+		return ""
+	}
+	return "; the last read failed: " + s.err
+}
+
+func (r *Record) storageReads() storageReads {
 	for _, o := range r.Obs {
 		if strings.HasPrefix(o.Key, storagePrefix) {
-			return true
+			return storageReads{ok: true}
 		}
 	}
-	return false
+	return storageReads{err: r.StorageErr}
+}
+
+func (r *Record) readsStorage() bool { return r.storageReads().ok }
+
+// noteReadErr keeps the last failed read of web storage, for the report when
+// no read ever succeeded. Other watches' failures are a page mid-navigation.
+func (r *Record) noteReadErr(w Watch, err error) {
+	if w.Storage != "" {
+		r.StorageErr = firstLine(err.Error())
+	}
 }
 
 // StorageReader is a Backend that can read what the page holds in web storage:
@@ -78,28 +102,9 @@ var errNoStorage = errors.New("this driver can't read web storage")
 // holds, and the capture `equals:` binds when it names one nothing has bound
 // (the value stored). Negation flips the verdict and binds nothing.
 func storageHolds(st *State, f *Frame, value string, present bool) (holds bool, binds map[string]string, err error) {
-	switch {
-	case st.Absent:
-		holds = !present
-	case st.Equals == nil:
-		holds = present
-	default:
-		if c := st.Equals.Capture; c != "" {
-			if v, bound := f.lookup(c); !bound {
-				holds, binds = present, map[string]string{c: value}
-				break
-			} else if !present {
-				break
-			} else {
-				holds = value == v.S
-				break
-			}
-		}
-		want, err := substVal(st.Equals, f)
-		if err != nil {
-			return false, nil, err
-		}
-		holds = present && value == want
+	holds, binds, err = storageEquals(st, f, value, present)
+	if err != nil {
+		return false, nil, err
 	}
 	if st.Negate {
 		return !holds, nil, nil
@@ -110,6 +115,32 @@ func storageHolds(st *State, f *Frame, value string, present bool) (holds bool, 
 	return holds, binds, nil
 }
 
+// storageEquals is the state's verdict before negation, with the capture an
+// `equals:` binds.
+func storageEquals(st *State, f *Frame, value string, present bool) (bool, map[string]string, error) {
+	switch {
+	case st.Absent:
+		return !present, nil, nil
+	case st.Equals == nil:
+		return present, nil, nil
+	}
+	if c := st.Equals.Capture; c != "" {
+		v, bound := f.lookup(c)
+		switch {
+		case !bound:
+			return present, map[string]string{c: value}, nil // binds the stored value
+		case present:
+			return value == v.S, nil, nil
+		}
+		return false, nil, nil
+	}
+	want, err := substVal(st.Equals, f)
+	if err != nil {
+		return false, nil, err
+	}
+	return present && value == want, nil, nil
+}
+
 // describeStorageSaw says what the page held, for a report.
 func describeStorageSaw(st *State, value string, present bool) string {
 	if !present {
@@ -118,48 +149,36 @@ func describeStorageSaw(st *State, value string, present bool) string {
 	return fmt.Sprintf("%s = %s", storageName(st), quoteVal(clipText(value, 120)))
 }
 
+// clipText keeps the first n-1 characters and an ellipsis when s is longer than
+// n, cutting between characters so the report stays valid UTF-8.
 func clipText(s string, n int) string {
-	if len(s) > n {
-		return s[:n-1] + "…"
+	if utf8.RuneCountInString(s) <= n {
+		return s
 	}
-	return s
+	return string([]rune(s)[:n-1]) + "…"
 }
 
 // storageState waits for a storage state to hold, as a driver waits for any
 // state: the app writes storage after an event (a draft is saved a moment after
-// typing), so it is read until it holds or the wait runs out.
+// typing), so it is read until it holds or the wait runs out. `hold:` and
+// `after:` keep their meaning, as they do in a record.
 func (r *Runner) storageState(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 	sr, ok := r.B.(StorageReader)
 	if !ok {
 		return failf("this driver can't read web storage")
 	}
-	if n.Hold != nil || n.After != nil {
-		return failf("`hold:` and `after:` don't apply to a storage state")
-	}
-	deadline := r.Now().Add(w.Timeout)
-	for {
+	return r.pollState(n, f, w, ts, func() stateRead {
 		v, present, err := sr.Storage(storageName(st))
 		if err != nil {
-			return err
+			return stateRead{err: err}
 		}
 		holds, binds, err := storageHolds(st, f, v, present)
 		if err != nil {
-			return err
+			return stateRead{err: err}
 		}
-		if holds {
-			for _, k := range sortedKeys(binds) {
-				if err := r.bindVal(f, k, str(binds[k])); err != nil {
-					return err
-				}
-			}
-			ts.Did = describeStorageSaw(st, v, present)
-			return nil
-		}
-		if r.Now().After(deadline) {
-			return &failure{want: r.desc(n, f) + r.timingNote(n), saw: describeStorageSaw(st, v, present)}
-		}
-		r.Sleep(r.Poll)
-	}
+		saw := describeStorageSaw(st, v, present)
+		return stateRead{holds: holds, binds: binds, did: saw, saw: saw}
+	})
 }
 
 // judgeStorage judges a storage state on one sample of it: a row when something

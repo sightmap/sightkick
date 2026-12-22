@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // storageBackend is a page that keeps web storage: what the app writes when it
@@ -48,50 +49,48 @@ func absent(ms int, name string) *Obs { return ob("storage:"+name, ms) }
 // driver; the matcher compares it, binds a capture, and judges absence.
 func TestRecognizeStorageStates(t *testing.T) {
 	l := loadRun(t, "storage")
-	w := l.Watches(&Node{Kind: KSignal, Name: "TypeAndSave"})
-	if len(w) != 1 || w[0].Key != "storage:todo.draft.text" || w[0].Storage != "todo.draft.text" {
-		t.Fatalf("watches: %+v", w)
+	for sig, want := range map[string]string{"TypeAndSave": "todo.draft.text", "DottedKeyDraft": "app.draft.values.title"} {
+		w := l.Watches(&Node{Kind: KSignal, Name: sig})
+		if len(w) != 1 || w[0].Key != "storage:"+want || w[0].Storage != want {
+			t.Fatalf("%s watches: %+v, want the name %s (the key, then the path)", sig, w, want)
+		}
 	}
 	typed := fill(t, 0, "NewTodoField", "milk")
-
-	// The capture the typed text bound is the stored value, within the wait.
-	r := storageRec([]*Event{typed}, absent(10, "todo.draft.text"), stored(300, "todo.draft.text", "milk"))
-	if res := l.RecognizeSignal(r, "TypeAndSave"); len(res.Matches) != 1 {
-		t.Fatalf("the draft was saved 300ms after: %v %v", res.Why, res.Unjudged)
-	}
-	r = storageRec([]*Event{typed}, stored(300, "todo.draft.text", "mil"))
-	res := l.RecognizeSignal(r, "TypeAndSave")
-	if len(res.Matches) != 0 || len(res.Unjudged) != 0 {
-		t.Fatalf("a draft that holds mil is not milk: %+v", res)
-	}
-	has(t, res.Why, `todo.draft.text = "mil"`)
-	r = storageRec([]*Event{typed}, absent(300, "todo.draft.text"))
-	res = l.RecognizeSignal(r, "TypeAndSave")
-	if len(res.Matches) != 0 {
-		t.Fatalf("%+v", res.Matches)
-	}
-	has(t, res.Why, "nothing stored under todo.draft.text")
-	// Too late: after the state's 1s.
-	r = storageRec([]*Event{typed}, stored(1500, "todo.draft.text", "milk"))
-	if res := l.RecognizeSignal(r, "TypeAndSave"); len(res.Matches) != 0 {
-		t.Fatal("saved after the 1s the signal allows")
-	}
-
-	// Absence, and a negated state.
 	add := click(t, 100, "AddButton")
-	if res := l.RecognizeSignal(storageRec([]*Event{add}, stored(50, "todo.draft", "x"), absent(400, "todo.draft")), "AddClearsTheDraft"); len(res.Matches) != 1 {
-		t.Fatalf("%v", res.Why)
-	}
-	if res := l.RecognizeSignal(storageRec([]*Event{add}, stored(400, "todo.draft", "x")), "AddClearsTheDraft"); len(res.Matches) != 0 {
-		t.Fatal("the draft is still there")
-	}
-	not := storageRec(nil, stored(10, "todo.draft.text", "milk"))
-	if res := l.RecognizeSignal(not, "DraftIsNotShouted"); len(res.Matches) != 1 {
-		t.Fatalf("milk is not SHOUT: %v", res.Why)
-	}
-	shout := storageRec(nil, stored(10, "todo.draft.text", "SHOUT"))
-	if res := l.RecognizeSignal(shout, "DraftIsNotShouted"); len(res.Matches) != 0 {
-		t.Fatal("it is SHOUT")
+	for _, tc := range []struct {
+		name   string
+		signal string
+		rec    *Record
+		match  bool
+		why    string // in what the recognizer says when it doesn't match
+	}{
+		// The capture the typed text bound is the stored value, within the wait.
+		{"saved 300ms after the typing", "TypeAndSave", storageRec([]*Event{typed}, absent(10, "todo.draft.text"), stored(300, "todo.draft.text", "milk")), true, ""},
+		{"a draft that holds mil is not milk", "TypeAndSave", storageRec([]*Event{typed}, stored(300, "todo.draft.text", "mil")), false, `todo.draft.text = "mil"`},
+		{"nothing was saved", "TypeAndSave", storageRec([]*Event{typed}, absent(300, "todo.draft.text")), false, "nothing stored under todo.draft.text"},
+		{"saved after the 1s the signal allows", "TypeAndSave", storageRec([]*Event{typed}, stored(1500, "todo.draft.text", "milk")), false, ""},
+		// Absence, and a negated state.
+		{"adding clears the draft", "AddClearsTheDraft", storageRec([]*Event{add}, stored(50, "todo.draft", "x"), absent(400, "todo.draft")), true, ""},
+		{"the draft is still there", "AddClearsTheDraft", storageRec([]*Event{add}, stored(400, "todo.draft", "x")), false, ""},
+		{"milk is not SHOUT", "DraftIsNotShouted", storageRec(nil, stored(10, "todo.draft.text", "milk")), true, ""},
+		{"it is SHOUT", "DraftIsNotShouted", storageRec(nil, stored(10, "todo.draft.text", "SHOUT")), false, ""},
+		// `path:` on a key that is itself dotted: the name is the key, then the path.
+		{"a path under a dotted key", "DottedKeyDraft", storageRec(nil, stored(10, "app.draft.values.title", "x")), true, ""},
+		{"another value under it", "DottedKeyDraft", storageRec(nil, stored(10, "app.draft.values.title", "y")), false, `app.draft.values.title = "y"`},
+		// `where:` judges what the capture bound.
+		{"a where that holds", "DraftReadsMilk", storageRec([]*Event{add}, stored(10, "todo.draft.text", "milk")), true, ""},
+		{"a where that fails", "DraftReadsMilk", storageRec([]*Event{add}, stored(10, "todo.draft.text", "cheese")), false, "`where: $was == milk` is false"},
+		// `hold:` is a claim about the stretch between reads, which reads at instants
+		// don't show: a driven record can't judge it, and says so.
+		{"a hold over reads at instants", "DraftStaysGone", storageRec([]*Event{add}, absent(110, "todo.draft"), absent(1200, "todo.draft")), false, "it didn't hold for 1s"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := l.RecognizeSignal(tc.rec, tc.signal)
+			if (len(res.Matches) == 1) != tc.match {
+				t.Fatalf("matches %d, want match=%v: %v %v", len(res.Matches), tc.match, res.Why, res.Unjudged)
+			}
+			has(t, res.Why, tc.why)
+		})
 	}
 }
 
@@ -237,16 +236,23 @@ esac
 	}
 }
 
-// withCorpusDir puts the session flag before a `--` terminator, so a name after
-// it stays positional and the flag is still a flag.
-func TestWithCorpusDirKeepsTheTerminatorLast(t *testing.T) {
-	got := strings.Join(withCorpusDir([]string{"browser", "storage", "get", "--", "--session"}, "/c"), " ")
-	if want := "browser storage get --sightmap-dir /c -- --session"; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-	got = strings.Join(withCorpusDir([]string{"browser", "eval", "x"}, "/c"), " ")
-	if want := "browser eval x --sightmap-dir /c"; got != want {
-		t.Errorf("got %q, want %q", got, want)
+// withCorpusDir puts the session flag where the caller says: at the end, or
+// before the positional arguments after a `--` terminator, so the name stays
+// positional and the flag is still a flag. A `--` that is itself a value
+// (`fill q --`) is no terminator: the caller never asked for the flag before it.
+func TestWithCorpusDirPutsTheFlagWhereTheCallerSays(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		at   int
+		want string
+	}{
+		{[]string{"browser", "storage", "get", "--", "--session"}, 3, "browser storage get --sightmap-dir /c -- --session"},
+		{[]string{"browser", "eval", "x"}, 3, "browser eval x --sightmap-dir /c"},
+		{[]string{"browser", "fill", "q", "--", "--clear"}, 5, "browser fill q -- --clear --sightmap-dir /c"},
+	} {
+		if got := strings.Join(withCorpusDir(tc.args, "/c", tc.at), " "); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
 	}
 }
 
@@ -276,6 +282,8 @@ func TestSettleDoesNotTreatFailedStorageReadsAsStable(t *testing.T) {
 type flakyStorage struct {
 	*storageBackend
 	fail, calls int
+	// storeAfter: something is stored under todo.draft once this long has passed.
+	storeAfter time.Duration
 }
 
 func (s *flakyStorage) Storage(name string) (string, bool, error) {
@@ -283,5 +291,105 @@ func (s *flakyStorage) Storage(name string) (string, bool, error) {
 	if s.calls <= s.fail {
 		return "", false, errors.New("storage is not readable on this page")
 	}
+	if s.storeAfter > 0 && !s.now.Before(time.Unix(2000, 0).Add(s.storeAfter)) {
+		s.store["todo.draft"] = "{}"
+	}
 	return s.storageBackend.Storage(name)
+}
+
+// A storage state in a signal the driver performs keeps `hold:` and `after:`:
+// "absent for 1s" fails when something is stored in the meantime, and a read
+// that fails on the way (a navigation) is tried again.
+func TestDriverHoldsAStorageState(t *testing.T) {
+	l := loadRun(t, "storage")
+	for _, tc := range []struct {
+		name    string
+		sig     string
+		store   func(f *fakeBackend) *flakyStorage
+		wantOK  bool
+		saw     string
+		elapsed time.Duration
+	}{
+		{"absent for the whole hold", "DraftStaysGone", func(f *fakeBackend) *flakyStorage {
+			return &flakyStorage{storageBackend: &storageBackend{fakeBackend: f, store: map[string]string{}}}
+		}, true, "", time.Second},
+		{"stored within the hold", "DraftStaysGone", func(f *fakeBackend) *flakyStorage {
+			return &flakyStorage{storageBackend: &storageBackend{fakeBackend: f, store: map[string]string{}}, storeAfter: 500 * time.Millisecond}
+		}, false, "todo.draft = ", 0},
+		{"failed reads are tried again", "DraftStaysGone", func(f *fakeBackend) *flakyStorage {
+			return &flakyStorage{storageBackend: &storageBackend{fakeBackend: f, store: map[string]string{}}, fail: 3}
+		}, true, "", time.Second},
+		{"reads that keep failing are the failure", "DraftStaysGone", func(f *fakeBackend) *flakyStorage {
+			return &flakyStorage{storageBackend: &storageBackend{fakeBackend: f, store: map[string]string{}}, fail: 1 << 20}
+		}, false, "not readable", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeBackend{}
+			b := tc.store(f)
+			r := newRunnerOn(l, b, f)
+			tr := r.Run(mustInvert(t, l, tc.sig, Options{}))
+			if tr.OK != tc.wantOK {
+				t.Fatalf("OK = %v, want %v: %+v", tr.OK, tc.wantOK, tr.Failure)
+			}
+			if !tc.wantOK {
+				has(t, tr.Failure.Saw+tr.Failure.Message, tc.saw)
+			}
+			if d := f.now.Sub(time.Unix(2000, 0)); d < tc.elapsed {
+				t.Errorf("finished after %v, before the %v hold", d, tc.elapsed)
+			}
+		})
+	}
+}
+
+// A record that holds no read of storage says why when it can: the last read
+// that failed, or that the driver can't read storage at all. The first is a
+// sightmap without `browser storage get`, not a capture.
+func TestRecordWithoutStorageReadsSaysWhy(t *testing.T) {
+	l := loadRun(t, "storage")
+	for _, tc := range []struct {
+		name string
+		page func(f *fakeBackend) Backend
+		want string
+	}{
+		{"every read fails", func(f *fakeBackend) Backend {
+			return &flakyStorage{storageBackend: &storageBackend{fakeBackend: f, store: map[string]string{}}, fail: 1 << 20}
+		}, "the last read failed: storage is not readable on this page"},
+		{"the driver can't read storage", func(f *fakeBackend) Backend { return f }, "the last read failed: this driver can't read web storage"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeBackend{}
+			c := &Checker{R: newRunnerOn(l, tc.page(f), f), Settle: 200 * time.Millisecond}
+			res := c.Run(l.CheckNamed("draft-is-saved"))
+			if res.Status != StatusError {
+				t.Fatalf("%s: %+v", res.Status, res.Problems)
+			}
+			var all []string
+			for _, p := range res.Problems {
+				all = append(all, p.Want, p.Saw)
+			}
+			has(t, strings.Join(all, "\n"), "a capture can't see web storage")
+			has(t, strings.Join(all, "\n"), tc.want)
+			// ...and the reason survives the record's wire form.
+			data, err := res.Record.MarshalJSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var back Record
+			if err := back.UnmarshalJSON(data); err != nil || back.StorageErr != res.Record.StorageErr || back.StorageErr == "" {
+				t.Errorf("round trip: %q vs %q, %v", back.StorageErr, res.Record.StorageErr, err)
+			}
+		})
+	}
+}
+
+// A long stored value is cut between characters: the report stays valid UTF-8.
+func TestClipTextCutsBetweenCharacters(t *testing.T) {
+	long := strings.Repeat("é", 200)
+	got := clipText(long, 120)
+	if !utf8.ValidString(got) || utf8.RuneCountInString(got) != 120 || !strings.HasSuffix(got, "…") {
+		t.Errorf("%q (%d runes)", got, utf8.RuneCountInString(got))
+	}
+	if got := clipText("short", 120); got != "short" {
+		t.Errorf("%q", got)
+	}
 }

@@ -481,6 +481,7 @@ func (c *Checker) startSampler(watches []Watch, rec *Record) *sampler {
 				t0 := time.Now()
 				rows, err := readWatch(b, w)
 				if err != nil {
+					rec.noteReadErr(w, err)
 					continue // the page may be mid-navigation: no sample
 				}
 				t1 := time.Now()
@@ -528,6 +529,7 @@ func (c *Checker) settle(watches []Watch, rec *Record, net0 int) {
 		for i, w := range watches {
 			rows, err := readWatch(r.B, w)
 			if err != nil {
+				rec.noteReadErr(w, err)
 				continue
 			}
 			cur[i], read[i] = rows, true
