@@ -21,8 +21,17 @@ type info struct {
 	caps   []*Capture
 	byName map[string]*Capture
 	yields []ResolvedYield
-	// causes: the pattern contains an event the driver performs.
+	// causes: the pattern contains an event the driver performs. ends is what
+	// the procedure has done when it has run through the pattern, which a caller
+	// carries on from.
 	causes bool
+	ends   cause
+	// endFrom is what the procedure has done when it has run through the
+	// pattern, for each state a caller can be in when it makes the call (indexed
+	// by cause): the planner reads the callee in the caller's context, so a
+	// navigate inside it is the driver's load or only observed by what came
+	// before it. ends is endFrom[causeNone].
+	endFrom [3]cause
 	// arms are the `as:` names of a `one:`'s branches, in order.
 	arms []string
 	refs []string
@@ -101,13 +110,13 @@ func (a *analyzer) cycle(ref *Node, target string) {
 }
 
 type wstate struct {
-	bound  map[string]*Capture
-	caused bool
-	rep    int
+	bound map[string]*Capture
+	cause cause
+	rep   int
 }
 
 func (s *wstate) clone() *wstate {
-	c := &wstate{caused: s.caused, rep: s.rep, bound: make(map[string]*Capture, len(s.bound))}
+	c := &wstate{cause: s.cause, rep: s.rep, bound: make(map[string]*Capture, len(s.bound))}
 	for k, v := range s.bound {
 		c.bound[k] = v
 	}
@@ -193,7 +202,7 @@ func (w *walker) stateOcc(s *State, n *Node, st *wstate, without bool) {
 		return
 	}
 	kind := CResult
-	if !st.caused {
+	if !st.cause.any() {
 		kind = CRead
 	}
 	source := "state " + s.Describe()
@@ -226,7 +235,7 @@ func (w *walker) walk(n *Node, st *wstate, without bool) {
 		}
 	case KOne, KAny:
 		base := st.clone()
-		caused := st.caused
+		merged := st.cause
 		labelled := false
 		for _, c := range n.Children {
 			if c.As != "" {
@@ -243,14 +252,14 @@ func (w *walker) walk(n *Node, st *wstate, without bool) {
 		for _, c := range n.Children {
 			b := base.clone()
 			w.walk(c, b, without)
-			caused = caused || b.caused
+			merged = merged.merge(b.cause)
 			for k, v := range b.bound {
 				if _, ok := st.bound[k]; !ok {
 					st.bound[k] = v
 				}
 			}
 		}
-		st.caused = caused
+		st.cause = merged
 	case KOpt:
 		w.walk(first(n.Children), st, without)
 	case KRep:
@@ -260,7 +269,7 @@ func (w *walker) walk(n *Node, st *wstate, without bool) {
 	case KSignal:
 		w.signalRef(n, st, without)
 	case KClick, KHover, KInput, KSubmit, KKey, KNavigate:
-		causedLeaf := causedNow(n.Kind, st.caused)
+		causedLeaf := causedNow(n.Kind, st.cause)
 		kind := CResult
 		if causedLeaf {
 			kind = CParam
@@ -274,7 +283,7 @@ func (w *walker) walk(n *Node, st *wstate, without bool) {
 			w.valOcc(n.Value, kind, n, st, src, without)
 		}
 		if causedLeaf && !without {
-			st.caused = true
+			st.cause = st.cause.after(n.Kind)
 		}
 	case KRequest, KResponse, KMessage, KAppear, KVanish:
 		w.queryOcc(n.Query, CResult, n, st, n.Describe(), without)
@@ -284,8 +293,8 @@ func (w *walker) walk(n *Node, st *wstate, without bool) {
 
 	if n.Kind != KState && n.Kind != KSignal && n.Kind != KClick && n.Kind != KHover && n.Kind != KInput && n.Kind != KSubmit && n.Kind != KKey && n.Kind != KNavigate && !n.Kind.isComposite() {
 		// events handled above; reload/back/forward/end cause
-		if causedNow(n.Kind, st.caused) && !without {
-			st.caused = true
+		if !without {
+			st.cause = st.cause.after(n.Kind)
 		}
 	}
 
@@ -359,9 +368,10 @@ func (w *walker) signalRef(n *Node, st *wstate, without bool) {
 			}
 			w.record(d)
 		}
-		if tgt.causes {
-			st.caused = true
-		}
+		// The callee is read from the state the caller is in, as the planner does:
+		// an action before the call stays one (a load inside the callee doesn't
+		// undo it), and a navigate inside it after an action is only observed.
+		st.cause = tgt.endFrom[st.cause]
 	}
 }
 
@@ -434,7 +444,11 @@ func (s *sink) unknownWith(pos Pos, target, key string, in *info, a *analyzer) {
 func (w *walker) finish() {
 	in := w.in
 	sg := in.sig
-	in.causes = w.causesAny(sg.Match, false)
+	for c := range in.endFrom {
+		in.endFrom[c] = w.causes(sg.Match, cause(c))
+	}
+	in.ends = in.endFrom[causeNone]
+	in.causes = in.ends.any()
 	if !sg.YieldsSet {
 		for _, c := range in.caps {
 			if c.Derived {
@@ -479,45 +493,35 @@ func (w *walker) finish() {
 	}
 }
 
-// causesAny reports whether the pattern contains an event the driver performs.
-func (w *walker) causesAny(n *Node, caused bool) bool {
-	_, c := w.causes(n, caused)
-	return c
-}
-
-// causes returns whether n (in a context where something was already caused or
-// not) performs a caused event, and the caused-so-far state afterwards.
-func (w *walker) causes(n *Node, before bool) (bool, bool) {
+// causes walks n from a context where the procedure has already done `before`,
+// and returns what it has done once n has run: before, unless n contains an
+// event the driver performs.
+func (w *walker) causes(n *Node, before cause) cause {
 	if n == nil {
-		return before, before
+		return before
 	}
 	switch n.Kind {
 	case KSeq, KNext, KEach:
 		c := before
 		for _, ch := range n.Children {
-			_, c = w.causes(ch, c)
+			c = w.causes(ch, c)
 		}
-		return c, c
+		return c
 	case KOne, KAny:
-		any := before
+		merged := before
 		for _, ch := range n.Children {
-			_, c := w.causes(ch, before)
-			any = any || c
+			merged = merged.merge(w.causes(ch, before))
 		}
-		return any, any
+		return merged
 	case KOpt, KRep:
-		_, c := w.causes(first(n.Children), before)
-		return c, c
+		return w.causes(first(n.Children), before)
 	case KSignal:
-		if t := w.a.infos[n.Name]; t != nil && t.causes {
-			return true, true
+		if t := w.a.infos[n.Name]; t != nil {
+			return t.endFrom[before]
 		}
-		return before, before
+		return before
 	}
-	if causedNow(n.Kind, before) {
-		return true, true
-	}
-	return before, before
+	return before.after(n.Kind)
 }
 
 // listArgs is how many leading arguments of a list built-in are lists.

@@ -169,7 +169,7 @@ type planner struct {
 	seen  bool                       // a caused event has been planned
 }
 
-type pstate struct{ caused bool }
+type pstate struct{ cause cause }
 
 func (st *pstate) clone() *pstate { c := *st; return &c }
 
@@ -418,9 +418,9 @@ func armName(c *Node, i int) string {
 }
 
 // performs says whether a subtree contains an event the driver performs,
-// given whether something was already caused before it (a navigation after a
-// caused event is that event's consequence, only observed).
-func (pl *planner) performs(n *Node, caused bool) bool {
+// given what was already done before it (a navigation after an action is that
+// action's consequence, only observed).
+func (pl *planner) performs(n *Node, so cause) bool {
 	if n == nil {
 		return false
 	}
@@ -429,15 +429,14 @@ func (pl *planner) performs(n *Node, caused bool) bool {
 		t := pl.l.r.infos[n.Name]
 		return t != nil && t.causes
 	case n.Kind.isComposite():
-		any := false
 		for _, c := range n.Children {
-			if pl.performs(c, caused || any) {
-				any = true
+			if pl.performs(c, so) {
+				return true
 			}
 		}
-		return any
+		return false
 	}
-	return causedNow(n.Kind, caused)
+	return causedNow(n.Kind, so)
 }
 
 // one inverts a `one:`. Over caused branches the caller's enum parameter
@@ -450,7 +449,7 @@ func (pl *planner) one(n *Node, f *Frame, path string, st *pstate) ([]*Step, err
 	causedBranches := false
 	for i, c := range n.Children {
 		names = append(names, armName(c, i))
-		if pl.performs(c, st.caused) {
+		if pl.performs(c, st.cause) {
 			causedBranches = true
 		}
 	}
@@ -484,7 +483,7 @@ func (pl *planner) one(n *Node, f *Frame, path string, st *pstate) ([]*Step, err
 			return nil, err
 		}
 		brs = append(brs, Branch{Name: names[i], Steps: steps})
-		after.caused = after.caused || bs.caused
+		after.cause = after.cause.merge(bs.cause)
 	}
 	*st = *after
 	return []*Step{{Op: OpRace, Path: path, Sig: f.Sig, Node: n, Frame: f, Branches: brs}}, nil
@@ -700,14 +699,12 @@ func (pl *planner) signalRef(n *Node, f *Frame, path string, st *pstate) ([]*Ste
 		binds = append(binds, b)
 	}
 	enter := &Step{Op: OpEnter, Path: path, Sig: f.Sig, Node: n, Frame: f, Child: child, CallName: n.Name, Binds: binds}
-	cst := &pstate{caused: st.caused}
+	cst := &pstate{cause: st.cause}
 	body, err := pl.walk(sg.Match, child, path, cst)
 	if err != nil {
 		return nil, err
 	}
-	if cst.caused {
-		st.caused = true
-	}
+	st.cause = cst.cause
 	leave := &Step{Op: OpLeave, Path: path, Sig: f.Sig, Node: n, Frame: f, Child: child, CallName: n.Name, Binds: binds}
 	for _, b := range binds {
 		if b.Val != nil && b.Val.Capture != "" {
@@ -726,14 +723,14 @@ func (pl *planner) leaf(n *Node, f *Frame, path string, st *pstate) ([]*Step, er
 		}
 	}
 	if n.Kind == KState {
-		s := &Step{Op: OpState, Path: path, Sig: f.Sig, Node: n, Frame: f, Pre: !st.caused}
+		s := &Step{Op: OpState, Path: path, Sig: f.Sig, Node: n, Frame: f, Pre: !st.cause.any()}
 		if err := pl.useCaptures(n, f, path, false); err != nil {
 			return nil, err
 		}
 		markAll()
 		return []*Step{s}, nil
 	}
-	if causedNow(n.Kind, st.caused) {
+	if causedNow(n.Kind, st.cause) {
 		switch n.Kind {
 		case KSubmit, KEnd:
 			return nil, fmt.Errorf("%s: `%s:` can't be performed by the CLI driver (use click or key)", path, n.Kind)
@@ -751,7 +748,7 @@ func (pl *planner) leaf(n *Node, f *Frame, path string, st *pstate) ([]*Step, er
 				return nil, fmt.Errorf("%s: the parameters violate `where: %s`", path, n.Where.Raw)
 			}
 		}
-		st.caused = true
+		st.cause = st.cause.after(n.Kind)
 		pl.seen = true
 		return []*Step{{Op: OpAct, Path: path, Sig: f.Sig, Node: n, Frame: f, Caused: true}}, nil
 	}

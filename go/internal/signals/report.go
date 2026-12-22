@@ -33,8 +33,9 @@ type envEval struct {
 }
 
 type obsKey struct {
-	name             string
-	caused, optional bool
+	name     string
+	caused   cause
+	optional bool
 }
 
 func newEnvEval(r *resolver, e *Environment) *envEval {
@@ -159,7 +160,7 @@ func (e *envEval) invert(root *Node) Verdict {
 	if len(e.env.Causes) == 0 {
 		return no("causes nothing")
 	}
-	r, _ := e.inv(root, false, false)
+	r, _ := e.inv(root, causeNone, false)
 	if r.ok && !r.acts {
 		return no("nothing to cause: the pattern has no event the driver performs")
 	}
@@ -181,10 +182,10 @@ func dedupe(xs []string) []string {
 	return out
 }
 
-// inv inverts a node; `caused` is whether the procedure has already caused
+// inv inverts a node; `caused` is what the procedure has already done
 // something, and `optional` whether this part is one the policy may skip.
 // It returns the result and the caused-so-far state afterwards.
-func (e *envEval) inv(n *Node, caused, optional bool) (inv, bool) {
+func (e *envEval) inv(n *Node, caused cause, optional bool) (inv, cause) {
 	if n == nil {
 		return inv{ok: true}, caused
 	}
@@ -213,7 +214,7 @@ func (e *envEval) inv(n *Node, caused, optional bool) (inv, bool) {
 				out.ok = true
 				out.acts = out.acts || r.acts
 				out.notes = append(out.notes, r.notes...)
-				after = after || c
+				after = after.merge(c)
 			} else {
 				for _, rs := range r.reasons {
 					out.reasons = append(out.reasons, fmt.Sprintf("branch %s: %s", label, rs))
@@ -277,12 +278,16 @@ func (e *envEval) inv(n *Node, caused, optional bool) (inv, bool) {
 		} else {
 			out.acts = true
 			out.notes = append(out.notes, c.Invert.Notes...)
-			caused = true
+			end := causeAct
+			if t := e.r.infos[n.Name]; t != nil {
+				end = t.endFrom[caused]
+			}
+			caused = end
 		}
 	default:
 		out = e.leaf(n, caused, optional)
 		if out.acts && out.ok {
-			caused = true
+			caused = caused.after(n.Kind)
 		}
 	}
 	// `without:` over observed events is an assertion, over caused events a
@@ -307,7 +312,7 @@ func (e *envEval) inv(n *Node, caused, optional bool) (inv, bool) {
 // observesOnly says whether the named signal inverts cleanly but performs
 // nothing: an assertion a procedure can embed. It returns the inversion, whose
 // notes the embedding procedure keeps.
-func (e *envEval) observesOnly(name string, caused, optional bool) (inv, bool) {
+func (e *envEval) observesOnly(name string, caused cause, optional bool) (inv, bool) {
 	sg := e.r.sigs[name]
 	if sg == nil || sg.Match == nil || sg.Cyclic || e.busy[name] {
 		return inv{}, false
@@ -325,7 +330,7 @@ func (e *envEval) observesOnly(name string, caused, optional bool) (inv, bool) {
 }
 
 // leaf inverts a single event or state.
-func (e *envEval) leaf(n *Node, caused, optional bool) inv {
+func (e *envEval) leaf(n *Node, caused cause, optional bool) inv {
 	out := inv{ok: true}
 	if n.Kind == KState {
 		if tok, what, ok := observeToken(n); ok && !e.observes(tok) {
