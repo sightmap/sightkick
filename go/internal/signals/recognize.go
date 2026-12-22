@@ -206,6 +206,9 @@ type Watch struct {
 // is in, and the rows under the bound row are picked when it is judged. The
 // field names the nearest enclosing component of that name, so such an
 // ancestor's name must be the only one of its kind in the chain.
+// A sample reads the nearest enclosing component, while the driver's query
+// matches any enclosing one, so the same component nested on the page isn't
+// covered: with nested rows recognition can miss what the driver would match.
 func watchKey(q *Query) (key string, props []string, ok bool) {
 	if q == nil || len(q.Parts) == 0 {
 		return "", nil, false
@@ -284,8 +287,11 @@ func unsampleReason(q *Query) string {
 			return "an index (`#N`) with a capture above the last component can't be told from a sample"
 		case slices.ContainsFunc(part.Preds, func(pr QPred) bool { return isComputed(pr.Prop) }):
 			return fmt.Sprintf("a computed read (`style:`, `box:`) on %s, which carries a capture, can't be taken off its descendants", part.Name)
-		default:
-			return fmt.Sprintf("%s carries a capture and another component above the last is also %s, so `%s.property` couldn't say which", part.Name, part.Name, part.Name)
+		}
+		for j, other := range q.Parts[:last] {
+			if j != i && other.Name == part.Name {
+				return fmt.Sprintf("%s carries a capture and another component above the last is also %s, so `%s.property` couldn't say which", part.Name, part.Name, part.Name)
+			}
 		}
 	}
 	return "its predicates can't be read from a sample"
@@ -308,7 +314,7 @@ func ancestorSampled(part QPart) bool {
 // as one component's.
 func rowQuery(q *Query) *Query {
 	n := len(q.Parts) - 1
-	preds := append([]QPred(nil), q.Parts[n].Preds...)
+	preds := slices.Clone(q.Parts[n].Preds)
 	for _, part := range q.Parts[:n] {
 		if !ancestorSampled(part) {
 			continue
@@ -1774,17 +1780,24 @@ func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) ([]*mctx, string) {
 	if st.Form == SStorage {
 		return m.judgeStorage(n, o, c)
 	}
+	// A negated state is exempt from the ancestor check, and errs toward
+	// holding: sightmap omits an empty property, so a negation can be true while
+	// every remaining row lacks the ancestor's property, and a sample that never
+	// read it looks just the same. For such a sample (a recording from a
+	// sightmap that can't read `Component.property`) no row matches, so the
+	// negation holds: a guess, in the unsafe direction, where a non-negated state
+	// is no match.
 	if why := ancestorsUnread(st.Query, o.Rows); why != "" && !st.Negate {
 		return nil, why
 	}
 	if st.Form == SList {
-		// The sample holds every row of the last component: the list is the
-		// rows its predicates select (and those of the ancestors the sample reads, as
-		// rowQuery says). Each predicate's value is resolved once,
-		// before any row is read, as the driver's query is (a capture nothing
-		// bound, or a list where a value is wanted, is an error whatever the
-		// page showed). Computed predicates are refused, as the driver refuses
-		// them: they are read off a record, not off a sampled row.
+		// The sample holds every row of the last component: the list is the rows its
+		// predicates select (and those of the ancestors the sample reads, as rowQuery
+		// says). Each predicate's value is resolved once, before any row is read, as
+		// the driver's query is (a capture nothing bound, or a list where a value is
+		// wanted, is an error whatever the page showed). Computed predicates are
+		// refused, as the driver refuses them: they are read off a record, not off a
+		// sampled row.
 		type want struct {
 			pr  QPred
 			val string

@@ -331,6 +331,8 @@ func TestStatesThatCantBeSampled(t *testing.T) {
 		"IndexUnderCapture": "an index",
 		"StyleUnderCapture": "a computed read",
 		"TwoRowsAbove":      "also TodoItem",
+		// The first capture-carrying part above is fine; the computed read below it is the cause.
+		"StyleBelowAnotherCapture": "a computed read",
 	} {
 		why := strings.Join(l.CanJudge(&Node{Kind: KSignal, Name: sig}), "\n")
 		has(t, why, "can't be sampled")

@@ -71,6 +71,14 @@ signals:
         - state: 'TodoItem[id=$id][style:color=red] TodoText'
         - click: 'TodoItem[id=$id] TodoCheckbox'
 
+  # The refusal names the component that is the cause, not the first one above
+  # that carries a capture.
+  - name: StyleBelowAnotherCapture
+    match:
+      seq:
+        - state: 'ListStatus[status=$s] TodoItem[id=$id][style:color=red] TodoText'
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+
   - name: TwoRowsAbove
     match:
       seq:

@@ -84,17 +84,21 @@ func TestRecognizeListUnderABoundAncestor(t *testing.T) {
 			ob("TodoItem", 0, row("id", "i1"), row("id", "i2")),
 			ob("TodoItem TodoText", 0, under("i1", "Seed"), under("i2", "Buy"), under("i3", "Walk")))
 	}
-	if res := l.RecognizeSignal(sample(click(t, 100, `TodoItem[id="i2"] TodoCheckbox`)), "TextsUnderTheClickedRow"); len(res.Matches) != 1 {
-		t.Fatalf("under i2 there is Buy alone: %v %v", res.Why, res.Unjudged)
-	}
-	res := l.RecognizeSignal(sample(click(t, 100, `TodoItem[id="i1"] TodoCheckbox`)), "TextsUnderTheClickedRow")
-	if len(res.Matches) != 0 || len(res.Unjudged) != 0 {
-		t.Fatalf("under i1 there is Seed, not Buy: %+v", res)
-	}
-	// Unfiltered, i1's rows would be all three texts and i2's the same: the
-	// list under each row is what tells them apart.
-	if res := l.RecognizeSignal(sample(click(t, 100, `TodoItem[id="i3"] TodoCheckbox`)), "TextsUnderTheClickedRow"); len(res.Matches) != 0 {
-		t.Fatalf("a row the page doesn't list: %+v", res.Matches)
+	// Unfiltered, i1's rows would be all three texts and i2's the same: the list
+	// under each row is what tells them apart.
+	for _, c := range []struct {
+		id      string
+		matches int
+		why     string
+	}{
+		{"i2", 1, "under i2 there is Buy alone"},
+		{"i1", 0, "under i1 there is Seed, not Buy"},
+		{"i3", 0, "a row the page doesn't list"},
+	} {
+		res := l.RecognizeSignal(sample(click(t, 100, `TodoItem[id="`+c.id+`"] TodoCheckbox`)), "TextsUnderTheClickedRow")
+		if len(res.Matches) != c.matches || len(res.Unjudged) != 0 {
+			t.Errorf("%s: %s: %+v (%s)", c.id, c.why, res, res.Why)
+		}
 	}
 }
 
