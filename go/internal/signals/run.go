@@ -125,7 +125,7 @@ func (r *Runner) Run(p *Plan) *Trace {
 // only answer if it was watching before the navigation.
 func usesHistory(steps []*Step) bool {
 	for _, s := range steps {
-		if s.Op == OpState && s.Node.State != nil && s.Node.State.Form == SHistory || usesHistory(s.Children) {
+		if (s.Op == OpState && s.Node.State != nil && s.Node.State.Form == SHistory) || usesHistory(s.Children) {
 			return true
 		}
 		for _, b := range s.Branches {

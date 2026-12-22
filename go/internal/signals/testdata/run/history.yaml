@@ -27,3 +27,28 @@ signals:
         - navigate: TodoList
         - state: {history: replaced}
           negate: true
+
+  # `hold:` and `after:` keep their meaning on a history state: it stays so for
+  # a while, or doesn't hold before then.
+  - name: LoadStaysUnreplaced
+    match:
+      seq:
+        - navigate: TodoList
+        - state: {history: replaced}
+          negate: true
+          hold: 1s
+
+  - name: LoadReplacesHeld
+    match:
+      seq:
+        - navigate: TodoList
+        - state: {history: replaced}
+          hold: 300ms
+
+  - name: LoadReplacesAfter
+    match:
+      seq:
+        - navigate: TodoList
+        - state: {history: replaced}
+          after: 200ms
+          within: 1s

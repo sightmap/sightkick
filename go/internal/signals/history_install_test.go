@@ -3,6 +3,7 @@ package signals
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,31 +13,45 @@ import (
 // long-lived browser must not register the history watcher again: each copy
 // would run at every document.
 
-// fakeSession is a `sightmap` that logs its calls and remembers the persisted
-// scripts the way the daemon does: `inject --persist` adds one (and, as the
-// daemon does, runs it in the current page), and `eval` of the watcher's marker
-// answers true once a script that defines it has been registered.
+// fakeSession is a `sightmap` that logs its calls and keeps the daemon's two
+// kinds of state apart: the persisted scripts (`inject --persist` adds one,
+// `inject --list` shows them one to a line, and `inject --remove` drops them
+// all) and the current page, which keeps the variable of a watcher that has
+// run in it (the daemon runs a script it persists in the current page, and the
+// page keeps the variable after the script is removed).
 type fakeSession struct {
 	t    *testing.T
 	bin  string
 	dir  string
 	list string // the file of persisted scripts' sources
+	page string // exists once a watcher has run in the current page
 	log  string
 }
 
 func newFakeSession(t *testing.T) *fakeSession {
 	t.Helper()
 	dir := t.TempDir()
-	f := &fakeSession{t: t, bin: filepath.Join(dir, "sightmap"), dir: dir, list: filepath.Join(dir, "scripts"), log: filepath.Join(dir, "calls")}
+	f := &fakeSession{t: t, bin: filepath.Join(dir, "sightmap"), dir: dir, list: filepath.Join(dir, "scripts"), page: filepath.Join(dir, "page"), log: filepath.Join(dir, "calls")}
 	script := fmt.Sprintf(`#!/bin/sh
 S=%q
+P=%q
 echo "$1 $2 $3" >> %q
 if [ "$2" = eval ]; then
-  if grep -q %s "$S" 2>/dev/null; then echo true; else echo false; fi
+  if [ -e "$P" ]; then echo true; else echo false; fi
+elif [ "$2" = inject ] && [ "$3" = --list ]; then
+  if [ -s "$S" ]; then
+    n=0
+    while read -r line; do n=$((n+1)); echo "script-$n  (${#line} bytes, 1 tab(s))"; done < "$S"
+  else
+    echo "No persisted scripts."
+  fi
+elif [ "$2" = inject ] && [ "$3" = --remove ]; then
+  : > "$S"
 elif [ "$2" = inject ] && [ "$3" = --persist ]; then
   printf '%%s\n' "$4" >> "$S"
+  if printf '%%s' "$4" | grep -q %s; then : > "$P"; fi
 fi
-`, f.list, f.log, historyVar)
+`, f.list, f.page, f.log, historyVar)
 	if err := os.WriteFile(f.bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -98,5 +113,51 @@ func TestHistoryWatcherWhenTheProbeFails(t *testing.T) {
 	}
 	if n := f.persisted(); n != 1 {
 		t.Errorf("registered %d times", n)
+	}
+}
+
+// `sightkick browser` clears the session's persisted scripts, but a page that
+// already ran the watcher keeps its variable: the marker alone is not a
+// registration, so the watcher is registered again.
+func TestHistoryWatcherIsRegisteredWhenOnlyTheMarkerRemains(t *testing.T) {
+	f := newFakeSession(t)
+	if err := f.backend().WatchHistory(); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(f.bin, "browser", "inject", "--remove").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if err := f.backend().WatchHistory(); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.persisted(); n != 2 {
+		t.Errorf("registered %d times, want the second run to register again", n)
+	}
+}
+
+// A document the watcher joins late (it runs in the current one too) may have
+// had its entry replaced already: it starts with nothing seen, not with the
+// push of a normal load. Run for real, in node, with a page standing in.
+func TestHistoryWatcherSeedsOnlyAtDocumentStart(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	for _, tc := range []struct{ readyState, want string }{
+		{"loading", "pushed"},
+		{"complete", ""},
+	} {
+		src := fmt.Sprintf(`const window = {};
+const document = {readyState: %q};
+const performance = {getEntriesByType: () => [{type: 'navigate'}]};
+%s
+process.stdout.write(JSON.stringify(window.%s));`, tc.readyState, "const navigation = undefined;\n"+historyScript, historyVar)
+		out, err := exec.Command(node, "-e", src).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v: %s", tc.readyState, err, out)
+		}
+		if got := string(out); got != fmt.Sprintf("%q", tc.want) {
+			t.Errorf("readyState %s: the watcher starts with %s, want %q", tc.readyState, got, tc.want)
+		}
 	}
 }

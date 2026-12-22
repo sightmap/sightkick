@@ -444,13 +444,15 @@ const historyVar = "__sightkickNavigation"
 // `currententrychange`, whatever the app called. A new document gets no such
 // event for its own entry, so it starts from how it was loaded (the navigation
 // timing type); `location.replace` and `assign` look alike there, and read as
-// a push. It is idempotent: the session runs it in the current document as
-// well as at the start of every later one.
+// a push. A document the script joins late (the session also runs it in the
+// current one) is past that point, and the app may already have replaced its
+// entry, so it starts with nothing seen. The script is idempotent.
 const historyScript = `(() => {
   if (window.` + historyVar + ` !== undefined) return;
   const names = {push: 'pushed', replace: 'replaced', reload: 'reloaded', traverse: 'traversed'};
   const loaded = (performance.getEntriesByType('navigation')[0] || {}).type;
-  window.` + historyVar + ` = {navigate: 'pushed', reload: 'reloaded', back_forward: 'traversed'}[loaded] || 'pushed';
+  window.` + historyVar + ` = document.readyState !== 'loading' ? '' :
+    {navigate: 'pushed', reload: 'reloaded', back_forward: 'traversed'}[loaded] || 'pushed';
   if (window.navigation) navigation.addEventListener('currententrychange', (e) => {
     if (names[e.navigationType]) window.` + historyVar + ` = names[e.navigationType];
   });
@@ -480,16 +482,34 @@ func (b *CLIBackend) WatchHistory() error {
 	return nil
 }
 
-// historyPersisted says whether the session's watcher is already running, by
-// the marker the watcher itself leaves in the page: the variable it keeps the
-// last navigation in. `inject --list` can't say (it shows an id and a size, not
-// the source, and a user's script can have any size), but a registered watcher
-// has run in the current document, so the page answers. The watcher is
-// idempotent, so a probe that can't tell reads as "not there" and registering
-// again costs nothing but one more no-op run per document.
+// historyPersisted says whether the session's watcher is already registered.
+// `inject --list` shows an id and a size, not the source, so it can't name the
+// watcher, but it can say the session persists nothing at all: a page keeps the
+// variable the watcher leaves after `sightkick browser` clears the session's
+// scripts, and that marker alone would claim a registration that is gone. So the
+// session must list a script, and the page must show the marker (the variable
+// the watcher keeps the last navigation in, left by a registered watcher in the
+// current document). The watcher is idempotent, so a probe that can't tell
+// reads as "not there" and registering again costs nothing but one more no-op
+// run per document.
 func (b *CLIBackend) historyPersisted() bool {
-	so, _, code, err := b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "window."+historyVar+" !== undefined")
-	return err == nil && code == 0 && strings.Trim(strings.TrimSpace(lastLine(so)), `"`) == "true"
+	// One line per script: "<id>  (N bytes, M tab(s))", else "No persisted scripts."
+	so, _, code, err := b.run(cmdLimit, "browser", "inject", "--list")
+	if err != nil || code != 0 || !strings.Contains(so, "byte") {
+		return false
+	}
+	so, _, code, err = b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "window."+historyVar+" !== undefined")
+	return err == nil && code == 0 && evalString(so) == "true"
+}
+
+// evalString is the value `browser eval` printed on its last line, without the
+// quotes it puts around a string.
+func evalString(so string) string {
+	line := strings.TrimSpace(lastLine(so))
+	if u, err := strconv.Unquote(line); err == nil {
+		return u
+	}
+	return line
 }
 
 // LastNavigation implements Historian.
@@ -501,7 +521,7 @@ func (b *CLIBackend) LastNavigation() (string, error) {
 	if code != 0 {
 		return "", errors.New(se)
 	}
-	return strings.Trim(strings.TrimSpace(lastLine(so)), `"`), nil
+	return evalString(so), nil
 }
 
 // Expect implements Backend.
