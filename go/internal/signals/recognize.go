@@ -1780,14 +1780,16 @@ func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) ([]*mctx, string) {
 	if st.Form == SStorage {
 		return m.judgeStorage(n, o, c)
 	}
-	// A negated state is exempt from the ancestor check, and errs toward
-	// holding: sightmap omits an empty property, so a negation can be true while
-	// every remaining row lacks the ancestor's property, and a sample that never
-	// read it looks just the same. For such a sample (a recording from a
-	// sightmap that can't read `Component.property`) no row matches, so the
-	// negation holds: a guess, in the unsafe direction, where a non-negated state
-	// is no match.
-	if why := ancestorsUnread(st.Query, o.Rows); why != "" && !st.Negate {
+	// A sample whose rows never carry a property of an ancestor the query reads
+	// (a recording from a sightmap that can't read `Component.property`, or none
+	// of the rows under such an ancestor) selects nothing. For a state that is
+	// no match; for a negation it would be a pass, a guess in the unsafe
+	// direction, so the negation is unobserved: "nothing matches" can't be shown
+	// by a sample that never read what it would match on.
+	if why := ancestorsUnread(st.Query, o.Rows); why != "" {
+		if st.Negate {
+			m.note(&m.unseen, fmt.Sprintf("%s: %s, so \"nothing matches\" can't be shown", st.Describe(), why))
+		}
 		return nil, why
 	}
 	if st.Form == SList {

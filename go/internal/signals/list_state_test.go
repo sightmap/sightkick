@@ -64,6 +64,34 @@ func TestListStateEmptyPredicateSelectsEmptyOrAbsent(t *testing.T) {
 	has(t, commands(tr), `click TodoItem[id="i2"] TodoCheckbox`)
 }
 
+// A negation judged over a sample that never read the bound ancestor's
+// properties is unobserved, not a pass: "no delete button under that row" can't
+// be shown by rows that don't say which row they are under (a recording from a
+// sightmap that can't read `TodoItem.id`).
+func TestRecognizeNegatedStateOverASampleThatNeverReadTheAncestor(t *testing.T) {
+	l := loadRun(t, "lists")
+	click := click(t, 100, `TodoItem[id="i1"] TodoCheckbox`)
+	for _, c := range []struct {
+		name    string
+		rows    []map[string]string
+		matches int
+		unseen  bool
+	}{
+		{"rows that don't say what they are under", []map[string]string{row("text", "x")}, 0, true},
+		{"rows under another item", []map[string]string{row("TodoItem.id", "i2")}, 1, false},
+		{"no rows at all", nil, 1, false},
+	} {
+		r := rec([]*Event{click}, ob("TodoItem", 0, row("id", "i1"), row("id", "i2")), ob("TodoItem TodoDeleteButton", 0, c.rows...))
+		res := l.RecognizeSignal(r, "NoDeleteUnderTheRow")
+		if len(res.Matches) != c.matches || (len(res.Unjudged) > 0) != c.unseen {
+			t.Errorf("%s: matches = %d, unjudged = %v; want %d, unobserved = %v (%s)", c.name, len(res.Matches), res.Unjudged, c.matches, c.unseen, res.Why)
+		}
+		if c.unseen {
+			has(t, strings.Join(res.Unjudged, "\n"), "can't be shown")
+		}
+	}
+}
+
 // A list under an ancestor a step before bound (`TodoItem[group=$group]
 // TodoIcon`) is the descendants of the rows that capture selects. The sample
 // is every TodoText with the row it is in; the capture the click pins picks the
