@@ -696,6 +696,7 @@ func (p *parser) node(n *yaml.Node, path string) *Node {
 		if s, ok := p.str(v, join(path, "where"), "`where`"); ok {
 			nd.Where = p.expr(s, p.pos(v, join(path, "where")))
 		}
+		p.refuseNegatedWhere(nd, m.pos("where"))
 	}
 	if v, ok := m.take("gate"); ok {
 		if !causableKinds[kind] {
