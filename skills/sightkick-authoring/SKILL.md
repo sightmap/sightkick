@@ -334,6 +334,25 @@ watch` does not record: it samples state, not the pointer. A recorder that logs 
 them; one that doesn't leaves a hover-led signal with no natural instance, never a failure. A
 hover a pattern doesn't name doesn't interrupt a drive the way another click does.
 
+**Click at a point** is `click: QUERY` with `at: {x, y}`, for an element whose center is covered (a
+full-window backdrop under a centred card). `x` and `y` are fractions of the element's box from its
+top left, 0 to 1, so `at: {x: 0.05, y: 0.95}` is near its bottom left corner; without `at:` a click
+lands on the center. This `at:` sits on a `click:` step and is a point, not the `{at: VIEW}` state
+form (which says which view a state holds in). The CLI driver reads the box (`sightmap browser get
+--props left,top,width,height`, sightmap CLI v0.41.0 or newer), picks a whole pixel inside it, and
+clicks it with `sightmap browser click --x --y`; an iOS environment can't, since lint says a device
+has no point to click. The box is read just before the click, so a target still animating in can
+move in between: give the step a `gate:` on a state that holds once the page has settled.
+
+```yaml
+- name: DismissModal
+  match:
+    seq:
+      - click: Backdrop
+        at: {x: 0.05, y: 0.95}
+        gate: 'CheckoutDialog[open=true]'
+```
+
 **A precondition** is a state a check starts from, in the signal grammar. It may capture and extend
 another:
 

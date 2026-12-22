@@ -1055,7 +1055,7 @@ func (p *parser) point(v *yaml.Node, path string) *Point {
 			continue
 		}
 		f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-		if err != nil || f < 0 || f > 1 || f != f {
+		if err != nil || !(f >= 0 && f <= 1) { // written so NaN is rejected too
 			p.sink.errorf(p.pos(kv, join(path, k.key)), "node.at", "`at: {%s: %s}` is not a fraction of the element's box from 0 to 1", k.key, s)
 			ok = false
 			continue

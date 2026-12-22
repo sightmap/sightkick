@@ -5,7 +5,10 @@
 // signal, and nothing here reaches the IR or the runtime.
 package signals
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // Kind is the head of a pattern node: an operator, a signal reference, an event
 // or a state.
@@ -68,17 +71,17 @@ func (k Kind) isComposite() bool {
 
 // Node is one element of a pattern. Which fields are set depends on Kind:
 //
-//		seq next each one any  Children
-//		opt rep                Children (exactly one); rep also Min, Max
-//		signal                 Name, With
-//	   click hover            Query (click also At)
-//	   input submit           Query (input also Value)
-//		appear vanish          Query
-//		key                    Name (the key), In
-//		navigate               Query (a view, or *)
-//		request response       Query (a request, or *)
-//		message                Query (a message, or *)
-//		state                  State
+//	seq next each one any  Children
+//	opt rep                Children (exactly one); rep also Min, Max
+//	signal                 Name, With
+//	click hover            Query (click also At)
+//	input submit           Query (input also Value)
+//	appear vanish          Query
+//	key                    Name (the key), In
+//	navigate               Query (a view, or *)
+//	request response       Query (a request, or *)
+//	message                Query (a message, or *)
+//	state                  State
 //
 // The modifiers (As, Within, After, Hold, Where, Gate, Without) may sit on any
 // node they make sense for.
@@ -120,7 +123,11 @@ func (n *Node) Describe() string {
 	case n.Kind == KState && n.State != nil:
 		return "state: " + n.State.Describe()
 	case n.Query != nil:
-		return string(n.Kind) + ": " + n.Query.Raw
+		d := string(n.Kind) + ": " + n.Query.Raw
+		if n.At != nil {
+			d += fmt.Sprintf(" at (%g, %g)", n.At.X, n.At.Y)
+		}
+		return d
 	}
 	return string(n.Kind)
 }

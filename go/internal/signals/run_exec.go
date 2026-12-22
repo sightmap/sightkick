@@ -295,9 +295,12 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 func (r *Runner) pointIn(qs string, at *Point) (x, y int, err error) {
 	rows, err := r.B.Get(qs, []string{"left", "top", "width", "height"})
 	if err != nil {
-		return 0, 0, fmt.Errorf("%w (a point click reads the element's box with `browser get --props left,top,width,height`, which needs sightmap CLI v0.41.0 or newer)", err)
+		return 0, 0, err
 	}
-	if len(rows) != 1 {
+	switch {
+	case len(rows) == 0:
+		return 0, 0, &failure{want: qs + " to be one element to click at a point in", saw: "no match"}
+	case len(rows) > 1:
 		return 0, 0, &failure{want: qs + " to be one element to click at a point in", saw: fmt.Sprintf("%d matches (add a predicate or #N)", len(rows))}
 	}
 	var box [4]float64

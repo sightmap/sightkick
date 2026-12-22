@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,8 +9,8 @@ import (
 )
 
 // `click: Q` with `at: {x, y}` clicks a point in Q's box, given as fractions of
-// its width and height from the top left (dok §2, events): a backdrop under a
-// centred card has no clickable center.
+// its width and height from the top left: a backdrop under a centred card has
+// no clickable center.
 
 // pointBackend is a session that can click at a point and knows where the
 // target sits.
@@ -40,59 +41,54 @@ func newPointBackend() *pointBackend {
 	return b
 }
 
+// Where a point click lands: the wanted pixel in the box, kept inside it. A box
+// that begins part-way into a pixel is clicked inside it, not on its neighbour
+// (0 across a box at 100.75 is pixel 101).
 func TestClickAtAPointInTheBox(t *testing.T) {
-	l := loadRun(t, "click-at")
-	b := newPointBackend()
-	var got *Event
-	r := newRunnerOn(l, b, b.fakeBackend)
-	r.OnAct = func(e *Event) { got = e }
-	tr := r.Run(mustInvert(t, l, "ClickTheCorner", Options{}))
-	if !tr.OK {
-		t.Fatalf("failed: %+v", tr.Failure)
-	}
-	// 5% across a box at 100 wide 200, 95% down one at 50 tall 100.
-	if len(b.clicks) != 1 || b.clicks[0] != [2]int{110, 145} {
-		t.Errorf("clicks = %v", b.clicks)
-	}
-	for _, c := range b.fakeBackend.cmds {
-		if strings.HasPrefix(c, "click ") {
-			t.Errorf("the center click must not also happen: %q", c)
-		}
-	}
-	// The record carries it as a click on the element, as a recording would.
-	if got == nil || got.Kind != KClick || got.Target == nil || got.Target.Parts[0].Name != "AddButton" {
-		t.Errorf("event = %+v", got)
+	std := map[string]string{"left": "100", "top": "50", "width": "200", "height": "100"}
+	for _, c := range []struct {
+		name, signal string
+		box          map[string]string
+		want         [2]int
+	}{
+		// 5% across a box 200 wide at 100, 95% down one 100 tall at 50.
+		{"inside", "ClickTheCorner", std, [2]int{110, 145}},
+		// x: 1 is the last pixel of 100..300, y: 0 the first of 50..150.
+		{"far edge", "ClickTheEnd", std, [2]int{299, 50}},
+		// x: 101 is the first whole pixel in 100.75..141.25; y: half of 50.2..60.2 is 55.2.
+		{"fractional box", "ClickTheNearEdge", map[string]string{"left": "100.75", "top": "50.2", "width": "40.5", "height": "10"}, [2]int{101, 55}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := loadRun(t, "click-at")
+			b := newPointBackend()
+			b.box = c.box
+			var got *Event
+			r := newRunnerOn(l, b, b.fakeBackend)
+			r.OnAct = func(e *Event) { got = e }
+			tr := r.Run(mustInvert(t, l, c.signal, Options{}))
+			if !tr.OK {
+				t.Fatalf("failed: %+v", tr.Failure)
+			}
+			if len(b.clicks) != 1 || b.clicks[0] != c.want {
+				t.Errorf("clicks = %v, want %v", b.clicks, c.want)
+			}
+			for _, cmd := range b.fakeBackend.cmds {
+				if strings.HasPrefix(cmd, "click ") {
+					t.Errorf("the center click must not also happen: %q", cmd)
+				}
+			}
+			// The record carries it as a click on the element, as a recording would.
+			if got == nil || got.Kind != KClick || got.Target == nil || got.Target.Parts[0].Name != "AddButton" {
+				t.Errorf("event = %+v", got)
+			}
+		})
 	}
 }
 
-func TestClickAtTheFarEdgeStaysInsideTheBox(t *testing.T) {
+// A box with no whole pixel in it can't be clicked at a point.
+func TestClickAtABoxWithNoWholePixelFails(t *testing.T) {
 	l := loadRun(t, "click-at")
 	b := newPointBackend()
-	if tr := newRunnerOn(l, b, b.fakeBackend).Run(mustInvert(t, l, "ClickTheEnd", Options{})); !tr.OK {
-		t.Fatalf("failed: %+v", tr.Failure)
-	}
-	// x: 1 is the last pixel of 100..300, y: 0 the first of 50..150.
-	if len(b.clicks) != 1 || b.clicks[0] != [2]int{299, 50} {
-		t.Errorf("clicks = %v", b.clicks)
-	}
-}
-
-// A box that begins part-way into a pixel is clicked inside it, not on its
-// neighbour: 0 across a box at 100.75 is pixel 101, and a box with no whole
-// pixel in it can't be clicked at a point.
-func TestClickAtStaysInsideAFractionalBox(t *testing.T) {
-	l := loadRun(t, "click-at")
-	b := newPointBackend()
-	b.box = map[string]string{"left": "100.75", "top": "50.2", "width": "40.5", "height": "10"}
-	if tr := newRunnerOn(l, b, b.fakeBackend).Run(mustInvert(t, l, "ClickTheNearEdge", Options{})); !tr.OK {
-		t.Fatalf("failed: %+v", tr.Failure)
-	}
-	// x: 101 is the first whole pixel in 100.75..141.25; y: half of 50.2..60.2 is 55.2.
-	if len(b.clicks) != 1 || b.clicks[0] != [2]int{101, 55} {
-		t.Errorf("clicks = %v, want (101,55)", b.clicks)
-	}
-
-	b = newPointBackend()
 	b.box = map[string]string{"left": "100.2", "top": "50", "width": "0.5", "height": "10"}
 	tr := newRunnerOn(l, b, b.fakeBackend).Run(mustInvert(t, l, "ClickTheNearEdge", Options{}))
 	if tr.OK || len(b.clicks) != 0 {
@@ -113,6 +109,28 @@ func TestClickAtSaysWhichSightmapItNeeds(t *testing.T) {
 	has(t, tr.Failure.Message+tr.Failure.Want+tr.Failure.Saw, "v0.41.0")
 }
 
+// A read that fails for its own reason (a timeout, a lost session) is reported
+// as it is, not as a sightmap too old to know the box.
+type getFails struct{ *pointBackend }
+
+func (getFails) Get(string, []string) ([]map[string]string, error) {
+	return nil, errors.New("no answer after 1m0s")
+}
+
+func TestClickAtReportsAFailedReadAsItIs(t *testing.T) {
+	l := loadRun(t, "click-at")
+	b := getFails{newPointBackend()}
+	tr := newRunnerOn(l, b, b.fakeBackend).Run(mustInvert(t, l, "ClickTheCorner", Options{}))
+	if tr.OK {
+		t.Fatal("a failed read can't pass")
+	}
+	text := tr.Failure.Message + tr.Failure.Want + tr.Failure.Saw
+	has(t, text, "no answer after 1m0s")
+	if strings.Contains(text, "v0.41.0") {
+		t.Errorf("a timeout is not an old sightmap: %s", text)
+	}
+}
+
 func TestClickAtNeedsOneElementAndADriverThatCan(t *testing.T) {
 	l := loadRun(t, "click-at")
 	b := newPointBackend()
@@ -122,6 +140,18 @@ func TestClickAtNeedsOneElementAndADriverThatCan(t *testing.T) {
 		t.Fatalf("two matches have no one box: %+v", tr)
 	}
 	has(t, tr.Failure.Want+tr.Failure.Saw, "2 matches")
+
+	// No element at all is "no match", not advice for an ambiguous query.
+	b = newPointBackend()
+	b.fakeBackend.rows = func(string, []string) []map[string]string { return nil }
+	tr = newRunnerOn(l, b, b.fakeBackend).Run(mustInvert(t, l, "ClickTheCorner", Options{}))
+	if tr.OK {
+		t.Fatal("no element, no click")
+	}
+	has(t, tr.Failure.Saw, "no match")
+	if strings.Contains(tr.Failure.Saw, "predicate") {
+		t.Errorf("zero rows is not an ambiguous query: %s", tr.Failure.Saw)
+	}
 
 	f := &fakeBackend{}
 	tr = newRunner(l, f).Run(mustInvert(t, l, "ClickTheCorner", Options{}))
@@ -174,6 +204,10 @@ func TestClickAtLint(t *testing.T) {
 		if !strings.Contains(formatAll(rep), want) {
 			t.Errorf("at: %s: want %q in:\n%s", at, want, formatAll(rep))
 		}
+	}
+	// A failed step, a failure element and a lint reason say which kind of click it was.
+	if n := (&Node{Kind: KClick, Query: &Query{Raw: "AddButton"}, At: &Point{X: 0.05, Y: 0.95}}); n.Describe() != "click: AddButton at (0.05, 0.95)" {
+		t.Errorf("Describe = %q", n.Describe())
 	}
 	rep := lintSrc(t, map[string]string{"x.yaml": "version: 1\nsignals:\n  - name: S\n    match:\n      input: NewTodoField\n      at: {x: 0, y: 0}\n"})
 	has(t, formatAll(rep), "does not apply to `input:`")
