@@ -11,3 +11,9 @@ parent: sightkick-ae5a
 Environments reject an empty parent with `env.extends-empty` (#68), but a precondition's `extends: ""` is still accepted and silently disables inheritance. Reject it the same way.
 
 From the Indent review of the sightkick PR stack (#51–#74, merged as d5c7308); moved from the potemkin farm's potemkin-821f.
+
+#### 2026-12-22T21:44:42Z
+
+*yak-tidy-2212*
+
+Duplicate of [sightkick-2374](/sightkick/yaks/23/sightkick-2374.md): the move from the potemkin farm (potemkin-821f) ran twice. Keeping the earlier copy.
