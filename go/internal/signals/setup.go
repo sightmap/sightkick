@@ -277,7 +277,7 @@ func (r *Runner) interceptRule(b *Binding, cu *CondUse) (InterceptRule, error) {
 		raw string
 		dst *int
 		k   string
-	}{{b.Status, &rule.Status, "status"}, {b.Delay, &rule.DelayMs, "delay"}} {
+	}{{b.Status, &rule.Status, "status"}, {b.Delay, &rule.DelayMs, "delay"}, {b.Nth, &rule.Nth, "nth"}} {
 		if f.raw == "" {
 			continue
 		}
@@ -288,6 +288,11 @@ func (r *Runner) interceptRule(b *Binding, cu *CondUse) (InterceptRule, error) {
 		n, err := strconv.Atoi(strings.TrimSpace(v))
 		if err != nil {
 			return rule, fmt.Errorf("`%s: %s` is not a whole number", f.k, v)
+		}
+		// A templated nth is only known here, so lint could not check it. 0
+		// and below would silently fault every request instead of one.
+		if f.k == "nth" && n < 1 {
+			return rule, fmt.Errorf("`nth: %s` counts from 1", v)
 		}
 		*f.dst = n
 	}

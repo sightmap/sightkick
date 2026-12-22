@@ -107,6 +107,9 @@ type Binding struct {
 	// Driver: which request, and what happens to it.
 	Intercept, Status, Delay string
 	Abort                    bool
+	// Nth limits the rule to the nth matching request (1 is the first): the
+	// ones before it go through untouched, and only that one is answered.
+	Nth string
 
 	// Yields are the values this establishing binding hands the check, by the
 	// name of a yield of the precondition that no state of it shows: the app
@@ -393,7 +396,7 @@ func (p *parser) binding(n *yaml.Node, path string, pos Pos) *Binding {
 			b.Shared = p.with(x, join(path, "with"))
 		}
 	case BDriver:
-		dm := p.mapping(v, vp, "`driver`", "intercept", "status", "delay", "abort")
+		dm := p.mapping(v, vp, "`driver`", "intercept", "status", "delay", "abort", "nth")
 		if dm != nil {
 			if x, ok := dm.take("intercept"); ok {
 				b.Intercept, _ = p.str(x, join(vp, "intercept"), "`intercept`")
@@ -405,6 +408,9 @@ func (p *parser) binding(n *yaml.Node, path string, pos Pos) *Binding {
 			}
 			if x, ok := dm.take("delay"); ok {
 				b.Delay, _ = p.str(x, join(vp, "delay"), "`delay`")
+			}
+			if x, ok := dm.take("nth"); ok {
+				b.Nth, _ = p.str(x, join(vp, "nth"), "`nth`")
 			}
 			if x, ok := dm.take("abort"); ok {
 				b.Abort, _ = p.boolean(x, join(vp, "abort"), "`abort`")
@@ -514,7 +520,7 @@ func bindTemplates(s string) (names []string, bad []string) {
 
 // bindStrings lists every string of a binding that may hold a template.
 func (b *Binding) strings() []string {
-	out := []string{b.URL, b.Path, b.Body, b.Intercept, b.Status, b.Delay}
+	out := []string{b.URL, b.Path, b.Body, b.Intercept, b.Status, b.Delay, b.Nth}
 	for _, k := range b.LaunchOrder {
 		out = append(out, b.Launch[k])
 	}

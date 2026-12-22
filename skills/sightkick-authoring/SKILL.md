@@ -407,6 +407,7 @@ environments:
     condition:
       fail:    {url: '?fail={{path(request)}}'}                  # {{path(request)}}: the request's route
       latency: {driver: {intercept: '{{request}}', delay: '{{ms}}'}}   # request interception (sightmap)
+      retry-fails: {driver: {intercept: '{{request}}', status: 500, nth: 2}}   # only the 2nd matching request (`nth` counts from 1)
 ```
 
 `{{method(request)}}` is the request's HTTP method. An unbound name means the check isn't runnable
