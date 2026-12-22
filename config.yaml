@@ -9,3 +9,5 @@ herds:
 neighbors:
   sightmap:
     url: https://github.com/sightmap/sightmap
+    herds: [sightmap]
+
