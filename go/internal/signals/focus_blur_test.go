@@ -167,7 +167,9 @@ func TestFocusLint(t *testing.T) {
 	if got := l.Runs(l.CheckNamed("focus-moves"), "test-static"); got.Test() || !strings.Contains(strings.Join(got.Reasons(), " "), "not causable") {
 		t.Errorf("one that doesn't can't: %+v", got)
 	}
-	if got := l.Runs(l.CheckNamed("focus-on-a-phone"), "test-phone"); got.Test() || !strings.Contains(strings.Join(got.Reasons(), " "), "can't move focus") {
+	// A device can't move focus, so its environment doesn't list it (that is a
+	// resolve error, see TestIOSEnvironmentRefusesWhatADeviceCannotDo).
+	if got := l.Runs(l.CheckNamed("focus-on-a-phone"), "test-phone"); got.Test() || !strings.Contains(strings.Join(got.Reasons(), " "), "not causable") {
 		t.Errorf("a device can't: %+v", got)
 	}
 }

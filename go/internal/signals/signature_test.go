@@ -8,7 +8,8 @@ import (
 )
 
 // Lint prints each signal's derived signature on one line, `params: … reads: …
-// results: …`, and `--json` carries the same three lists.
+// results: …`, and `--json` carries the same three lists. The results are the
+// signal's yields whose captures are observed, as a caller binds them.
 func TestLintShowsEachSignalsSignature(t *testing.T) {
 	rep := lintSrc(t, map[string]string{"x.yaml": `version: 1
 environments:
@@ -31,6 +32,15 @@ signals:
         - click: AddButton
         - response: 'AddTodo[status=201][id=$id]'
         - state: {list: TodoItem, field: id, as: $ids}
+  # an explicit yields: renames what the caller gets back, and leaves out what it
+  # doesn't yield
+  - name: Renamed
+    match:
+      seq:
+        - click: AddButton
+        - response: 'AddTodo[status=201][id=$id][text=$text]'
+        - state: {list: TodoItem, field: id, as: $ids}
+    yields: {created: $id, all: $ids}
   - name: Nothing
     match: {click: AddButton}
 `})
@@ -41,6 +51,7 @@ signals:
 	want := map[string][3]string{
 		"ChoosePickerOption": {"", "property,label", ""},
 		"AddThenCount":       {"text", "", "id,ids[]"},
+		"Renamed":            {"", "", "created,all[]"},
 		"Nothing":            {"", "", ""},
 	}
 	for name, w := range want {
@@ -56,6 +67,7 @@ signals:
 	for _, line := range []string{
 		"  params: -  reads: property, label  results: -\n",
 		"  params: text  reads: -  results: id, ids[]\n",
+		"  params: -  reads: -  results: created, all[]\n",
 		// A signal with no captures says so once, not with an all-dash line too.
 		"Nothing()\n  (no captures)\n",
 	} {

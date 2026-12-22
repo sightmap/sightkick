@@ -84,7 +84,12 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 	var wants []propWant           // the other predicates, with the value each must compare with
 	var unbound []QPred
 	for _, pr := range part.Preds {
+		// resolve refuses an `at:` on a property the URL doesn't hold at load;
+		// a state that got here anyway must not pass without judging it.
 		src, known := srcs[pr.Prop]
+		if !known {
+			return failf("view %q property %q isn't read from the URL, so at: can't judge it", part.Name, pr.Prop)
+		}
 		var val string
 		if pr.Val != nil && pr.Val.Capture != "" {
 			x, bound := f.lookup(pr.Val.Capture)
@@ -99,9 +104,6 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 				return err
 			}
 			val = x
-		}
-		if !known {
-			continue
 		}
 		// A plain equality on a route segment is part of the path glob (the first
 		// one: a later predicate on the same segment is judged on the sample).
@@ -178,11 +180,7 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 	// bound binds the unbound captures from the URL that passed, and reports it.
 	bound := func() error {
 		for _, pr := range unbound {
-			src, ok := srcs[pr.Prop]
-			if !ok {
-				continue
-			}
-			val, _ := src.valueIn(route, pu)
+			val, _ := srcs[pr.Prop].valueIn(route, pu)
 			if err := r.bindVal(f, pr.Val.Capture, str(val)); err != nil {
 				return err
 			}

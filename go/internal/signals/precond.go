@@ -219,11 +219,7 @@ func (p *parser) holds(n *yaml.Node, path string) []*Node {
 			if s, ok := p.str(v, join(ip, "where"), "`where`"); ok {
 				nd.Where = p.expr(s, p.pos(v, join(ip, "where")))
 			}
-			if nd.State != nil && nd.State.Negate {
-				// A negated state holds when nothing matches and binds nothing, so
-				// there is no capture for a `where:` to judge.
-				p.sink.errorf(m.pos("where"), "state.negate-where", "a negated state holds when nothing matches, so a `where:` has nothing to read: put the `where:` on a state that holds")
-			}
+			p.refuseNegatedWhere(nd, m.pos("where"))
 		}
 		m.finish()
 		if nd.State != nil {
@@ -231,6 +227,16 @@ func (p *parser) holds(n *yaml.Node, path string) []*Node {
 		}
 	}
 	return out
+}
+
+// refuseNegatedWhere refuses a `where:` on a negated state wherever a state
+// appears (a pattern, a drive, an `expect:`, a precondition's `holds:`). A
+// negated state holds when nothing matches and binds nothing, so there is no
+// capture for a `where:` to judge.
+func (p *parser) refuseNegatedWhere(nd *Node, at Pos) {
+	if nd.State != nil && nd.State.Negate {
+		p.sink.errorf(at, "state.negate-where", "a negated state holds when nothing matches, so a `where:` has nothing to read: put the `where:` on a state that holds")
+	}
 }
 
 // conditions reads `conditions:`.

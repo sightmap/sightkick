@@ -111,24 +111,73 @@ preconditions:
 }
 
 // A negated state holds when nothing matches and binds nothing, so there is no
-// capture for a `where:` to judge.
-func TestHoldsWhereOnANegatedStateIsRefused(t *testing.T) {
-	src := `version: 1
+// capture for a `where:` to judge. The parser refuses it wherever a state
+// appears, so the driver, recognition and lint never read it differently.
+func TestWhereOnANegatedStateIsRefused(t *testing.T) {
+	cases := []struct{ name, src string }{
+		{"holds", `version: 1
 preconditions:
   - name: NoDialog
     holds:
       - state: 'Dialog[id=$id]'
         negate: true
         where: $id == b
-`
-	rep := lintSrc(t, map[string]string{"x.yaml": src})
-	var found bool
-	for _, d := range rep.Diagnostics {
-		if d.Code == "state.negate-where" && d.Severity == "error" {
-			found = true
+`},
+		{"a signal pattern", `version: 1
+signals:
+  - name: Closes
+    match:
+      seq:
+        - click: AddButton
+        - state: 'Dialog[id=$id]'
+          negate: true
+          where: $id == b
+`},
+		{"a drive", `version: 1
+checks:
+  - name: C
+    drive:
+      seq:
+        - click: AddButton
+        - state: 'Dialog[id=$id]'
+          negate: true
+          where: $id == b
+`},
+		{"an expect", `version: 1
+checks:
+  - name: C
+    drive: {click: AddButton}
+    expect:
+      state: 'Dialog[id=$id]'
+      negate: true
+      where: $id == b
+`},
+	}
+	for _, c := range cases {
+		rep := lintSrc(t, map[string]string{"x.yaml": c.src})
+		var found bool
+		for _, d := range rep.Diagnostics {
+			if d.Code == "state.negate-where" && d.Severity == "error" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s: no state.negate-where error:\n%s", c.name, formatAll(rep))
 		}
 	}
-	if !found {
-		t.Fatalf("no state.negate-where error:\n%s", formatAll(rep))
+	// The same state without `negate:` is fine.
+	rep := lintSrc(t, map[string]string{"x.yaml": `version: 1
+signals:
+  - name: Closes
+    match:
+      seq:
+        - click: AddButton
+        - state: 'Dialog[id=$id]'
+          where: $id == b
+`})
+	for _, d := range rep.Diagnostics {
+		if d.Code == "state.negate-where" {
+			t.Errorf("a state that holds was refused:\n%s", formatAll(rep))
+		}
 	}
 }
