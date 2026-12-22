@@ -17,7 +17,6 @@ AddTodo(text) → {id}
   $id             result           response: AddTodo[status=201][text=$text][id=$id]
 
 SubmitTodo()
-  params: -  reads: -  results: -
   (no captures)
 
 AddTodoByEnter(text) → {id}
@@ -63,10 +62,9 @@ AddFails(text) → {text (param)}
   $text           param            input: NewTodoField
 
 UncaughtError()
-  params: -  reads: -  results: -
   (no captures)
 
-Tidy(AddTodo.text: list)
+Tidy(AddTodo.text[])
   params: AddTodo.text[]  reads: -  results: -
   $AddTodo.text   list of params   signal: AddTodo (a part's)
 

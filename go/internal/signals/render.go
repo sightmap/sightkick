@@ -39,9 +39,10 @@ func (r *Report) Render(w io.Writer) {
 	fmt.Fprintf(w, "\n## Captures\n")
 	for _, s := range r.Signals {
 		fmt.Fprintf(w, "\n%s\n", s.signature())
-		fmt.Fprintf(w, "  params: %s  reads: %s  results: %s\n", roles(s.Params), roles(s.Reads), roles(s.Results))
 		if len(s.Captures) == 0 {
 			fmt.Fprintln(w, "  (no captures)")
+		} else {
+			fmt.Fprintf(w, "  params: %s  reads: %s  results: %s\n", roles(s.Params), roles(s.Reads), roles(s.Results))
 		}
 		for _, c := range s.Captures {
 			kind := c.Kind
@@ -209,7 +210,7 @@ func (s SignalReport) signature() string {
 		if c.Kind == string(CParam) || c.Kind == string(CList) && c.Of == string(CParam) {
 			n := c.Name
 			if c.Kind == string(CList) {
-				n += ": list"
+				n += "[]"
 			}
 			params = append(params, n)
 		}

@@ -56,11 +56,15 @@ signals:
 	for _, line := range []string{
 		"  params: -  reads: property, label  results: -\n",
 		"  params: text  reads: -  results: id, ids[]\n",
-		"  params: -  reads: -  results: -\n",
+		// A signal with no captures says so once, not with an all-dash line too.
+		"Nothing()\n  (no captures)\n",
 	} {
 		if !strings.Contains(text.String(), line) {
 			t.Errorf("the text report lacks %q:\n%s", line, text.String())
 		}
+	}
+	if strings.Contains(text.String(), "params: -  reads: -  results: -") {
+		t.Errorf("a signal with no captures has no signature line:\n%s", text.String())
 	}
 
 	raw, err := json.Marshal(rep)
