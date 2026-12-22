@@ -1,6 +1,7 @@
 package signals
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -23,54 +24,50 @@ func TestHoldOverPolledReads(t *testing.T) {
 		}
 		return out
 	}
-	judged := func(obs []*Obs) *Recognition {
-		return l.RecognizeSignal(rec([]*Event{add}, obs...), "QuietFor500")
+	// Each case is what the reads show after the click and what the signal
+	// makes of them: matched, failed (the reads show it didn't hold), or
+	// unjudged (they can't say).
+	obsWithSpinner := every(100, 1500, 100, idle)
+	obsWithSpinner[3] = ob("ListStatus", 400, loading)
+	cases := []struct {
+		name   string
+		signal string
+		obs    []*Obs
+		want   string
+		why    []string // in the unjudged note
+	}{
+		{"idle at every read", "QuietFor500", every(100, 700, 100, idle), "matched", nil},
+		// A state that must start holding within 200ms of the click didn't: every
+		// window it could have begun in has the spinner in it, a fail, not an
+		// unobserved.
+		{"spinner at 400ms, started within 200ms", "QuietSoonFor500", obsWithSpinner, "failed", nil},
+		// With the default wait the state may begin to hold later, as 500ms of
+		// quiet after the spinner goes, which the record then covers.
+		{"spinner at 400ms, quiet again from 500ms", "QuietFor500", obsWithSpinner, "matched", nil},
+		{"one early read", "QuietFor500", []*Obs{ob("ListStatus", 150, idle)}, "unjudged", []string{"hold: 500ms", "instants"}},
+		{"reads 800ms apart", "QuietFor500", []*Obs{ob("ListStatus", 100, idle), ob("ListStatus", 900, idle)}, "unjudged", nil},
+		{"the record ends before the window", "QuietFor500", every(100, 300, 100, idle), "unjudged", nil},
+		// The record must reach the end of the window: ending just short of it is
+		// unobserved (no evidence for the last stretch), ending exactly at it holds.
+		{"the record ends at 500ms, the deadline is 600ms", "QuietFor500", every(100, 590, 100, idle), "unjudged", nil},
+		{"the record ends exactly at the deadline", "QuietFor500", every(100, 600, 100, idle), "matched", nil},
 	}
-
-	// Idle at every read for the half second after the click: held.
-	if res := judged(every(100, 700, 100, idle)); len(res.Matches) != 1 {
-		t.Fatalf("%v %v", res.Why, res.Unjudged)
-	}
-	// One read shows the spinner at 400ms. A state that must start holding
-	// within 200ms of the click didn't: every window it could have begun in
-	// has the spinner in it, and that is a fail, not an unobserved. (With the
-	// default wait the state may begin to hold later, as 500ms of quiet after
-	// the spinner goes, which the record must then cover.)
-	obs := every(100, 1500, 100, idle)
-	obs[3] = ob("ListStatus", 400, loading)
-	res := l.RecognizeSignal(rec([]*Event{add}, obs...), "QuietSoonFor500")
-	if len(res.Matches) != 0 || len(res.Unjudged) != 0 {
-		t.Fatalf("a spinner at 400ms: %+v", res)
-	}
-	if res := judged(obs); len(res.Matches) != 1 {
-		t.Fatalf("quiet again from 500ms, within the default wait: %v %v", res.Why, res.Unjudged)
-	}
-	// The page was never read after the click: unobserved.
-	res = judged([]*Obs{ob("ListStatus", 150, idle)})
-	if len(res.Matches) != 0 || len(res.Unjudged) == 0 {
-		t.Fatalf("one early read can't show half a second: %+v", res)
-	}
-	has(t, res.Unjudged[0], "hold: 500ms")
-	has(t, res.Unjudged[0], "instants")
-	// Reads too far apart: unobserved, whatever they show.
-	res = judged([]*Obs{ob("ListStatus", 100, idle), ob("ListStatus", 900, idle)})
-	if len(res.Matches) != 0 || len(res.Unjudged) == 0 {
-		t.Fatalf("reads 800ms apart: %+v", res)
-	}
-	// The record ends before the window does: unobserved.
-	res = judged(every(100, 300, 100, idle))
-	if len(res.Matches) != 0 || len(res.Unjudged) == 0 {
-		t.Fatalf("the record ends at 300ms: %+v", res)
-	}
-
-	// The record must reach the end of the window: ending just short of it is
-	// unobserved (no evidence for the last stretch), ending exactly at it holds.
-	res = judged(every(100, 590, 100, idle)) // reads to 500; the record ends at 500
-	if len(res.Matches) != 0 || len(res.Unjudged) == 0 {
-		t.Fatalf("the record ends at 500ms, the hold's deadline is 600ms: %+v", res)
-	}
-	if res := judged(every(100, 600, 100, idle)); len(res.Matches) != 1 {
-		t.Fatalf("the record ends exactly at the deadline: %v %v", res.Why, res.Unjudged)
+	for _, tc := range cases {
+		res := l.RecognizeSignal(rec([]*Event{add}, tc.obs...), tc.signal)
+		got := "unjudged"
+		switch {
+		case len(res.Matches) == 1:
+			got = "matched"
+		case len(res.Unjudged) == 0:
+			got = "failed"
+		}
+		if got != tc.want {
+			t.Errorf("%s: %s, want %s: %+v", tc.name, got, tc.want, res)
+			continue
+		}
+		for _, w := range tc.why {
+			has(t, res.Unjudged[0], w)
+		}
 	}
 
 	// A positive hold reads the same way.
@@ -86,7 +83,7 @@ func TestHoldOverPolledReads(t *testing.T) {
 		t.Fatalf("%v %v", res.Why, res.Unjudged)
 	}
 	on[2] = ob("AddButton", 300, en)
-	res = l.RecognizeSignal(rec([]*Event{add}, on...), "DisabledSoonFor300")
+	res := l.RecognizeSignal(rec([]*Event{add}, on...), "DisabledSoonFor300")
 	if len(res.Matches) != 0 || len(res.Unjudged) != 0 {
 		t.Fatalf("enabled again at 300ms, inside every window it could start in: %+v", res)
 	}
@@ -168,5 +165,69 @@ func TestCheckerSamplesTheHeldStatesThroughTheHold(t *testing.T) {
 	rc.Seal()
 	if _, full := rc.polledWindow("ListStatus", start, start.Add(500*time.Millisecond)); !full {
 		t.Errorf("%d reads over the hold don't stand for it", reads)
+	}
+}
+
+// On a dense record the settled page is judged as it always was: the hold runs
+// forward from the settle, over what the timeline shows after it, and not back
+// into the time before the state began. Here the span settles at 1000ms with
+// the spinner gone since 900ms: quiet through 1500ms holds; a spinner again at
+// 1200ms does not; a timeline that ends at the settle can't show any of it.
+func TestHoldOnTheSettledPageOfADenseRecord(t *testing.T) {
+	l := loadRun(t, "holds")
+	idle, loading := row("status", "idle"), row("status", "loading")
+	settled := func(cover int, more ...*Obs) *Recognition {
+		obs := append([]*Obs{ob("ListStatus", 0, loading), ob("ListStatus", 900, idle)}, more...)
+		r := dense(rec(nil, obs...), [2]int{0, cover})
+		r.SettleAt = at(1000)
+		return l.RecognizeSignal(r, "SettledQuiet")
+	}
+	if res := settled(3000); len(res.Matches) != 1 {
+		t.Fatalf("quiet from the settle to 1500ms: %v %v", res.Why, res.Unjudged)
+	}
+	res := settled(3000, ob("ListStatus", 1200, loading))
+	if len(res.Matches) != 0 || len(res.Unjudged) != 0 {
+		t.Fatalf("a spinner at 1200ms: %+v", res)
+	}
+	if res := settled(1000); len(res.Matches) != 0 || len(res.Unjudged) == 0 {
+		t.Fatalf("the timeline ends at the settle: %+v", res)
+	}
+}
+
+// brokenClick is a page whose clicks find nothing, so a drive that clicks fails.
+type brokenClick struct{ *fakeBackend }
+
+func (brokenClick) Click(q string) error { return errors.New("no element matches " + q) }
+
+// Run reads the held states through the longest hold after a drive that
+// succeeded, and not after one that failed: a failed drive is a failure of its
+// own, not a record to judge.
+func TestCheckRunSamplesTheHeldStatesOnlyAfterADrive(t *testing.T) {
+	run := func(broken bool) (reads int, res *CheckResult) {
+		l := loadRun(t, "holds")
+		f := &fakeBackend{}
+		f.rows = func(q string, props []string) []map[string]string {
+			if q == "ListStatus" {
+				reads++
+			}
+			return []map[string]string{{"status": "idle"}}
+		}
+		var b Backend = f
+		if broken {
+			b = brokenClick{f}
+		}
+		res = (&Checker{R: newRunnerOn(l, b, f)}).Run(l.CheckNamed("stays-quiet"))
+		return reads, res
+	}
+	reads, res := run(false)
+	if res.Status != StatusPass {
+		t.Fatalf("%s: %+v", res.Status, res.Problems)
+	}
+	// 500ms of reads, one every 50ms: well beyond the few the settle takes.
+	if reads < 10 {
+		t.Errorf("%d reads of the held state after the drive", reads)
+	}
+	if reads, res := run(true); reads != 0 || res.Status == StatusPass {
+		t.Errorf("a failed drive: %d reads, %s", reads, res.Status)
 	}
 }

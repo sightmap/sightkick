@@ -376,7 +376,7 @@ const holdPollGap = 500 * time.Millisecond
 // then every read up to to. full says the reads are close enough to stand for
 // the whole window: at least two of them lie inside it, the first within
 // holdPollGap of from, no two further apart, the last within holdPollGap of to,
-// and the record itself reaches to (within half a gap). A stretch with fewer or sparser reads is
+// and the record itself reaches to. A stretch with fewer or sparser reads is
 // unobserved, and so a state shorter than the gap can be missed, as it can by
 // the driver's own `--for`.
 func (r *Record) polledWindow(key string, from, to time.Time) (obs []*Obs, full bool) {

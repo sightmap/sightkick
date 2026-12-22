@@ -126,8 +126,10 @@ at `prev` and begins the next at that batch's `at`.
 
 **No coverage field: the older capture.** Samples are then reads at instants, judged as before
 (dok §14): a state is only what a read showed, a state with no read is unobserved, and
-`appear:`/`vanish:`, `hold:` and a state inside `without:` are refused. Such a capture still
-works; it can only judge fewer checks.
+`appear:`/`vanish:` and a state inside `without:` are refused. A `hold:` is judged only where
+the reads stand for its window: at least two inside it, none more than 500 ms apart, and the
+record reaching the window's end; otherwise it is unobserved. Such a capture still works; it
+can only judge fewer checks.
 
 ## What the recognizer does with it
 
