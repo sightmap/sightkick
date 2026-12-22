@@ -90,6 +90,18 @@ type Interceptor interface {
 	InterceptClear() error
 }
 
+// Historian is a Backend that can say how the page's most recent navigation
+// changed the session history: what a `{history: ...}` state is about.
+type Historian interface {
+	// WatchHistory starts recording navigations from the start of every
+	// document. It comes before the navigation to be judged: one that has
+	// happened already is not seen.
+	WatchHistory() error
+	// LastNavigation is "pushed", "replaced", "reloaded" or "traversed" (Back
+	// or Forward), or "" when the page isn't recording.
+	LastNavigation() (string, error)
+}
+
 // ErrNoIntercept is what a driver binding reports when the sightmap binary has
 // no `browser intercept` verb.
 var ErrNoIntercept = errors.New("not supported by this sightmap: it has no `browser intercept` verb")
@@ -175,8 +187,9 @@ type CLIBackend struct {
 	// next, and `--human --seed N` on each sightmap input command.
 	Human *HumanPace
 
-	mu  sync.Mutex
-	log []string
+	mu       sync.Mutex
+	log      []string
+	watching bool // the history script is registered with the session
 }
 
 func (b *CLIBackend) record(args []string) {
@@ -419,6 +432,96 @@ func (b *CLIBackend) History(dir string) error {
 		return fmt.Errorf("history %q", dir)
 	}
 	return b.act("browser", "eval", "history."+dir+"(); 'ok'")
+}
+
+// historyVar is where the page keeps how its most recent navigation changed
+// the history.
+const historyVar = "__sightkickNavigation"
+
+// historyScript records the Navigation API's own account of each navigation
+// that commits in the document: `history.pushState`, `replaceState`, a
+// fragment link, a router, Back and Forward all arrive as one
+// `currententrychange`, whatever the app called. A new document gets no such
+// event for its own entry, so it starts from how it was loaded (the navigation
+// timing type); `location.replace` and `assign` look alike there, and read as
+// a push. A document the script joins late (the session also runs it in the
+// current one) is past that point, and the app may already have replaced its
+// entry, so it starts with nothing seen. The script is idempotent.
+const historyScript = `(() => {
+  if (window.` + historyVar + ` !== undefined) return;
+  const names = {push: 'pushed', replace: 'replaced', reload: 'reloaded', traverse: 'traversed'};
+  const loaded = (performance.getEntriesByType('navigation')[0] || {}).type;
+  window.` + historyVar + ` = document.readyState !== 'loading' ? '' :
+    {navigate: 'pushed', reload: 'reloaded', back_forward: 'traversed'}[loaded] || 'pushed';
+  if (window.navigation) navigation.addEventListener('currententrychange', (e) => {
+    if (names[e.navigationType]) window.` + historyVar + ` = names[e.navigationType];
+  });
+})()`
+
+// WatchHistory implements Historian. The script is registered with the session
+// daemon (`browser inject --persist`), which runs it at the start of every new
+// document, before the app's own code: a redirect during boot is seen. Once
+// per session is enough, and a session outlives a run: the daemon keeps what it
+// was given, so a run first looks for the watcher and registers it only when it
+// isn't there (each registration would be one more copy run at every document).
+func (b *CLIBackend) WatchHistory() error {
+	b.mu.Lock()
+	done := b.watching
+	b.mu.Unlock()
+	if done {
+		return nil
+	}
+	if !b.historyPersisted() {
+		if err := b.act("browser", "inject", "--persist", historyScript); err != nil {
+			return err
+		}
+	}
+	b.mu.Lock()
+	b.watching = true
+	b.mu.Unlock()
+	return nil
+}
+
+// historyPersisted says whether the session's watcher is already registered.
+// `inject --list` shows an id and a size, not the source, so it can't name the
+// watcher, but it can say the session persists nothing at all: a page keeps the
+// variable the watcher leaves after `sightkick browser` clears the session's
+// scripts, and that marker alone would claim a registration that is gone. So the
+// session must list a script, and the page must show the marker (the variable
+// the watcher keeps the last navigation in, left by a registered watcher in the
+// current document). The watcher is idempotent, so a probe that can't tell
+// reads as "not there" and registering again costs nothing but one more no-op
+// run per document.
+func (b *CLIBackend) historyPersisted() bool {
+	// One line per script: "<id>  (N bytes, M tab(s))", else "No persisted scripts."
+	so, _, code, err := b.run(cmdLimit, "browser", "inject", "--list")
+	if err != nil || code != 0 || !strings.Contains(so, "byte") {
+		return false
+	}
+	so, _, code, err = b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "window."+historyVar+" !== undefined")
+	return err == nil && code == 0 && evalString(so) == "true"
+}
+
+// evalString is the value `browser eval` printed on its last line, without the
+// quotes it puts around a string.
+func evalString(so string) string {
+	line := strings.TrimSpace(lastLine(so))
+	if u, err := strconv.Unquote(line); err == nil {
+		return u
+	}
+	return line
+}
+
+// LastNavigation implements Historian.
+func (b *CLIBackend) LastNavigation() (string, error) {
+	so, se, code, err := b.run(cmdLimit, "browser", "eval", "--timeout-ms", "3000", "window."+historyVar+" || ''")
+	if err != nil {
+		return "", err
+	}
+	if code != 0 {
+		return "", errors.New(se)
+	}
+	return evalString(so), nil
 }
 
 // Expect implements Backend.

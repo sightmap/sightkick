@@ -332,6 +332,10 @@ func (r *Runner) state(s *Step, ts *TraceStep) error {
 		return r.at(n, st, f, w, ts)
 	case SList:
 		return r.listState(n, st, f, w, ts)
+	case SHistory:
+		if err := r.historyState(n, st, f, w, ts); err != nil {
+			return err
+		}
 	default:
 		return failf("the CLI driver can't check a %s state yet", st.Form)
 	}
@@ -424,6 +428,61 @@ func (r *Runner) at(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
 	}
 	ts.Did = "route " + glob
 	return nil
+}
+
+// historyState waits for the page's most recent navigation to have been the
+// push or replace the state names. "Most recent" is literal: a redirect after a
+// load is the navigation, and the load before it no longer is. `hold:` asks for
+// it to stay so, and `after:` for it not to hold before then: that is how a
+// signal says "stays not replaced for 1s", since a negated state otherwise
+// holds as soon as the page has loaded.
+func (r *Runner) historyState(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
+	h, ok := r.B.(Historian)
+	if !ok {
+		return failf("this driver can't read the history state")
+	}
+	start := r.Now()
+	deadline := start.Add(w.Timeout)
+	var since time.Time // when the state began to hold, for `hold:`
+	for {
+		now := r.Now()
+		got, err := h.LastNavigation()
+		// A read that fails mid-navigation (the document is being replaced) is no
+		// observation yet, as it is for a load; the last error is reported if the
+		// wait ends on it.
+		// No recognized navigation (the page was loaded before the watcher, or
+		// has none to report) is no observation: it satisfies neither polarity,
+		// or a negated check would pass on a page it never saw.
+		holds := err == nil && got != "" && (got == st.History) != st.Negate
+		switch {
+		case !holds:
+			since = time.Time{}
+		case now.Sub(start) < w.NotBefore:
+			return &failure{want: r.desc(n, f) + r.timingNote(n), saw: fmt.Sprintf("it already held after %dms: the most recent navigation was %s", Ms(now.Sub(start)), got)}
+		case w.For == 0:
+			ts.Did = "the most recent navigation was " + got
+			return nil
+		default:
+			if since.IsZero() {
+				since = now
+			}
+			if now.Sub(since) >= w.For {
+				ts.Did = "the most recent navigation was " + got + " for " + w.For.String()
+				return nil
+			}
+		}
+		if !now.Before(deadline) && since.IsZero() {
+			if err != nil {
+				return err
+			}
+			saw := "the most recent navigation was " + got
+			if got == "" {
+				saw = "the page records no navigations: it was loaded before the driver began watching"
+			}
+			return &failure{want: r.desc(n, f) + r.timingNote(n), saw: saw}
+		}
+		r.Sleep(r.Poll)
+	}
 }
 
 // listState reads a field off every match and judges the list with the

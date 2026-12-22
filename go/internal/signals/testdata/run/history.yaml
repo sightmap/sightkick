@@ -1,0 +1,54 @@
+# Signals for history_test.go: states about how the most recent navigation changed the history.
+version: 1
+
+environments:
+  test-cli:
+    causes: [click, input, key, navigate, reload, end]
+    observes: [click, input, key, submit, navigate, request, response, message, appear, vanish, end, state, history]
+
+signals:
+  # A load the app answers by replacing its entry (a redirect): Back never returns to it.
+  - name: LoadReplaces
+    match:
+      seq:
+        - navigate: TodoList
+        - state: {history: replaced}
+          within: 1s
+
+  - name: LoadPushes
+    match:
+      seq:
+        - navigate: TodoList
+        - state: {history: pushed}
+
+  - name: LoadDoesNotReplace
+    match:
+      seq:
+        - navigate: TodoList
+        - state: {history: replaced}
+          negate: true
+
+  # `hold:` and `after:` keep their meaning on a history state: it stays so for
+  # a while, or doesn't hold before then.
+  - name: LoadStaysUnreplaced
+    match:
+      seq:
+        - navigate: TodoList
+        - state: {history: replaced}
+          negate: true
+          hold: 1s
+
+  - name: LoadReplacesHeld
+    match:
+      seq:
+        - navigate: TodoList
+        - state: {history: replaced}
+          hold: 300ms
+
+  - name: LoadReplacesAfter
+    match:
+      seq:
+        - navigate: TodoList
+        - state: {history: replaced}
+          after: 200ms
+          within: 1s
