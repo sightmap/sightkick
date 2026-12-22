@@ -8,7 +8,7 @@ import (
 )
 
 // `driver: {intercept: R, status: 500, nth: 2}` faults only the 2nd matching
-// request: sightmap's `intercept add --skip 1 --times 1` (dok §19, bindings).
+// request: sightmap's `intercept add --skip 1 --times 1`.
 
 func TestDriverNthSkipsTheEarlierRequests(t *testing.T) {
 	b := newPageBackend()
@@ -80,5 +80,49 @@ environments:
 		if !found {
 			t.Errorf("nth: %s should be an error:\n%s", bad, formatAll(rep))
 		}
+	}
+}
+
+// A templated nth is only known at setup, where 0 and below would fault every
+// request instead of one.
+func TestTemplatedNthIsCheckedAtSetup(t *testing.T) {
+	for _, c := range []struct {
+		nth     string
+		want    int
+		wantErr bool
+	}{
+		{"2", 2, false},
+		{"0", 0, true},
+		{"-1", 0, true},
+		{"second", 0, true},
+	} {
+		r := &Runner{}
+		rule, err := r.interceptRule(&Binding{Intercept: "AddTodo", Nth: "{{n}}"}, &CondUse{Name: "fail", Values: map[string]string{"n": c.nth}})
+		if (err != nil) != c.wantErr || rule.Nth != c.want {
+			t.Errorf("nth %q: Nth = %d, err = %v; want %d, error %v", c.nth, rule.Nth, err, c.want, c.wantErr)
+		}
+	}
+}
+
+// The `nth` hint belongs to `nth` alone, not to the other whole-number keys.
+func TestDriverWholeNumberHintIsForNthOnly(t *testing.T) {
+	rep := lintSrc(t, map[string]string{"x.yaml": `
+version: 1
+signals:
+  - name: Add
+    match: {click: AddButton}
+conditions:
+  - name: fail
+    params: [request]
+    observed: {response: '{{request}}[status>=500]'}
+environments:
+  t:
+    causes: [click]
+    condition:
+      fail: {driver: {intercept: '{{request}}', status: abc}}
+`})
+	out := formatAll(rep)
+	if !strings.Contains(out, "`status: abc`") || strings.Contains(out, "counts from 1") {
+		t.Errorf("a bad status reads without the nth hint:\n%s", out)
 	}
 }
