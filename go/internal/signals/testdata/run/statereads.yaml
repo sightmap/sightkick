@@ -1,5 +1,6 @@
-# Signals whose states read captures: off any row that satisfies them, and off
-# components above the last. Asserted by state_read_test.go on todo's corpus.
+# Signals whose states read captures: off any row that satisfies them, off
+# components above the last, and list states. Asserted by state_read_test.go on
+# todo's corpus.
 version: 1
 
 environments:
@@ -56,3 +57,21 @@ signals:
       seq:
         - state: 'TodoItem[id=$id][completed=""]'
         - click: 'TodoItem[id=$id] TodoCheckbox'
+
+  # A list state's query takes the captures bound before it: the items with
+  # the chosen item's status, not every item.
+  - name: ClickWhenTwoShareStatus
+    match:
+      seq:
+        - state: 'TodoItem[id=$id][completed=$done]'
+          where: $id == i2
+        - state: {list: 'TodoItem[completed=$done]', field: id, as: $ids}
+          where: count($ids) == 2
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+
+  # `$never` binds nowhere before the list, so the list can't be selected.
+  - name: ListWithUnboundCapture
+    match:
+      seq:
+        - state: {list: 'TodoItem[completed=$never]', field: id, as: $ids}
+        - click: 'TodoItem[id=i2] TodoCheckbox'

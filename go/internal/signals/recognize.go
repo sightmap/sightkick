@@ -1612,8 +1612,42 @@ func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) ([]*mctx, string) {
 		return m.judgeStorage(n, o, c)
 	}
 	if st.Form == SList {
+		// The sample holds every row of the last component: the list is the
+		// rows its predicates select. Each predicate's value is resolved once,
+		// before any row is read, as the driver's query is (a capture nothing
+		// bound, or a list where a value is wanted, is an error whatever the
+		// page showed). Computed predicates are refused, as the driver refuses
+		// them: they are read off a record, not off a sampled row.
+		type want struct {
+			pr  QPred
+			val string
+		}
+		var wants []want
+		for _, pr := range st.Query.Parts[len(st.Query.Parts)-1].Preds {
+			if isComputed(pr.Prop) {
+				return nil, fmt.Sprintf("`[%s%s…]` can't select the rows of %s: it is read from a record, in a check's `expect:`", pr.Prop, pr.Op, st.Describe())
+			}
+			v, err := substVal(pr.Val, c.f)
+			if err != nil {
+				return nil, fmt.Sprintf("%s in %s", err, st.Describe())
+			}
+			wants = append(wants, want{pr, v})
+		}
 		vals := make([]string, 0, len(o.Rows))
+	rows:
 		for _, row := range o.Rows {
+			for _, w := range wants {
+				fields := row
+				if _, has := row[w.pr.Prop]; !has && w.val == "" && w.pr.Op == "=" {
+					// sightmap omits an empty property, so an empty-string
+					// predicate selects a row that lacks it, as the driver's read
+					// does.
+					fields = map[string]string{w.pr.Prop: ""}
+				}
+				if !predHolds(w.pr, fields, w.val) {
+					continue rows
+				}
+			}
 			vals = append(vals, row[st.Field])
 		}
 		if cur, ok := c.f.lookup(st.As); ok {
@@ -1676,10 +1710,10 @@ func (m *matcher) judgeRows(n *Node, o *Obs, c *mctx) ([]*mctx, string) {
 	return cands, ""
 }
 
-// rowFields is a sampled row as the fields recordMatch compares. sightmap
-// omits an empty property, so a predicate on an empty value matches a row that
-// lacks the property: the row gets that property as "" when the query asks for
-// it.
+// rowFields is a sampled row as the fields recordMatch compares for a state
+// that binds a row. sightmap omits an empty property, so a predicate on an
+// empty value matches a row that lacks the property: the row gets that property
+// as "" when the query asks for it.
 func rowFields(q *Query, row map[string]string) map[string]string {
 	out := make(map[string]string, len(row))
 	for k, v := range row {

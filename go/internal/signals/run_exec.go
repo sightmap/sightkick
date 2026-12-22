@@ -646,18 +646,30 @@ func (r *Runner) pollState(n *Node, f *Frame, w Wait, ts *TraceStep, read func()
 // node's `where:`. It polls until the judgement holds or the time is up: a
 // list is an aggregate and settles after the rows do.
 func (r *Runner) listState(n *Node, st *State, f *Frame, w Wait, ts *TraceStep) error {
-	qs, _, _, err := buildQuery(st.Query, f, false)
+	qs, reads, empties, err := buildQuery(st.Query, f, true)
 	if err != nil {
 		return err
 	}
+	if len(reads) > 0 {
+		return fmt.Errorf("`$%s` has no value yet", reads[0].capture)
+	}
+	props := append([]string{st.Field}, empties...)
 	deadline := r.Now().Add(w.Timeout)
 	for {
-		rows, err := r.B.Get(qs, []string{st.Field})
+		rows, err := r.B.Get(qs, props)
 		if err != nil {
 			return err
 		}
 		vals := make([]string, 0, len(rows))
+	rows:
 		for _, row := range rows {
+			// An empty-property predicate (`[prop=""]`) is not in the query:
+			// sightmap omits an empty value, so it is judged on the row.
+			for _, e := range empties {
+				if v, ok := row[e]; ok && v != "" {
+					continue rows
+				}
+			}
 			vals = append(vals, row[st.Field])
 		}
 		var problem *failure
