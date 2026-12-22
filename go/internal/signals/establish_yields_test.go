@@ -6,7 +6,7 @@ import (
 )
 
 // An `establish:` binding may carry `yields:`: values the app knows and no
-// page state shows (dok §19, preconditions).
+// page state shows.
 
 func TestBindingYieldsReachTheCheck(t *testing.T) {
 	b := newPageBackend()
@@ -66,6 +66,8 @@ conditions:
 		{"not supplied", "{url: '/'}", "{url: '?fail=1'}", "binding.yields", `must supply it with ` + "`yields: {former: VALUE}`"},
 		{"a typo", "{url: '/', yields: {former: a, formr: b}}", "{url: '?fail=1'}", "binding.yields", `did you mean "former"`},
 		{"a page value", "{url: '/', yields: {former: a, id: b}}", "{url: '?fail=1'}", "binding.yields", "read from the page"},
+		// With no binding supplying it at all, the yield is unbound, as before.
+		{"unsupplied", "{url: '/'}", "{url: '?fail=1'}", "yield.unbound", "no binding supplies"},
 		{"on a condition", "{url: '/', yields: {former: a}}", "{url: '?fail=1', yields: {x: y}}", "binding.yields", "condition fail is caused"},
 		{"a capture", "{url: '/', yields: {former: $x}}", "{url: '?fail=1'}", "binding.yields", "write the literal"},
 	}
@@ -83,17 +85,6 @@ conditions:
 		if c.code != "" && !found {
 			t.Errorf("%s: want %s %q in:\n%s", c.name, c.code, c.has, formatAll(rep))
 		}
-	}
-	// With no binding supplying it at all, the yield is unbound, as before.
-	rep := lintSrc(t, map[string]string{"x.yaml": "version: 1\n" + strings.Replace(strings.Replace(pre, "%s", "{url: '/'}", 1), "%s", "{url: '?fail=1'}", 1)})
-	var unbound bool
-	for _, d := range rep.Diagnostics {
-		if d.Code == "yield.unbound" {
-			unbound = true
-		}
-	}
-	if !unbound {
-		t.Errorf("an unsupplied, unshown yield is unbound:\n%s", formatAll(rep))
 	}
 }
 

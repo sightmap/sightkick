@@ -75,14 +75,7 @@ func (l *Loaded) RecognizeCheck(rec *Record, c *Check) *RecCheck {
 	}
 	root := l.recRoot(c)
 	var why []string
-	if c.Given != "" {
-		read := checkCaptures(c)
-		for _, y := range l.r.Supplied(c.Given) {
-			if read[y] {
-				why = append(why, fmt.Sprintf("it reads `$%s`, which an environment's binding of %s supplies and no page shows", y, c.Given))
-			}
-		}
-	}
+	why = append(why, l.r.suppliedRead(c)...)
 	for _, n := range append(append([]*Node{root}, c.Expect), c.Without...) {
 		if n != nil {
 			why = append(why, l.CanJudgeIn(rec, n)...)

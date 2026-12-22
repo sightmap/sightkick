@@ -2,6 +2,7 @@ package signals
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -165,20 +166,12 @@ func (r *resolver) preconditions() {
 func (r *resolver) suppliedBy(name, yield string) bool {
 	for _, e := range r.d.Environments {
 		for n, b := range e.Establish {
-			if _, ok := b.Yields[yield]; ok && contains(pcNames(r.pcChain(n)), name) {
+			if _, ok := b.Yields[yield]; ok && slices.ContainsFunc(r.pcChain(n), func(pc *Precondition) bool { return pc.Name == name }) {
 				return true
 			}
 		}
 	}
 	return false
-}
-
-func pcNames(chain []*Precondition) []string {
-	out := make([]string, len(chain))
-	for i, pc := range chain {
-		out[i] = pc.Name
-	}
-	return out
 }
 
 // Supplied is the yields of a precondition that no state of it shows: the
@@ -192,6 +185,23 @@ func (r *resolver) Supplied(name string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// suppliedRead says why a check can't be recognized in a captured session when
+// it reads a value that an environment's binding of its `given:` supplies and
+// no page state shows: a captured session has no such value.
+func (r *resolver) suppliedRead(c *Check) []string {
+	if c.Given == "" {
+		return nil
+	}
+	read := checkCaptures(c)
+	var why []string
+	for _, y := range r.Supplied(c.Given) {
+		if read[y] {
+			why = append(why, fmt.Sprintf("it reads `$%s`, which an environment's binding of %s supplies and no page shows: a captured session has no such value", y, c.Given))
+		}
+	}
+	return why
 }
 
 // ---------------------------------------------------------------------------

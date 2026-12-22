@@ -170,14 +170,7 @@ func (r *resolver) recognizable(c *Check, e *Environment) Runnability {
 		add("without: ", ev.recognize(w))
 	}
 	if c.Given != "" && r.preconds[c.Given] != nil {
-		// A value a binding supplies is in no page, so none is in a captured
-		// session: a check that reads one can't be recognized.
-		read := checkCaptures(c)
-		for _, y := range r.Supplied(c.Given) {
-			if read[y] {
-				why = append(why, fmt.Sprintf("it reads `$%s`, which an environment's binding of %s supplies and no page shows: a captured session has no such value", y, c.Given))
-			}
-		}
+		why = append(why, r.suppliedRead(c)...)
 		if !holdsObservable(r, ev, c.Given) {
 			why = append(why, fmt.Sprintf("%s can't observe what %s holds", e.Name, c.Given))
 		}
