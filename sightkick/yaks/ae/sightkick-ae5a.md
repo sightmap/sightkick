@@ -18,3 +18,9 @@ Coupling rule: the corpus names structure; signals name behaviour using only cor
 *signals-design · kind: move · from: hairy · to: shaving · child: sightkick-b4c8 · thread: ksQQANpW1ROXRWmVe1i-j6eRDJLOAJm69pIBxBCA0aLJyrhJPreUvVwLftHG*
 
 moved: hairy -> shaving
+
+#### 2026-12-22T21:53:29Z
+
+*yak-tidy-2212*
+
+Cleanup 2026-12-22: removed seven duplicate yaks (the move from potemkin-821f ran twice). The proposed line between sightmap browser primitives and sightkick behaviour is in [the boundary dok](/sightkick/doks/sightmap-boundary.md); its decisions are asked on sightmap-afb5 in the sightmap farm.
