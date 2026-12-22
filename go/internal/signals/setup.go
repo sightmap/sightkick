@@ -108,6 +108,18 @@ func (r *Runner) Setup(envName, given string, conds []*CondUse) *SetupResult {
 		if p := r.verifyHolds(env, given, res); p != nil {
 			return fail(*p)
 		}
+		// What no state shows, the binding says (nearer links win). Only the
+		// given precondition's own such yields: a procedure's source binding can
+		// carry yields of its own, which are neither the target's nor allowed to
+		// replace what the target's states just read off the page.
+		for _, y := range l.r.Supplied(given) {
+			for _, lk := range links {
+				if v, ok := lk.Binding.Yields[y]; ok {
+					res.Captures[y] = str(v)
+					res.Notes = append(res.Notes, fmt.Sprintf("%s supplies %s", lk.Name, y))
+				}
+			}
+		}
 	}
 
 	// Then cause the conditions. A hook the app reads at load (`url:`, `launch:`)

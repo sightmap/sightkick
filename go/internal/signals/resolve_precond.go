@@ -2,6 +2,7 @@ package signals
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -145,18 +146,62 @@ func (r *resolver) preconditions() {
 			switch {
 			case y.Single == "":
 				r.s.hinted(y.Pos, "precondition.yield", "write `name: $capture`", "precondition %s yields %q, which is not a single capture", pc.Name, y.Name)
-			case !contains(names, y.Single):
-				r.s.errorf(y.Pos, "yield.unbound", "yield %q of precondition %s reads `$%s`, which its states never bind", y.Name, pc.Name, y.Single)
+			case !contains(names, y.Single) && !r.suppliedBy(pc.Name, y.Name):
+				r.s.hinted(y.Pos, "yield.unbound", "bind it with a state, or have each environment's `establish:` binding of "+pc.Name+" say `yields: {"+y.Name+": VALUE}`", "yield %q of precondition %s reads `$%s`, which its states never bind and no binding supplies", y.Name, pc.Name, y.Single)
 			}
 		}
 		bound[pc.Name] = names
 		return names
 	}
+	r.pcBound = bound
 	for _, pc := range r.d.Preconditions {
 		if pc.Name != "" && r.preconds[pc.Name] == pc {
 			visit(pc, 0)
 		}
 	}
+}
+
+// suppliedBy says whether some environment's `establish:` binding for the
+// precondition, or for one that extends it, gives the yield a value.
+func (r *resolver) suppliedBy(name, yield string) bool {
+	for _, e := range r.d.Environments {
+		for n, b := range e.Establish {
+			if _, ok := b.Yields[yield]; ok && slices.ContainsFunc(r.pcChain(n), func(pc *Precondition) bool { return pc.Name == name }) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Supplied is the yields of a precondition that no state of it shows: the
+// values an environment's binding must hand the check. Sorted by name.
+func (r *resolver) Supplied(name string) []string {
+	var out []string
+	for y, capName := range r.pcYields(name) {
+		if !contains(r.pcBound[name], capName) {
+			out = append(out, y)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// suppliedRead says why a check can't be recognized in a captured session when
+// it reads a value that an environment's binding of its `given:` supplies and
+// no page state shows: a captured session has no such value.
+func (r *resolver) suppliedRead(c *Check) []string {
+	if c.Given == "" {
+		return nil
+	}
+	read := checkCaptures(c)
+	var why []string
+	for _, y := range r.Supplied(c.Given) {
+		if read[y] {
+			why = append(why, fmt.Sprintf("it reads `$%s`, which an environment's binding of %s supplies and no page shows: a captured session has no such value", y, c.Given))
+		}
+	}
+	return why
 }
 
 // ---------------------------------------------------------------------------
@@ -388,6 +433,21 @@ func (r *resolver) bindings(e *Environment) {
 			continue
 		}
 		r.binding(e, b, name, nil, false)
+		// What no state of the precondition shows, the binding of this
+		// environment (or one it is established from) must say.
+		if links, why := r.chain(e, name); why == "" {
+			provided := map[string]bool{}
+			for _, lk := range links {
+				for y := range lk.Binding.Yields {
+					provided[y] = true
+				}
+			}
+			for _, y := range r.Supplied(name) {
+				if !provided[y] {
+					r.s.errorf(b.Pos, "binding.yields", "precondition %s yields %q, which none of its states shows: the binding in environment %q must supply it with `yields: {%s: VALUE}`", name, y, e.Name, y)
+				}
+			}
+		}
 	}
 	for _, name := range e.ConditionOrder {
 		b := e.Condition[name]
@@ -404,6 +464,9 @@ func (r *resolver) binding(e *Environment, b *Binding, name string, params []str
 	what := "precondition"
 	if isCond {
 		what = "condition"
+	}
+	if len(b.Yields) > 0 {
+		r.bindingYields(b, name, isCond)
 	}
 	for _, s := range b.strings() {
 		names, bad := bindTemplates(s)
@@ -578,4 +641,25 @@ func (r *resolver) procWith(b *Binding, st ProcStep) []Bind {
 		}
 	}
 	return append(out, st.With...)
+}
+
+// bindingYields checks the `yields:` of a binding: it belongs to an
+// establishing binding, and names a yield of the precondition that no state of
+// it shows (what a state shows is read from the page, so a binding that also
+// stated it could only disagree).
+func (r *resolver) bindingYields(b *Binding, name string, isCond bool) {
+	if isCond {
+		r.s.errorf(b.Pos, "binding.yields", "`yields:` hands a check a value from an `establish:` binding; condition %s is caused, not established", name)
+		return
+	}
+	yields := r.pcYields(name)
+	for _, y := range b.YieldOrder {
+		capName, ok := yields[y]
+		switch {
+		case !ok:
+			r.s.unknown(b.Pos, "binding.yields", "yield", y, sortedStrKeys(yields), "in the `yields:` of the binding of precondition %s (it declares none of that name)", name)
+		case contains(r.pcBound[name], capName):
+			r.s.errorf(b.Pos, "binding.yields", "yield %q of precondition %s is read from the page (its states bind `$%s`): a binding supplies only what no state shows", y, name, capName)
+		}
+	}
 }

@@ -22,7 +22,10 @@ type resolver struct {
 	// for their inline patterns.
 	an *analyzer
 	// loose caches looseObserved; corpusRoutes maps request name to route.
-	loose         map[string]*Node
+	loose map[string]*Node
+	// pcBound maps a precondition to the captures its states (and the ones it
+	// extends) bind.
+	pcBound       map[string][]string
 	corpusRoutes  map[string]string
 	corpusMethods map[string]string
 }

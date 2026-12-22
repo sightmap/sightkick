@@ -107,6 +107,12 @@ type Binding struct {
 	// Driver: which request, and what happens to it.
 	Intercept, Status, Delay string
 	Abort                    bool
+
+	// Yields are the values this establishing binding hands the check, by the
+	// name of a yield of the precondition that no state of it shows: the app
+	// knows them (`yields: {id: ITEM-77}`), the page doesn't.
+	Yields     map[string]string
+	YieldOrder []string
 }
 
 // ProcStep is one signal a procedure binding performs, with the values it is
@@ -313,7 +319,7 @@ func (p *parser) bindings(n *yaml.Node, path string, what string) (map[string]*B
 }
 
 func (p *parser) binding(n *yaml.Node, path string, pos Pos) *Binding {
-	m := p.mapping(n, path, "a binding", "url", "http", "launch", "procedure", "driver", "from", "with")
+	m := p.mapping(n, path, "a binding", "url", "http", "launch", "procedure", "driver", "from", "with", "yields")
 	if m == nil {
 		return nil
 	}
@@ -406,6 +412,21 @@ func (p *parser) binding(n *yaml.Node, path string, pos Pos) *Binding {
 			dm.finish()
 			if b.Status == "" && b.Delay == "" && !b.Abort {
 				p.sink.errorf(pos, "binding.driver", "a `driver` binding says what happens to the request: `status:`, `delay:` or `abort: true`")
+			}
+		}
+	}
+	if yv, ok := m.take("yields"); ok {
+		if ym := p.mapping(yv, join(path, "yields"), "`yields`"); ym != nil {
+			b.Yields = map[string]string{}
+			for _, k := range ym.order {
+				x, _ := ym.take(k)
+				val := p.val(x, join(path, "yields", k))
+				if val.Structured || val.Capture != "" || len(val.Interp) > 0 || len(val.Templates) > 0 {
+					p.sink.errorf(ym.pos(k), "binding.yields", "`yields: %s` is a value the binding states, not a capture or a template: write the literal", k)
+					continue
+				}
+				b.Yields[k] = val.Raw
+				b.YieldOrder = append(b.YieldOrder, k)
 			}
 		}
 	}
