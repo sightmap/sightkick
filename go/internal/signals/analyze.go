@@ -268,7 +268,7 @@ func (w *walker) walk(n *Node, st *wstate, without bool) {
 		st.rep--
 	case KSignal:
 		w.signalRef(n, st, without)
-	case KClick, KHover, KInput, KSubmit, KKey, KNavigate:
+	case KClick, KFocus, KBlur, KHover, KInput, KSubmit, KKey, KNavigate:
 		causedLeaf := causedNow(n.Kind, st.cause)
 		kind := CResult
 		if causedLeaf {
@@ -291,7 +291,7 @@ func (w *walker) walk(n *Node, st *wstate, without bool) {
 		w.stateOcc(n.State, n, st, without)
 	}
 
-	if n.Kind != KState && n.Kind != KSignal && n.Kind != KClick && n.Kind != KHover && n.Kind != KInput && n.Kind != KSubmit && n.Kind != KKey && n.Kind != KNavigate && !n.Kind.isComposite() {
+	if n.Kind != KState && n.Kind != KSignal && n.Kind != KClick && n.Kind != KFocus && n.Kind != KBlur && n.Kind != KHover && n.Kind != KInput && n.Kind != KSubmit && n.Kind != KKey && n.Kind != KNavigate && !n.Kind.isComposite() {
 		// events handled above; reload/back/forward/end cause
 		if !without {
 			st.cause = st.cause.after(n.Kind)

@@ -195,6 +195,30 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 			did = "clicked " + qs
 		}
 		target = parseLiteralQuery(qs, QComponent)
+	case KFocus, KBlur:
+		qs, _, _, err := buildQuery(n.Query, f, false)
+		if err != nil {
+			return err
+		}
+		fc, ok := r.B.(Focuser)
+		if !ok {
+			return failf("this driver can't move focus: `%s: %s`", n.Kind, qs)
+		}
+		if err := r.actionable(n.Query, qs, timeout); err != nil {
+			return err
+		}
+		r.beforeAct()
+		if n.Kind == KFocus {
+			err = fc.Focus(qs)
+			did = "focused " + qs
+		} else {
+			err = fc.Blur(qs)
+			did = "blurred " + qs
+		}
+		if err != nil {
+			return err
+		}
+		target = parseLiteralQuery(qs, QComponent)
 	case KInput:
 		qs, _, _, err := buildQuery(n.Query, f, false)
 		if err != nil {

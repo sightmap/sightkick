@@ -353,6 +353,26 @@ move in between: give the step a `gate:` on a state that holds once the page has
         gate: 'CheckoutDialog[open=true]'
 ```
 
+**Focus and blur** are events like `click`: `focus: QUERY` gives the matched element keyboard focus
+without clicking it, and `blur: QUERY` moves focus off it, for what a page does only on focus (a
+field that opens its suggestions) or on blur (a field's validation message). They take the same
+modifiers as `click`, and the CLI driver performs them with `sightmap browser focus` and
+`sightmap browser blur` once the target is actionable. An environment that drives them lists
+`focus` and `blur` in `causes:`; an iOS environment (`platform: ios`) can't move focus. Unlike a
+hover, a focus or blur is a person's action: it ends the drive before it, as a click does. Where
+focus *is* is a component property, `dom.state: focused`, so a state reads it as
+`Field[focused=true]`.
+
+```yaml
+- name: NewTodoValidatedOnBlur
+  match:
+    seq:
+      - focus: NewTodoField
+      - blur: NewTodoField
+      - state: 'FieldError[field=new-todo]'
+        within: 1s
+```
+
 **A precondition** is a state a check starts from, in the signal grammar. It may capture and extend
 another:
 
@@ -397,8 +417,8 @@ left are sightkick's; everything on the right is the app's (or a generic driver'
 environments:
   test-cli:
     viewport: {width: 1280, height: 800}      # optional: the browser size this environment runs at
-    causes: [click, hover, input, key, submit, navigate, reload, end]
-    observes: [click, hover, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
+    causes: [click, focus, blur, hover, input, key, submit, navigate, reload, end]
+    observes: [click, focus, blur, hover, input, key, submit, navigate, request, response, message, appear, vanish, end, state]
     establish:
       OnList:    {url: '/?fixture=seed'}      # load a URL (an app hook)
       EmptyList: {http: {method: POST, path: '/api/__fixture__?name=empty'}}   # call an endpoint

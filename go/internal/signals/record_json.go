@@ -110,7 +110,7 @@ type CaptureCover struct {
 	To   int64 `json:"to"`
 }
 
-// CaptureAction is one thing the person did: click, hover, input, key or navigate.
+// CaptureAction is one thing the person did: click, focus, blur, hover, input, key or navigate.
 // Target and In are component queries (navigate: a view name), literal. A
 // navigate may carry the URL the page went to, which is what lets a state read
 // the view's route parameters, and `history` ("pushed", "replaced" or
@@ -149,9 +149,9 @@ func (l *Loaded) Record(c *SessionCapture) (*Record, error) {
 	for i, a := range c.Actions {
 		e := &Event{At: time.UnixMilli(a.At), Kind: a.Kind, Key: a.Key, Value: a.Value, URL: a.URL, Nav: a.History}
 		switch a.Kind {
-		case KClick, KHover, KInput, KNavigate, KKey:
+		case KClick, KFocus, KBlur, KHover, KInput, KNavigate, KKey:
 		default:
-			return nil, fmt.Errorf("action %d: a capture records click, hover, input, key and navigate, not %q", i, a.Kind)
+			return nil, fmt.Errorf("action %d: a capture records click, focus, blur, hover, input, key and navigate, not %q", i, a.Kind)
 		}
 		if a.History != "" && a.Kind != KNavigate {
 			return nil, fmt.Errorf("action %d: `history` belongs to a navigate, not %q", i, a.Kind)
@@ -180,6 +180,10 @@ func (l *Loaded) Record(c *SessionCapture) (*Record, error) {
 		switch a.Kind {
 		case KClick:
 			e.Desc = "clicked " + a.Target
+		case KFocus:
+			e.Desc = "focused " + a.Target
+		case KBlur:
+			e.Desc = "blurred " + a.Target
 		case KHover:
 			e.Desc = "hovered " + a.Target
 		case KInput:

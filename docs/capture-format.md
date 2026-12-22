@@ -35,7 +35,8 @@ All times are Unix milliseconds on one clock.
 view of the corpus. **Stamp an action when the input began**, as a browser stamps the event
 before the handler runs: "the state at the action" is what the person was looking at. A
 recorder that stamps an action when its effects have settled puts the effect before the cause.
-`kind` is one of `click`, `hover`, `input`, `key`, `navigate`; a reload, back or forward is a
+`kind` is one of `click`, `focus`, `blur`, `hover`, `input`, `key`, `navigate` (`focus` and `blur`
+name the element that gained or lost keyboard focus); a reload, back or forward is a
 `navigate`. A `hover` is the pointer coming to rest over a component (stamp it at the
 `pointerenter`); log it where a signal names one (`hover:`). It is matched where a pattern names
 it and otherwise ignored: unlike a click it doesn't end the span of the action before it, and
