@@ -29,7 +29,7 @@ BlankIsIgnored(blank) → {blank (param)}
   $blank          param            input: NewTodoField
 
 ToggleTodo() → {id (read), completed}
-  params: -  reads: text, id, was  results: now
+  params: -  reads: text, id, was  results: completed
   $text           read             state TodoItem[text=$text][id=$id][completed=$was]
   $id             read             state TodoItem[text=$text][id=$id][completed=$was]
   $was            read             state TodoItem[text=$text][id=$id][completed=$was]

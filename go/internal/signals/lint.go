@@ -20,9 +20,10 @@ type Report struct {
 }
 
 // SignalReport is one signal's captures, yields and environment matrix.
-// Params, Reads and Results are its captures by role, the signature a caller
-// sees (a list capture is written `name[]`): what the caller supplies, what the
-// procedure reads off the page before acting, and what the app decides.
+// Params, Reads and Results are the signature a caller sees (a list is written
+// `name[]`): what the caller supplies and what the procedure reads off the page
+// before acting (captures by role), and what it returns that the app decides
+// (its yields whose captures are observed, under the names a caller binds them).
 type SignalReport struct {
 	Name     string           `json:"name"`
 	File     string           `json:"file,omitempty"`
@@ -130,8 +131,6 @@ func LintWith(target string, coverage bool) (*Report, error) {
 					sr.Params = append(sr.Params, name)
 				case CRead:
 					sr.Reads = append(sr.Reads, name)
-				case CResult:
-					sr.Results = append(sr.Results, name)
 				}
 			}
 			for _, y := range in.yields {
@@ -140,6 +139,15 @@ func LintWith(target string, coverage bool) (*Report, error) {
 					yr.Of = string(y.Of)
 				}
 				sr.Yields = append(sr.Yields, yr)
+				// What a procedure returns is its yields, under the names a
+				// caller binds them by, and the ones the app decides are the
+				// observed ones (a list of them is `name[]`).
+				switch {
+				case y.Kind == CResult:
+					sr.Results = append(sr.Results, y.Name)
+				case y.Kind == CList && y.Of == CResult:
+					sr.Results = append(sr.Results, y.Name+"[]")
+				}
 			}
 		}
 		for _, e := range d.Environments {
