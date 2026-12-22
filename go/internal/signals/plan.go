@@ -429,17 +429,12 @@ func (pl *planner) performs(n *Node, so cause) bool {
 		t := pl.l.r.infos[n.Name]
 		return t != nil && t.causes
 	case n.Kind.isComposite():
-		any := false
 		for _, c := range n.Children {
 			if pl.performs(c, so) {
-				any = true
-				so = causeAct
-				if c.Kind == KNavigate || c.Kind == KReload {
-					so = causeLoad
-				}
+				return true
 			}
 		}
-		return any
+		return false
 	}
 	return causedNow(n.Kind, so)
 }

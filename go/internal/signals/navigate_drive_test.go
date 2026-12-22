@@ -188,28 +188,6 @@ func TestEachDrivenNavigateIsAnActionInTheRecord(t *testing.T) {
 	}
 }
 
-// After an action a navigation is still only observed: the driver clicks and
-// waits for the page to arrive, it doesn't load the URL itself.
-func TestNavigateAfterAnActionIsObserved(t *testing.T) {
-	l := loadCycles(t)
-	p := mustInvert(t, l, "ClickToCurrent", Options{})
-	var steps []*Step
-	actSteps(p.Root, &steps)
-	var got []string
-	for _, s := range steps {
-		got = append(got, string(s.Op)+" "+string(s.Node.Kind))
-	}
-	eq(t, got, []string{"act click", "observe navigate"})
-
-	p = mustInvert(t, l, "LoadThenClickToCurrent", Options{Params: map[string]any{"team": "WEB", "n": "3"}})
-	steps, got = nil, nil
-	actSteps(p.Root, &steps)
-	for _, s := range steps {
-		got = append(got, string(s.Op)+" "+string(s.Node.Kind))
-	}
-	eq(t, got, []string{"act navigate", "act click", "observe navigate"})
-}
-
 // Lint reads it the same way: the second navigation's route parameters are
 // parameters (the caller says which cycle), and a flow of two loads can run.
 func TestLintReadsALaterNavigateAsCaused(t *testing.T) {
@@ -225,7 +203,7 @@ func TestLintReadsALaterNavigateAsCaused(t *testing.T) {
 	if c == nil || c.Kind != CResult {
 		t.Errorf("team of a navigation a click led to is a result: %+v", c)
 	}
-	if v := l.r.sigs["BothScreens"]; v == nil || !l.r.infos["BothScreens"].causes {
+	if !l.r.infos["BothScreens"].causes {
 		t.Error("BothScreens causes")
 	}
 }
@@ -248,13 +226,44 @@ func TestRecognitionFindsTwoLoads(t *testing.T) {
 	}
 }
 
-// A call is read from the state the caller is in, by lint and by the planner
-// alike: after a click, a signal that reloads leaves the procedure at a load,
-// so the next navigate is the driver's own (its route parameters are
-// parameters); a navigate-only signal called after a click is only observed
-// there, and so is the navigate after it.
-func TestACallIsReadFromTheCallersState(t *testing.T) {
+// planned is the steps the planner would perform or observe for a signal, as
+// "act click" / "observe navigate".
+func planned(t *testing.T, l *Loaded, sig string, params map[string]any) []string {
+	t.Helper()
+	var steps []*Step
+	actSteps(mustInvert(t, l, sig, Options{Params: params}).Root, &steps)
+	var got []string
+	for _, s := range steps {
+		got = append(got, string(s.Op)+" "+string(s.Node.Kind))
+	}
+	return got
+}
+
+// After an action a navigation is still only observed: the driver clicks and
+// waits for the page to arrive, it doesn't load the URL itself. A call is read
+// from the state the caller is in, by lint and by the planner alike: after a
+// click, a signal that reloads leaves the procedure at a load, so the next
+// navigate is the driver's own; a navigate-only signal called after a click is
+// only observed there, and so is the navigate after it.
+func TestPlannerReadsNavigatesFromTheCallersState(t *testing.T) {
 	l := loadCycles(t)
+	loaded := map[string]any{"team": "WEB", "n": "3"}
+	for _, c := range []struct {
+		signal string
+		params map[string]any
+		want   []string
+	}{
+		{"ClickToCurrent", nil, []string{"act click", "observe navigate"}},
+		{"LoadThenClickToCurrent", loaded, []string{"act navigate", "act click", "observe navigate"}},
+		{"ClickReloadThenNavigate", loaded, []string{"act click", "act reload", "act navigate"}},
+		{"ClickNavigateSignalThenNavigate", nil, []string{"act click", "observe navigate", "observe navigate"}},
+	} {
+		t.Run(c.signal, func(t *testing.T) {
+			eq(t, planned(t, l, c.signal, c.params), c.want)
+		})
+	}
+
+	// Lint agrees on what is a parameter and what a result.
 	kinds := func(sig string, names ...string) []string {
 		var out []string
 		for _, n := range names {
@@ -264,21 +273,36 @@ func TestACallIsReadFromTheCallersState(t *testing.T) {
 		}
 		return out
 	}
-	planned := func(sig string, params map[string]any) []string {
-		var steps []*Step
-		actSteps(mustInvert(t, l, sig, Options{Params: params}).Root, &steps)
-		var got []string
-		for _, s := range steps {
-			got = append(got, string(s.Op)+" "+string(s.Node.Kind))
-		}
-		return got
-	}
-
-	// click, reload (in a signal), navigate: the navigate is a load.
 	eq(t, kinds("ClickReloadThenNavigate", "team", "n"), []string{"team=param", "n=param"})
-	eq(t, planned("ClickReloadThenNavigate", map[string]any{"team": "WEB", "n": "3"}), []string{"act click", "act reload", "act navigate"})
-
-	// click, navigate (in a signal), navigate: both only observed.
 	eq(t, kinds("ClickNavigateSignalThenNavigate", "team2", "n"), []string{"team2=result", "n=result"})
-	eq(t, planned("ClickNavigateSignalThenNavigate", nil), []string{"act click", "observe navigate", "observe navigate"})
+}
+
+// The report reads a call from the caller's state too: in an environment that
+// causes `click` but not `navigate`, a navigate-only signal called after a click
+// is only observed, so the procedure can be driven, while the signal alone can't.
+func TestReportReadsACallFromTheCallersState(t *testing.T) {
+	rep := lintSrc(t, map[string]string{"x.yaml": `version: 1
+environments:
+  clicker:
+    causes: [click]
+    observes: [click, navigate, state]
+signals:
+  - name: GoesToList
+    match: {navigate: TodoList}
+  - name: ClickThenGoesToList
+    match:
+      seq:
+        - click: AddButton
+        - signal: GoesToList
+`})
+	cells := map[string]*Cell{}
+	for _, s := range rep.Signals {
+		cells[s.Name] = s.Env["clicker"]
+	}
+	if c := cells["ClickThenGoesToList"]; !c.Invert.OK {
+		t.Errorf("after a click the navigation is only observed: %v", c.Invert.Reasons)
+	}
+	if c := cells["GoesToList"]; c.Invert.OK {
+		t.Errorf("alone it has to cause the navigation, which clicker can't: %+v", c.Invert)
+	}
 }
