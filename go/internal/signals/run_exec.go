@@ -322,7 +322,7 @@ func (r *Runner) state(s *Step, ts *TraceStep) error {
 		if len(reads) > 0 && !st.Negate {
 			// The state holds when some match satisfies the reads and the
 			// `where:` together; the first such match, in document order, binds.
-			if err := r.readState(n, st.Query, f, reads, start.Add(w.Timeout)); err != nil {
+			if err := r.readState(n, st.Query, qs, f, reads, start.Add(w.Timeout)); err != nil {
 				return err
 			}
 			if n.As != "" {
@@ -362,20 +362,13 @@ func (r *Runner) state(s *Step, ts *TraceStep) error {
 
 // readState finds the first match of a state's query, in document order, whose
 // captured properties and the node's `where:` hold together, and binds them. A
-// state with captures on several compounds is searched outside in: the
-// ancestors' candidates come from the query up to that compound, each is
-// substituted into the next, and a candidate whose ancestors have no
-// descendant matching the rest of the query is dropped. A candidate is a set
-// of captured values, not a node (the driver reads properties, not node
-// identities): the candidates are taken in document order of their first
-// appearance, and when several ancestors carry the same values, the descendant
-// that satisfies the rest may be under a later one of them. What binds is
-// always a complete match; it is the first in document order only among
-// ancestors whose captured values differ. A match lacking a
-// captured property is not a candidate (the capture asserts the property is
-// present). It polls until the deadline, like the wait for the state itself:
-// the rows that satisfy it may render after the first that match.
-func (r *Runner) readState(n *Node, q *Query, f *Frame, reads []readBind, deadline time.Time) error {
+// state with captures on several compounds is searched outside in: each
+// ancestor candidate (a set of captured values) is substituted into the next
+// compound, and one with no descendant matching the rest of the query is
+// dropped. A row lacking a captured property is no candidate. It polls until
+// the deadline, like the wait for the state itself: the rows that satisfy it
+// may render after the first that match.
+func (r *Runner) readState(n *Node, q *Query, qs string, f *Frame, reads []readBind, deadline time.Time) error {
 	var levels []int // the compounds that carry reads, outermost first
 	props := map[int][]string{}
 	for _, rb := range reads {
@@ -385,7 +378,10 @@ func (r *Runner) readState(n *Node, q *Query, f *Frame, reads []readBind, deadli
 		props[rb.part] = appendUnique(props[rb.part], rb.prop)
 	}
 	for {
-		s := &stateSearch{r: r, n: n, q: q, f: f, reads: reads, levels: levels, props: props}
+		// last starts as the state's own query, so a failure before any
+		// compound is searched (no ancestor shows the captured property) still
+		// names a query.
+		s := &stateSearch{r: r, n: n, q: q, f: f, reads: reads, levels: levels, props: props, last: qs}
 		got, err := s.find(0, map[string]string{})
 		if err != nil {
 			return err

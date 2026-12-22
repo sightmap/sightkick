@@ -180,6 +180,18 @@ func TestStateReadsAncestorOnlyMustHaveTheRestUnderIt(t *testing.T) {
 	has(t, commands(tr), `click TodoItem[id="i2"] TodoDeleteButton`)
 }
 
+// A failure names the state's query even when no ancestor shows the captured
+// property, so nothing was searched.
+func TestStateReadFailureNamesTheQueryWhenNoAncestorShowsTheProperty(t *testing.T) {
+	l := loadRun(t, "statereads")
+	f := page{{props: map[string]string{"text": "Buy"}, children: map[string]map[string]string{"TodoDeleteButton": {}}}}.backend()
+	tr := runSignal(t, l, f, "ClickDelete", Options{})
+	if tr.OK {
+		t.Fatal("no item shows an id: the state can't hold")
+	}
+	has(t, tr.Failure.Want, "TodoItem TodoDeleteButton to show id")
+}
+
 // Ancestors that carry the same captured values are one candidate: what binds
 // is a complete match (the third item has the delete button the first lacks),
 // and the search does not claim a document order between ancestors it can't
