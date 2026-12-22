@@ -20,7 +20,7 @@ Usage:
   sightkick explain <app-dir> [--journey NAME] [--view NAME] [--json] [<tool>...]
   sightkick signals lint <app-dir> [--json]
   sightkick signals run <app-dir> <signal> [--param k=v ...] [--env test-cli] [--url BASE] [--given PRECONDITION] [--condition NAME[:args]] [--sightmap BIN] [--json]
-  sightkick signals check <app-dir> [names...] [--url BASE] [--sightmap BIN] [--json] [--keep-going]
+  sightkick signals check <app-dir> [names...] [--file F] [--match PATTERN] [--shard I/N] [--url BASE] [--sightmap BIN] [--json] [--keep-going]
   sightkick build <app-dir | .sightkick-dir> [-o out.json] [--verify]
   sightkick browser <app-dir> [--url URL] [--webmcp] [--extensions PATHS] [--profile DIR] [--cdp-port N] [--no-start]
   sightkick call <app-dir> <tool> [--param k=v ...] [--via webmcp|cli] [--timeout-ms N]

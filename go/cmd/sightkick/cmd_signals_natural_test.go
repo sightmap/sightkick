@@ -116,3 +116,45 @@ func TestSignalsCheckCapture(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// TestSignalsCheckSelection: the selectors are validated before any browser is
+// needed, and --capture, which judges recorded sessions, takes none of them.
+func TestSignalsCheckSelection(t *testing.T) {
+	app := naturalApp(t)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--shard", "5/4"}, "--shard"},
+		{[]string{"--shard", "x"}, "--shard"},
+		{[]string{"--shard", "1/2/3"}, "--shard"},
+		{[]string{"--shard", "1/2x"}, "--shard"},
+		{[]string{"--shard", "1/"}, "--shard"},
+		{[]string{"--shard", "0/2"}, "--shard"},
+		{[]string{"--shard", " 1/2"}, "--shard"},
+		{[]string{"--file", "nope.yaml"}, "files declaring checks: signals.yaml"},
+		{[]string{"--match", "zzz*"}, "no checks to run"},
+		{[]string{"--capture", "x.json", "--file", "signals.yaml"}, "--capture"},
+	} {
+		var out, errOut bytes.Buffer
+		err := runSignalsCheck(&out, &errOut, append([]string{app}, tc.args...))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%v: got %v, want an error with %q", tc.args, err, tc.want)
+		}
+	}
+}
+
+// An empty shard is a success that reports "0 passed" without starting a
+// session: with no sightmap binary to be found, the run still passes.
+func TestSignalsCheckEmptyShardNeedsNoSession(t *testing.T) {
+	app := naturalApp(t)
+	t.Setenv("PATH", "")
+	t.Setenv("SIGHTMAP_BIN", "")
+	var out, errOut bytes.Buffer
+	if err := runSignalsCheck(&out, &errOut, []string{app, "--match", "add-shows-row", "--shard", "2/2"}); err != nil {
+		t.Fatalf("an empty shard should pass: %v", err)
+	}
+	if !strings.Contains(out.String(), "0 passed, 0 failed") {
+		t.Errorf("report: %q", out.String())
+	}
+}

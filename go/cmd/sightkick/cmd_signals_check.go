@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,14 +39,18 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 	asJSON := fset.Bool("json", false, "Print the results as one JSON object instead of lines.")
 	keepGoing := fset.Bool("keep-going", false, "Run the remaining checks after one fails or errors (default: stop at the first).")
 	envName := fset.String("env", "", "Run only the checks of this environment (default: all).")
+	var files, matches stringList
+	fset.Var(&files, "file", "Run only the checks declared in this .sightkick/ file, e.g. `todo.yaml` (repeatable: any of them).")
+	fset.Var(&matches, "match", "Run only the checks whose name matches this `pattern`, where `*` matches any run of characters, e.g. 'style/*on lists*' (repeatable: any of them).")
+	shard := fset.String("shard", "", "Run only part I of N (`I/N`, from 1) of the selected checks: every N-th one, so N runs with I = 1..N cover the selection exactly once.")
 	on := fset.String("on", "", "Run every check in this environment instead of its own `env:` (an iOS environment drives `sightmap device`): the same checks on another platform. A check the environment can't perform is skipped.")
 	verbose := fset.Bool("v", false, "Also print each check's drive trace.")
 	var captures stringList
 	fset.Var(&captures, "capture", "Judge the checks over a captured session instead of driving them (repeatable): a natural\nexperiment. Finds every instance of each check in the captures and judges it; no browser.")
 	fset.Usage = func() {
-		fmt.Fprintln(errOut, "usage: sightkick signals check <app-dir> [names...] [flags]")
+		fmt.Fprintln(errOut, "usage: sightkick signals check <app-dir> [names...] [--file F] [--match PATTERN] [--shard I/N] [flags]")
 		fmt.Fprintln(errOut, "       sightkick signals check <app-dir> [names...] --capture FILE [--capture FILE ...] [--json]")
-		fmt.Fprintln(errOut, "\nrun the named checks (default: all) against the running `sightmap browser` session for")
+		fmt.Fprintln(errOut, "\nrun the named checks (default: all; --file, --match and --env narrow them further) against the running `sightmap browser` session for")
 		fmt.Fprintln(errOut, "the app's corpus. Each check clears storage and reloads the app first, drives its `drive:`,")
 		fmt.Fprintln(errOut, "then judges the trace: `expect:` is recognized in what the drive did and showed, and no")
 		fmt.Fprintln(errOut, "`without:` signal may match. One line per check; exits non-zero on a failure, or when a")
@@ -103,60 +108,53 @@ func runSignalsCheck(out, errOut io.Writer, args []string) error {
 		return fail(fmt.Errorf("the signals have errors (run `sightkick signals lint`):\n  %s", strings.Join(msgs, "\n  ")))
 	}
 	if len(captures) > 0 {
-		if *on != "" || *base != "" || *bin != "" || *envName != "" {
-			return fail(errors.New("--capture judges recorded sessions: it takes no --on, --env, --url or --sightmap"))
+		if *on != "" || *base != "" || *bin != "" || *envName != "" || len(files) > 0 || len(matches) > 0 || *shard != "" {
+			return fail(errors.New("--capture judges recorded sessions: it takes no --on, --env, --file, --match, --shard, --url or --sightmap"))
 		}
 		return runNaturalExperiments(out, l, captures, names, *asJSON)
 	}
-	var checks []*signals.Check
-	if len(names) == 0 {
-		for _, c := range l.Doc.Checks {
-			if *envName == "" || c.Env == *envName {
-				checks = append(checks, c)
-			}
-		}
-		if len(checks) == 0 {
-			return fail(errors.New("the app declares no checks"))
+	sel := signals.Selector{Names: names, Files: files, Match: matches, Env: *envName}
+	if *shard != "" {
+		var ok bool
+		if sel.Shard, sel.ShardOf, ok = parseShard(*shard); !ok {
+			return fail(fmt.Errorf("--shard %q: want I/N with 1 <= I <= N, e.g. 2/4", *shard))
 		}
 	}
-	for _, n := range names {
-		if c := l.CheckNamed(n); c != nil {
-			checks = append(checks, c)
-			continue
-		}
-		var have []string
-		for _, c := range l.Doc.Checks {
-			have = append(have, c.Name)
-		}
-		return fail(fmt.Errorf("no check %q (have: %s)", n, strings.Join(have, ", ")))
+	checks, err := l.SelectChecks(sel)
+	if err != nil {
+		return fail(err)
 	}
 
 	if *on != "" && !l.HasEnv(*on) {
 		return fail(fmt.Errorf("no environment %q to run on (declared: %s)", *on, strings.Join(l.EnvNames(), ", ")))
 	}
-	// The platform the checks run on: the environment `--on` names, else the one the first check
-	// names (every check of one run drives one session).
-	platform := signals.PlatformWeb
-	switch {
-	case *on != "":
-		platform = l.EnvPlatform(*on)
-	case len(checks) > 0:
-		platform = l.EnvPlatform(checks[0].Env)
+	// A selection with nothing in it (a valid shard of a small selection) is a
+	// success that needs no session, so no browser or device is started for it.
+	var checker *signals.Checker
+	url := *base
+	if len(checks) > 0 {
+		// The platform the checks run on: the environment `--on` names, else the
+		// one the first check names (every check of one run drives one session).
+		platform := l.EnvPlatform(checks[0].Env)
+		if *on != "" {
+			platform = l.EnvPlatform(*on)
+		}
+		sm, err := sightmapBin(*bin)
+		if err != nil {
+			return fail(err)
+		}
+		corpus, err := filepath.Abs(l.CorpusDir)
+		if err != nil {
+			return fail(err)
+		}
+		var mk func() signals.Backend
+		mk, url, err = sessionFor(l, platform, sm, corpus, *base)
+		if err != nil {
+			return fail(err)
+		}
+		runner := &signals.Runner{L: l, B: mk(), Base: url, Wait: time.Duration(*waitMs) * time.Millisecond}
+		checker = &signals.Checker{R: runner, On: *on, Sampler: func() signals.Backend { return mk() }}
 	}
-	sm, err := sightmapBin(*bin)
-	if err != nil {
-		return fail(err)
-	}
-	corpus, err := filepath.Abs(l.CorpusDir)
-	if err != nil {
-		return fail(err)
-	}
-	mk, url, err := sessionFor(l, platform, sm, corpus, *base)
-	if err != nil {
-		return fail(err)
-	}
-	runner := &signals.Runner{L: l, B: mk(), Base: url, Wait: time.Duration(*waitMs) * time.Millisecond}
-	checker := &signals.Checker{R: runner, On: *on, Sampler: func() signals.Backend { return mk() }}
 
 	rep := &checkReport{Base: url, Checks: []*signals.CheckResult{}}
 	rep.App = appName(l)
@@ -224,4 +222,20 @@ func isBoolFlag(fset *flag.FlagSet, arg string) bool {
 	}
 	b, ok := f.Value.(interface{ IsBoolFlag() bool })
 	return ok && b.IsBoolFlag()
+}
+
+// parseShard reads `I/N` exactly: two whole integers around a single slash,
+// 1 <= I <= N. Trailing text (`1/2/3`, `1/2x`) is rejected, not ignored.
+func parseShard(v string) (i, n int, ok bool) {
+	a, b, found := strings.Cut(v, "/")
+	if !found {
+		return 0, 0, false
+	}
+	var err1, err2 error
+	i, err1 = strconv.Atoi(a)
+	n, err2 = strconv.Atoi(b)
+	if err1 != nil || err2 != nil || i < 1 || i > n {
+		return 0, 0, false
+	}
+	return i, n, true
 }
