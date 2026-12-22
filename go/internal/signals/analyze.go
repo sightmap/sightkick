@@ -523,11 +523,6 @@ func (w *walker) causes(n *Node, before bool) (bool, bool) {
 // listArgs is how many leading arguments of a list built-in are lists.
 var listArgs = map[string]int{"seq": 1, "set": 1, "count": 1, "sorted_by": 1, "before": 1, "first": 1, "same_relative_order": 2, "disjoint": 2}
 
-func isNumber(s string) bool {
-	_, ok := finiteNumber(s)
-	return ok
-}
-
 func describeOperand(x *ExprNode) string {
 	if x.Kind == XList {
 		return "a list"
@@ -554,8 +549,9 @@ func (w *walker) checkExpr(n *Node, st *wstate, without bool) {
 			// a mistake (it would evaluate to "not a number", which no
 			// comparison holds for).
 			for _, a := range x.Args {
+				_, finite := finiteNumber(a.Text)
 				switch {
-				case a.Kind == XList, a.Kind == XStr && !isNumber(a.Text):
+				case a.Kind == XList, a.Kind == XStr && !finite:
 					w.a.s.errorf(ex.Pos, "expr.type", "`%s` reads numbers, but %s is not one", x.Text, describeOperand(a))
 				case a.Kind == XCap:
 					if c := st.bound[a.Text]; c != nil && c.Kind == CList && c.Name != "" && c.Source != "" {
@@ -576,6 +572,18 @@ func (w *walker) checkExpr(n *Node, st *wstate, without bool) {
 				}
 				if c := st.bound[a.Text]; c != nil && c.Kind != CList && c.Name != "" && c.Source != "" {
 					w.a.s.errorf(ex.Pos, "expr.type", "%s() reads a list, but `$%s` is a single %s", x.Text, a.Text, c.Kind)
+				}
+			}
+		}
+		if x.Kind == XCall && x.Text == "contains" && len(x.Args) == 2 {
+			// contains() looks for one value. A list there reads as "" at run
+			// time, so the check would hold for every string.
+			switch a := x.Args[1]; {
+			case a.Kind == XList:
+				w.a.s.errorf(ex.Pos, "expr.type", "contains() looks for one value, but argument 2 is a list")
+			case a.Kind == XCap:
+				if c := st.bound[a.Text]; c != nil && c.Kind == CList && c.Name != "" && c.Source != "" {
+					w.a.s.errorf(ex.Pos, "expr.type", "contains() looks for one value, but `$%s` is a list", a.Text)
 				}
 			}
 		}

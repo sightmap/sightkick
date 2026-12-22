@@ -195,3 +195,31 @@ func TestTodoCoverageGolden(t *testing.T) {
 	}
 	sameList(t, open(rep, CovUnchecked, CovUnordered), []string{"unchecked DeleteTodo", "unchecked Tidy", "unordered TodoItem"})
 }
+
+// The list predicates that read order are the ones coverage counts as reading a
+// list's order: first() does (the oldest-first check), set() and count() don't.
+func TestOrderedCapsAreTheOrderReads(t *testing.T) {
+	cases := []struct {
+		where string
+		want  bool
+	}{
+		{"first($xs) == 'a'", true},
+		{"seq($xs, ['a'])", true},
+		{"sorted_by($xs, 'asc')", true},
+		{"set($xs, ['a'])", false},
+		{"count($xs) > 1", false},
+		{"disjoint($xs, $ys)", false},
+	}
+	for _, tc := range cases {
+		p := &parser{sink: &sink{}}
+		ex := p.expr(tc.where, Pos{})
+		if ex == nil {
+			t.Fatalf("%s: does not parse: %v", tc.where, p.sink.list)
+		}
+		got := map[string]bool{}
+		orderedCaps(ex.Root, got)
+		if got["xs"] != tc.want {
+			t.Errorf("%s: order read of $xs = %v, want %v", tc.where, got["xs"], tc.want)
+		}
+	}
+}

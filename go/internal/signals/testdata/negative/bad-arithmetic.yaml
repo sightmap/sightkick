@@ -1,4 +1,4 @@
-# want: expr.type (a list, a word and a non-finite number in arithmetic, a single value where first() wants a list)
+# want: expr.type (a list, a word and a non-finite number in arithmetic, a single value where first() wants a list, a list where contains() wants one value, a list written out where disjoint() wants a capture)
 version: 1
 signals:
   - name: Bad
@@ -18,3 +18,12 @@ signals:
         - input: NewTodoField
           value: $d
           where: "'Inf' + 1 == 2"
+        - input: NewTodoField
+          value: $e
+          where: contains($e, $xs)
+        - input: NewTodoField
+          value: $f
+          where: disjoint(['a'], $xs)
+        - input: NewTodoField
+          value: $g
+          where: disjoint($xs, ['a']) and contains($xs, $g)   # fine: a list written out second, one value looked for

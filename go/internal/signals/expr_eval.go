@@ -106,6 +106,9 @@ func evalNode(x *ExprNode, env EvalEnv) (ev, error) {
 		if err != nil {
 			return ev{}, err
 		}
+		if notANumber(v) {
+			return ev{kind: 'b'}, nil // nor does its negation
+		}
 		return ev{kind: 'b', b: !truthy(v)}, nil
 	case XBin:
 		return evalBin(x, env)
@@ -120,7 +123,7 @@ func truthy(v ev) bool {
 	case 'b':
 		return v.b
 	case 'n':
-		return v.n != 0
+		return v.n != 0 && !math.IsNaN(v.n) // not a number holds for nothing
 	}
 	return v.s != "" && v.s != "false"
 }
