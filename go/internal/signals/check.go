@@ -235,41 +235,55 @@ func describeObserved(n *Node) string {
 	return string(n.Kind) + " [" + strings.Join(parts, ", ") + "]"
 }
 
+// checkRoots are the patterns a check judges: its `expect:`, each `without:`,
+// and each condition's `observed:`.
+func checkRoots(chk *Check) []*Node {
+	var roots []*Node
+	if chk.Expect != nil {
+		roots = append(roots, chk.Expect)
+	}
+	roots = append(roots, chk.Without...)
+	for _, cu := range chk.Condition {
+		if cu.Observed != nil {
+			roots = append(roots, cu.Observed)
+		}
+	}
+	return roots
+}
+
+// walkCheck visits every node of the check's patterns, following each signal
+// they name once (a signal node itself is followed, not visited).
+func (l *Loaded) walkCheck(chk *Check, fn func(*Node)) {
+	seen := map[string]bool{}
+	var visit func(n *Node)
+	visit = func(n *Node) {
+		walkNodes(n, func(x *Node, _ bool) {
+			if x.Kind != KSignal {
+				fn(x)
+			} else if sg := l.r.sigs[x.Name]; sg != nil && !seen[x.Name] {
+				seen[x.Name] = true
+				visit(sg.Match)
+			}
+		})
+	}
+	for _, root := range checkRoots(chk) {
+		visit(root)
+	}
+}
+
 // HoldWatches are the reads of the states the check's patterns ask to `hold:`.
 func (l *Loaded) HoldWatches(chk *Check) []Watch {
 	var out []Watch
 	seen := map[string]bool{}
-	sigs := map[string]bool{}
-	var visit func(n *Node)
-	visit = func(n *Node) {
-		walkNodes(n, func(x *Node, _ bool) {
-			if x.Kind == KSignal {
-				if sg := l.r.sigs[x.Name]; sg != nil && !sigs[x.Name] {
-					sigs[x.Name] = true
-					visit(sg.Match)
-				}
-				return
-			}
-			if x.Kind != KState || x.Hold == nil {
-				return
-			}
-			if w, ok := stateWatch(x.State); ok && !seen[w.Key] {
-				seen[w.Key] = true
-				out = append(out, w)
-			}
-		})
-	}
-	if chk.Expect != nil {
-		visit(chk.Expect)
-	}
-	for _, w := range chk.Without {
-		visit(w)
-	}
-	for _, cu := range chk.Condition {
-		if cu.Observed != nil {
-			visit(cu.Observed)
+	l.walkCheck(chk, func(x *Node) {
+		if x.Kind != KState || x.Hold == nil {
+			return
 		}
-	}
+		if w, ok := stateWatch(x.State); ok && !seen[w.Key] {
+			seen[w.Key] = true
+			out = append(out, w)
+		}
+	})
 	return out
 }
 
@@ -302,33 +316,11 @@ func (c *Checker) sampleHolds(ws []Watch, d time.Duration, rec *Record) {
 // `without:` and conditions asks for, through the signals they name.
 func (l *Loaded) LongestHold(chk *Check) time.Duration {
 	var longest time.Duration
-	seen := map[string]bool{}
-	var visit func(n *Node)
-	visit = func(n *Node) {
-		walkNodes(n, func(x *Node, _ bool) {
-			if x.Kind == KSignal {
-				if sg := l.r.sigs[x.Name]; sg != nil && !seen[x.Name] {
-					seen[x.Name] = true
-					visit(sg.Match)
-				}
-				return
-			}
-			if x.Hold != nil && x.Hold.Dur > longest {
-				longest = x.Hold.Dur
-			}
-		})
-	}
-	if chk.Expect != nil {
-		visit(chk.Expect)
-	}
-	for _, w := range chk.Without {
-		visit(w)
-	}
-	for _, cu := range chk.Condition {
-		if cu.Observed != nil {
-			visit(cu.Observed)
+	l.walkCheck(chk, func(x *Node) {
+		if x.Hold != nil && x.Hold.Dur > longest {
+			longest = x.Hold.Dur
 		}
-	}
+	})
 	return longest
 }
 
@@ -336,19 +328,7 @@ func (l *Loaded) LongestHold(chk *Check) time.Duration {
 // its `expect:` and `without:` mention can be judged: the driver's own states
 // are judged by the driver.
 func (l *Loaded) CheckWatches(chk *Check) []Watch {
-	roots := []*Node{}
-	if chk.Expect != nil {
-		roots = append(roots, chk.Expect)
-	}
-	for _, w := range chk.Without {
-		roots = append(roots, w)
-	}
-	for _, cu := range chk.Condition {
-		if cu.Observed != nil {
-			roots = append(roots, cu.Observed)
-		}
-	}
-	return l.Watches(roots...)
+	return l.Watches(checkRoots(chk)...)
 }
 
 // Checker runs checks against a live session.
