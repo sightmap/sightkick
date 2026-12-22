@@ -23,4 +23,4 @@ moved: hairy -> shaving
 
 *yak-tidy-2212*
 
-Cleanup 2026-12-22: removed seven duplicate yaks (the move from potemkin-821f ran twice). The proposed line between sightmap browser primitives and sightkick behaviour is in [the boundary dok](/sightkick/doks/sightmap-boundary.md); its decisions are asked on sightmap-afb5 in the sightmap farm.
+Cleanup 2026-12-22: removed seven duplicate yaks (the move from potemkin-821f ran twice). The proposed line between sightmap browser primitives and sightkick behaviour is in [the boundary dok](/sightkick/doks/sightmap-boundary.md); its decisions are asked on [sightmap-afb5](https://github.com/sightmap/sightmap/blob/yaks/sightmap/yaks/af/sightmap-afb5.md) in the sightmap farm.
