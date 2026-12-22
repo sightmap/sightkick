@@ -1,7 +1,7 @@
 ---
 id: sightkick-20cd
 title: Atomic register-if-absent for the persisted history watcher (needs sightmap)
-status: hairy
+status: dead
 type: task
 priority: 3
 created: '2026-12-22T20:46:18Z'
@@ -17,3 +17,9 @@ From the Indent review of the sightkick PR stack (#51–#74, merged as d5c7308);
 *yak-tidy-2212*
 
 Duplicate of [sightkick-c2b6](/sightkick/yaks/c2/sightkick-c2b6.md): the move from the potemkin farm (potemkin-821f) ran twice. Keeping the earlier copy.
+
+#### 2026-12-22T21:44:44Z
+
+*yak-tidy-2212 · kind: move · from: hairy · to: dead · thread: ksQQra4Mqt-1RaqlOPxk4d5HZJLOAMg8P5IBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: hairy -> dead
