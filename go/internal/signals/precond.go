@@ -211,10 +211,8 @@ func (p *parser) holds(n *yaml.Node, path string) []*Node {
 				nd.Where = p.expr(s, p.pos(v, join(ip, "where")))
 			}
 			if nd.State != nil && nd.State.Negate {
-				// A negated state holds when nothing matches: it binds nothing for a
-				// `where:` to read, and the live check, the recorded-span check and
-				// lint would each have had to pick what "no match that satisfies it"
-				// means.
+				// A negated state holds when nothing matches and binds nothing, so
+				// there is no capture for a `where:` to judge.
 				p.sink.errorf(m.pos("where"), "state.negate-where", "a negated state holds when nothing matches, so a `where:` has nothing to read: put the `where:` on a state that holds")
 			}
 		}

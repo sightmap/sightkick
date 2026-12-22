@@ -349,6 +349,8 @@ preconditions:
     extends: OnList                           # OnList's states hold first
     holds:
       - state: 'TodoItem[completed=false][id=$id][text=$text]'   # first match binds
+      - state: 'TodoItem[id=$other]'
+        where: $other != $id                  # a `where:` over the captures bound so far
     yields: {id: $id, text: $text}            # what a check may read
 ```
 

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// A precondition's `holds:` may carry a `where:`: dok §19, preconditions.
+// A precondition's `holds:` may carry a `where:`, like any state.
 
 func oneRow(q string) []map[string]string {
 	rows := seedList(q)
@@ -64,6 +64,19 @@ func TestHoldsWhereOnAListState(t *testing.T) {
 	has(t, su.Problems[0].Want+su.Problems[0].Saw, "count($ids) > 1")
 }
 
+// A `where:` on an `at:` item is judged like one on a `state:` item.
+func TestHoldsWhereOnAnAtStateIsJudged(t *testing.T) {
+	b := newPageBackend()
+	l, r := runnerFor(t, "holds-where", b)
+	b.shows("fixture=seed", seedList)
+	chk := l.CheckNamed("at-where")
+	su := r.Setup("test-url", chk.Given, chk.Condition)
+	if len(su.Problems) != 1 || su.Problems[0].Phase != "precondition" || su.Problems[0].Element != "AtListWhere" {
+		t.Fatalf("want one precondition problem: %+v", su.Problems)
+	}
+	has(t, su.Problems[0].Want+su.Problems[0].Saw, "$first == nothing")
+}
+
 func TestHoldsWhereIsLinted(t *testing.T) {
 	base := `
 signals:
@@ -97,10 +110,8 @@ preconditions:
 	}
 }
 
-// A negated state holds when nothing matches, so it binds nothing for a
-// `where:` to read, and the live check, the recorded one and lint would each
-// have meant something else by "no match that satisfies it": the combination
-// is refused where it is written.
+// A negated state holds when nothing matches and binds nothing, so there is no
+// capture for a `where:` to judge.
 func TestHoldsWhereOnANegatedStateIsRefused(t *testing.T) {
 	src := `version: 1
 preconditions:

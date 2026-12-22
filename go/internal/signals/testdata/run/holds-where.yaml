@@ -32,6 +32,14 @@ preconditions:
       - state: {list: TodoItem, field: id, as: $ids}
         where: count($ids) > 1
 
+  # An `at:` item takes a `where:` too.
+  - name: AtListWhere
+    extends: OnList
+    holds:
+      - state: 'TodoItem[id=$first]'
+      - at: TodoList
+        where: $first == nothing
+
 environments:
   test-url:
     causes: [click, input, key, submit, navigate, reload, end]
@@ -40,6 +48,7 @@ environments:
       OnList:      {url: '/?fixture=seed'}
       AnotherRow:  {url: '/?fixture=seed'}
       SeveralRows: {url: '/?fixture=seed'}
+      AtListWhere: {url: '/?fixture=seed'}
 
 checks:
   - name: another-row
@@ -49,3 +58,6 @@ checks:
   - name: several-rows
     given: SeveralRows
     drive: {signal: AddOne, with: {text: y}}
+  - name: at-where
+    given: AtListWhere
+    drive: {signal: AddOne, with: {text: z}}
