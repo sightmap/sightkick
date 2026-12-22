@@ -20,6 +20,15 @@ signals:
         - focus: NewTodoField
         - blur: NewTodoField
 
+  # A state written right before a blur is the page the person was looking at
+  # when they blurred, not what the blur produced.
+  - name: DisabledWhenBlurred
+    match:
+      seq:
+        - focus: NewTodoField
+        - state: 'AddButton[disabled=true]'
+        - blur: NewTodoField
+
 checks:
   - name: focus-moves
     env: test-cli

@@ -207,7 +207,7 @@ func (r *Runner) act(s *Step, ts *TraceStep) error {
 		if err := r.actionable(n.Query, qs, timeout); err != nil {
 			return err
 		}
-		r.netCur, r.conCur = r.cursorNow()
+		r.beforeAct()
 		if n.Kind == KFocus {
 			err = fc.Focus(qs)
 			did = "focused " + qs

@@ -78,6 +78,68 @@ func TestFocusAndBlurAreRecognizedInARecord(t *testing.T) {
 	}
 }
 
+// A state written right before a focus or blur is read at the instant of the
+// action, as before a click: blur-triggered validation shows after the blur, and
+// must not stand in for the page that was blurred.
+func TestAStateBeforeFocusOrBlurIsReadAtTheAction(t *testing.T) {
+	l := loadRun(t, "focus-blur")
+	evs := []*Event{
+		{At: at(0), Kind: KFocus, Target: query(t, "NewTodoField"), Desc: "focused"},
+		{At: at(500), Kind: KBlur, Target: query(t, "NewTodoField"), Desc: "blurred"},
+	}
+	for _, c := range []struct {
+		name    string
+		samples []*Obs
+		matches int
+	}{
+		{"disabled when blurred", []*Obs{ob("AddButton", 0, row("disabled", "false")), ob("AddButton", 400, row("disabled", "true"))}, 1},
+		{"disabled only before the blur", []*Obs{ob("AddButton", 0, row("disabled", "true")), ob("AddButton", 300, row("disabled", "false"))}, 0},
+		{"disabled only by the blur", []*Obs{ob("AddButton", 0, row("disabled", "false")), ob("AddButton", 600, row("disabled", "true"))}, 0},
+	} {
+		r := dense(rec(evs, c.samples...), [2]int{0, 3000})
+		if res := l.RecognizeSignal(r, "DisabledWhenBlurred"); len(res.Matches) != c.matches {
+			t.Errorf("%s: matches = %d, want %d (%s)", c.name, len(res.Matches), c.matches, res.Why)
+		}
+	}
+}
+
+// A navigation the page made on its own before a focus or blur is recorded
+// before it, as before a click: the action drains the page's log first.
+type navFocusBackend struct{ *navBackend }
+
+func (b navFocusBackend) Focus(string) error { return nil }
+func (b navFocusBackend) Blur(string) error  { return nil }
+
+func TestFocusDrainsThePagesNavigationsFirst(t *testing.T) {
+	l := loadNav(t, `version: 1
+environments:
+  test-cli:
+    causes: [click, focus, blur, navigate, end]
+    observes: [click, focus, blur, navigate, request, response, appear, vanish, end, state]
+signals:
+  - name: ClickThenFocus
+    match:
+      seq:
+        - click: AddButton
+        - focus: NewTodoField
+`)
+	b := &navBackend{fakeBackend: &fakeBackend{}}
+	b.then = func(n *navBackend, cmd string) {
+		if strings.HasPrefix(cmd, "click") {
+			n.push(NavPushed, "http://app/team/WEB/backlog", 0)
+		}
+	}
+	r := newRunnerOn(l, navFocusBackend{b}, b.fakeBackend)
+	var kinds []Kind
+	r.OnAct = func(e *Event) { kinds = append(kinds, e.Kind) }
+	if tr := r.Run(mustInvert(t, l, "ClickThenFocus", Options{})); !tr.OK {
+		t.Fatalf("failed: %+v", tr.Failure)
+	}
+	if len(kinds) != 3 || kinds[0] != KClick || kinds[1] != KNavigate || kinds[2] != KFocus {
+		t.Errorf("events = %v, want click, navigate, focus", kinds)
+	}
+}
+
 func TestACaptureCarriesFocusAndBlur(t *testing.T) {
 	l := loadRun(t, "focus-blur")
 	capture := &SessionCapture{Start: 1000, Actions: []CaptureAction{

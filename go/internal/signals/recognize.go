@@ -1085,11 +1085,11 @@ func (m *matcher) seq(ns []*Node, c *mctx, p pos, k kont, strict bool) bool {
 	})
 }
 
-// readsBeforeAction: a state written right before a click, hover, input or key is the
-// page the person was looking at when they acted (`$was` in ToggleTodo), not a
-// state to wait for. In a timeline it is read at the instant of the action;
-// waiting for it in a window after the previous element would let it see the
-// page the action itself produced.
+// readsBeforeAction: a state written right before a click, focus, blur, hover,
+// input or key is the page the person was looking at when they acted (`$was`
+// in ToggleTodo), not a state to wait for. In a timeline it is read at the
+// instant of the action; waiting for it in a window after the previous element
+// would let it see the page the action itself produced.
 func (m *matcher) readsBeforeAction(ns []*Node, p pos, strict bool) bool {
 	if !m.rec.Dense() || m.anchor || strict || !p.started || len(ns) < 2 {
 		return false
@@ -1100,7 +1100,7 @@ func (m *matcher) readsBeforeAction(ns []*Node, p pos, strict bool) bool {
 		return false
 	}
 	switch ns[1].Kind {
-	case KClick, KHover, KInput, KKey:
+	case KClick, KFocus, KBlur, KHover, KInput, KKey:
 		return true
 	}
 	return false
