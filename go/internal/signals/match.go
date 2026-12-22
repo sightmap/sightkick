@@ -98,10 +98,10 @@ func urlProps(c *sm.Corpus, name, rawURL string) map[string]string {
 	return out
 }
 
-// viewProps are the properties a view reads from the URL the page is at: its
-// route's `:name` bindings (unless a `url.path` property renames one) and the
-// `url.query` properties it declares. The same rule urlProps applies to a
-// request.
+// viewProps are the properties a view reads from the URL the page is at (see
+// viewPropSources): its route's `:name` bindings, unless a `url.path` property
+// renames one, and the `url.query` properties it declares, "" when the URL has
+// no such key. The driver reads them by the same rule (Runner.at).
 func (l *Loaded) viewProps(view, rawURL string) map[string]string {
 	if l.Corpus == nil {
 		return nil
@@ -114,25 +114,11 @@ func (l *Loaded) viewProps(view, rawURL string) map[string]string {
 	if err != nil {
 		return nil
 	}
+	route, _, _ := strings.Cut(def.Route, "?")
 	out := map[string]string{}
-	segs, _ := routeParamValues(def.Route, u.Path)
-	renamed := map[string]bool{}
-	for _, p := range def.Properties {
-		switch p.Extract.From {
-		case sm.FromURLPath:
-			if v, ok := segs[p.Extract.Path]; ok {
-				out[p.Name] = v
-				renamed[p.Extract.Path] = true
-			}
-		case sm.FromURLQuery:
-			if v := u.Query().Get(p.Extract.Path); v != "" {
-				out[p.Name] = v
-			}
-		}
-	}
-	for k, v := range segs {
-		if !renamed[k] {
-			out[k] = v
+	for name, src := range viewPropSources(def) {
+		if v, ok := src.valueIn(route, u); ok {
+			out[name] = v
 		}
 	}
 	return out
