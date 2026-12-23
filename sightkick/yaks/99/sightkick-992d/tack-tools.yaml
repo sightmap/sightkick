@@ -1,0 +1,56 @@
+version: 1
+tools:
+  - name: list_team_issues
+    description: List the issues shown on the team's issue list.
+    ensure_view: TeamIssues
+    returns:
+      description: One row per visible issue.
+      list:
+        rows: IssueRow
+        fields:
+          identifier: issue
+          title: title
+
+  - name: open_issue_row
+    description: Open an issue from the team's issue list by its identifier.
+    ensure_view: TeamIssues
+    params:
+      - name: identifier
+        type: string
+        required: true
+        description: The issue identifier, e.g. WEB-142.
+    steps:
+      - click:
+          query: 'IssueRow[issue="{{identifier}}"]'
+      - wait_for:
+          query: 'IssueDetail'
+
+  - name: set_issue_property
+    description: Set one property of the open issue (status, priority, assignee, estimate, cycle, project) to an option's label.
+    ensure_view: IssuePage
+    params:
+      - name: property
+        type: string
+        required: true
+        description: The property, e.g. status or priority.
+      - name: value
+        type: string
+        required: true
+        description: The option's label, e.g. "In Progress" or "High".
+    guard:
+      present:
+        query: 'IssueDetail IssueProperties PropertyChip[property="{{property}}"][value="{{value}}"]'
+    steps:
+      - click:
+          query: 'IssueDetail IssueProperties PropertyChip[property="{{property}}"]'
+      - wait_for:
+          query: 'PropertyPicker[picker="{{property}}"]'
+      - click:
+          query: 'PropertyPicker[picker="{{property}}"] PickerOption[label="{{value}}"]'
+      - wait_for:
+          query: 'IssueDetail IssueProperties PropertyChip[property="{{property}}"][value="{{value}}"]'
+    returns:
+      description: What the chip now shows.
+      value:
+        query: 'IssueDetail IssueProperties PropertyChip[property="{{property}}"]'
+        property: value
