@@ -8,7 +8,7 @@ created: '2026-12-23T15:16:06Z'
 parent: sightkick-3abf
 tags:
 - webmcp
-needs: human
+needs: agent
 ---
 
 Prerequisite for [sightkick-dec9](/sightkick/yaks/de/sightkick-dec9.md) (export performable signals as tools). A WebMCP tool runs inside the page, so it cannot span a document load. Decide how the environment says so (cap a procedure at every navigation, or only at ones that load a new document), whether the corpus or the signals must record which URL changes reload the document, and where an in-page procedure executor comes from (today only the Go driver runs procedures).
@@ -31,3 +31,12 @@ Four decisions for modelling WebMCP as an environment (detail in the dok), each 
 2. **How sightkick knows which navigations load a document:** I'd not record "URL A to URL B reloads" in the corpus. Whether a navigation loads a document belongs to the transition (router push or hard link), not to the URL pair, and the same URL change can be either. Lean: the environment states an assumption (`documents: single`, meaning in-app navigations are same-document, with named exceptions), and export checks it against driven traces. The driver already sees document replacement, so a performable signal whose run replaced the document mid-way is split there, or refused, rather than exported as one tool. Where nothing is known, treat the navigation conservatively.
 3. **The in-page executor:** compile the inverted plan into IR the runtime runs. The runtime gains request observation (wrapping `fetch`/XHR) for `response:` conditions and results, plus timed waits for `within:`. Lean: yes. The alternative is a second executor, and the IR firewall argues against that.
 4. **One hop later:** let the environment say `crosses_documents: none | once` per harness (Chrome's agent follows a tool-started same-origin navigation today, and continuation tokens may land). Lean: model `none` now and leave the field, so `once` is a value rather than a redesign.
+
+#### 2026-12-23T15:52:05Z
+
+*Joel Webber · kind: answer · needs: agent*
+
+1. Agreed -- that will make tools *much* more effective on modern SPAs.
+2. (see below)
+3. Yup, I think that's worth a shot. Maybe a little too intrusive, but let's get everything going first, then decide whether to pare back some of these bits.
+4. I'm a little hazy on the SotA here -- do we think this cross-load problem is getting solved through some combination of browser support, and continuation tokens? If so, we should skate towards the puck, if it helps us avoid extra complexity in tool evaluation.
