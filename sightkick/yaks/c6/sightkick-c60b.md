@@ -8,7 +8,6 @@ created: '2026-12-23T15:16:06Z'
 parent: sightkick-3abf
 tags:
 - webmcp
-needs: agent
 ---
 
 Prerequisite for [sightkick-dec9](/sightkick/yaks/de/sightkick-dec9.md) (export performable signals as tools). A WebMCP tool runs inside the page, so it cannot span a document load. Decide how the environment says so (cap a procedure at every navigation, or only at ones that load a new document), whether the corpus or the signals must record which URL changes reload the document, and where an in-page procedure executor comes from (today only the Go driver runs procedures).
@@ -40,3 +39,11 @@ Four decisions for modelling WebMCP as an environment (detail in the dok), each 
 2. (see below)
 3. Yup, I think that's worth a shot. Maybe a little too intrusive, but let's get everything going first, then decide whether to pare back some of these bits.
 4. I'm a little hazy on the SotA here -- do we think this cross-load problem is getting solved through some combination of browser support, and continuation tokens? If so, we should skate towards the puck, if it helps us avoid extra complexity in tool evaluation.
+
+#### 2026-12-23T16:09:59Z
+
+*yak-tidy-2212 · kind: pickup*
+
+picked up
+
+Answers 1 and 3 taken. Joel asked for a clearer picture of where the cross-load problem stands before deciding 2 and 4; measured it with a probe page (branch `webmcp-nav-probe`, `examples/webmcp-nav/`).
