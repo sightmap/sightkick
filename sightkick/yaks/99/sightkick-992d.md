@@ -19,3 +19,18 @@ Write a small `.sightkick/` tool layer for Tack (open an issue from a list, set 
 moved: hairy -> shaving
 
 ![tack-set-priority](sightkick-992d/tack-set-priority.png "set_issue_property priority=High, called over native WebMCP")
+
+#### 2026-12-23T15:19:39Z
+
+*yak-tidy-2212*
+
+The generator works on Tack, the most current corpus we have. A three-tool layer (`list_team_issues`, `open_issue_row`, `set_issue_property`; attached as `tack-tools.yaml`) builds and runs natively in Google Chrome 159, injected with `sightkick browser --no-start`:
+
+- `list_team_issues` returns the visible rows
+- `open_issue_row WEB-120` clicks the row; the SPA route changes and the tools re-register for the issue view (`set_issue_property` appears, the list tools go)
+- `set_issue_property priority=High` opens the picker, picks, and returns `High`; called again, the guard skips it (`skipped: true`)
+- no console errors
+
+Only snag: a `compile.query-descendant` warning for a global component nested by the DOM ([sightkick-7f09](/sightkick/yaks/7f/sightkick-7f09.md)). Also filed: the runtime always registers two meta tools ([sightkick-9456](/sightkick/yaks/94/sightkick-9456.md)).
+
+What the tool layer can't say that signals can: a server response as a condition or result (the runtime can't observe requests), timing (`within:`), and choices (`one:`/`any:`). That gap is what sightkick-c60b is about.
