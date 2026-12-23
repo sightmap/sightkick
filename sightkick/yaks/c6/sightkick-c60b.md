@@ -61,3 +61,24 @@ What this suggests for 4: continuations fit sightkick unusually well, because th
 *yak-tidy-2212*
 
 Measured a fourth caller: Chrome's WebMCP DevTools domain (`WebMCP.invokeTool`), which `sightmap browser mcp call` now uses (sightmap#638). It follows a same-origin load the tool caused and answers with page B's JSON-LD, like the built-in agent; cross-origin is an error; continuation tokens are refused (only the built-in agent registers for them). So for any browser-side caller, a tool may end in a same-origin load, but its result is then whatever JSON-LD page B carries, not the rest of the tool.
+
+#### 2026-12-23T19:02:11Z
+
+*yak-tidy-2212*
+
+Decision (2026-12-23, Joel: build on what is deployed, keep watching): WebMCP is `crosses_documents: none`.
+
+Real harnesses agree. ChatGPT desktop loses a call mid-load with CDP's "Inspected target navigated or closed" (its client evaluates script in the page) and offers no continuation token. Claude desktop has WebMCP switched off; Claude in Chrome has no WebMCP tools. Three things work everywhere, and the model rests on them:
+
+- same-document navigations inside a tool
+- answering first, then starting a load
+- re-reading tools on the new page
+
+So:
+
+1. A tool ends at a document load, not at a navigation (answer 1).
+2. The load may be the tool's last step if the tool answers first. Which caused events load a document comes from an environment assumption (`documents: single` for an SPA, with named exceptions), checked against driven traces; unknown means a load.
+3. The in-page executor compiles the plan into IR (answer 3).
+4. `crosses_documents` keeps room for `once`; [sightkick-077b](/sightkick/yaks/07/sightkick-077b.md) re-checks monthly.
+
+Detail and the per-caller table are in [the dok](/sightkick/doks/webmcp-environment.md).
