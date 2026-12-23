@@ -1,0 +1,13 @@
+---
+id: sightkick-c60b
+title: 'Design: WebMCP as an environment, so signals can become tools'
+status: hairy
+type: feature
+priority: 2
+created: '2026-12-23T15:16:06Z'
+parent: sightkick-3abf
+tags:
+- webmcp
+---
+
+Prerequisite for sightkick-dec9 (export performable signals as tools). A WebMCP tool runs inside the page, so it cannot span a document load. Decide how the environment says so (cap a procedure at every navigation, or only at ones that load a new document), whether the corpus or the signals must record which URL changes reload the document, and where an in-page procedure executor comes from (today only the Go driver runs procedures).
