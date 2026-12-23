@@ -59,3 +59,14 @@ Chrome's WebMCP DevTools domain (`WebMCP.invokeTool`, which `sightmap browser mc
   says so; this probe doesn't drive that agent). It can't mint continuation tokens: in Chromium only the
   built-in agent registers its calls for continuations (`RegisterExternalScriptToolExecution`).
 - `WebMCPv2` (the explainer's `window.toolManager`) exposes nothing in Chrome 159.
+
+## Results in desktop harnesses (2026-12-23)
+
+- **ChatGPT desktop:** same-document tools and the answer-first tools return; `load_and_wait`, `submit_form`
+  and `load_cross_origin` lose the call ("Inspected target navigated or closed", CDP's own text, so its
+  client evaluates script in the page); `continue_to_b` gets no token. After a load it re-reads the new
+  page's tools and calls them, on the other origin too.
+- **Claude desktop:** no WebMCP in its browser pane (Chrome 156, no `document.modelContext`); the app ships
+  support behind a remote flag.
+- **Claude in Chrome:** no WebMCP tools; calling the page's tools through page JavaScript behaves like the
+  in-page column above.
