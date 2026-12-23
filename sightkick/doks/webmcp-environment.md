@@ -34,7 +34,8 @@ With the probe in sightkick `examples/webmcp-nav/` (branch `webmcp-nav-probe`):
 | continuation token | none offered | none offered | **page B's result** |
 
 - With the flag, `requestToken()` is on the tool's `options.invocation` and `resumeTool` on `document.modelContext`; `WebMCPv2` (`window.toolManager`) exposes nothing in 159.
-- Chrome's built-in agent (follows a tool-started same-origin load, answers with the new page's JSON-LD) is read from source, not measured.
+- Chrome's WebMCP DevTools domain (`WebMCP.invokeTool`, what `sightmap browser mcp call` uses from sightmap#638) behaves like the built-in agent: a same-origin load the tool caused answers with page B's JSON-LD; a cross-origin load is an error ("Cannot return tool results after a cross-origin navigation"). It can't mint continuation tokens (`InvalidStateError`): in Chromium only the built-in agent registers its calls for continuations (`RegisterExternalScriptToolExecution`).
+- The built-in agent itself is read from source, not measured.
 
 ## What sightkick has now
 
