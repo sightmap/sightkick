@@ -55,3 +55,9 @@ Answers 1 and 3 taken. Joel asked for a clearer picture of where the cross-load 
 Measured in Chrome 159 with the probe (results table in [the dok](/sightkick/doks/webmcp-environment.md)): same-document navigations and return-before-load work for every caller; a load inside a tool aborts the call (`AbortError` in ~5 ms for a caller that survives, nothing for one in the page); with `--enable-features=WebMCPContinuations` a token-carrying tool is finished by page B and the caller gets page B's result.
 
 What this suggests for 4: continuations fit sightkick unusually well, because the runtime boots on every document of an app that ships it. A tool whose plan reaches a load could request a token, keep `{token, remaining plan, captures}` in sessionStorage, act, and the runtime on the next document resumes the call and finishes the plan. One hop per call (the explainer has no chaining yet), same origin, about 30 s.
+
+#### 2026-12-23T17:12:07Z
+
+*yak-tidy-2212*
+
+Measured a fourth caller: Chrome's WebMCP DevTools domain (`WebMCP.invokeTool`), which `sightmap browser mcp call` now uses (sightmap#638). It follows a same-origin load the tool caused and answers with page B's JSON-LD, like the built-in agent; cross-origin is an error; continuation tokens are refused (only the built-in agent registers for them). So for any browser-side caller, a tool may end in a same-origin load, but its result is then whatever JSON-LD page B carries, not the rest of the tool.
