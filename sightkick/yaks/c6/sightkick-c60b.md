@@ -47,3 +47,11 @@ Four decisions for modelling WebMCP as an environment (detail in the dok), each 
 picked up
 
 Answers 1 and 3 taken. Joel asked for a clearer picture of where the cross-load problem stands before deciding 2 and 4; measured it with a probe page (branch `webmcp-nav-probe`, `examples/webmcp-nav/`).
+
+#### 2026-12-23T16:10:00Z
+
+*yak-tidy-2212*
+
+Measured in Chrome 159 with the probe (results table in [the dok](/sightkick/doks/webmcp-environment.md)): same-document navigations and return-before-load work for every caller; a load inside a tool aborts the call (`AbortError` in ~5 ms for a caller that survives, nothing for one in the page); with `--enable-features=WebMCPContinuations` a token-carrying tool is finished by page B and the caller gets page B's result.
+
+What this suggests for 4: continuations fit sightkick unusually well, because the runtime boots on every document of an app that ships it. A tool whose plan reaches a load could request a token, keep `{token, remaining plan, captures}` in sessionStorage, act, and the runtime on the next document resumes the call and finishes the plan. One hop per call (the explainer has no chaining yet), same origin, about 30 s.
