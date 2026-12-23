@@ -21,6 +21,21 @@ description: What a WebMCP tool can do across a navigation (research, Dec 2026) 
 - The spec now registers with `window.toolManager` and calls `Tool.execute()`; Chrome 159 ships `document.modelContext` (the new names are behind `WebMCPv2`).
 - Guidance: name a tool that navigates as initiating, not completing (`start-event-creation` vs `create-event`), and keep the tool budget small ([best practices](https://developer.chrome.com/docs/ai/webmcp/best-practices)).
 
+## Measured in Google Chrome 159 (2026-12-23)
+
+With the probe in sightkick `examples/webmcp-nav/` (branch `webmcp-nav-probe`):
+
+| Tool | Caller in the page | Caller in a host page | Host, with `WebMCPContinuations` |
+|---|---|---|---|
+| pushState, hash change | result | result | result |
+| return before the load commits, or return then load | result | result | result |
+| link-like load, form submit | caller destroyed | `AbortError: Tool execution aborted.` in ~5 ms | same |
+| cross-origin load | caller destroyed | `AbortError` | same |
+| continuation token | none offered | none offered | **page B's result** |
+
+- With the flag, `requestToken()` is on the tool's `options.invocation` and `resumeTool` on `document.modelContext`; `WebMCPv2` (`window.toolManager`) exposes nothing in 159.
+- Chrome's built-in agent (follows a tool-started same-origin load, answers with the new page's JSON-LD) is read from source, not measured.
+
 ## What sightkick has now
 
 - The tool layer's tools are "a single point in time"; a tool that navigates returns guidance toward the next view's tools (`after_navigation`). On an SPA this already spans a route change: on Tack, `open_issue_row` clicks a row, the route changes in the same document, and the issue view's tools register.
