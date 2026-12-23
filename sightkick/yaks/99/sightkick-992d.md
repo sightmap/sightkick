@@ -17,3 +17,5 @@ Write a small `.sightkick/` tool layer for Tack (open an issue from a list, set 
 *yak-tidy-2212 · kind: move · from: hairy · to: shaving · thread: ksQQra4Mqt-1RaqlOPxk4d5HZJLOAMg8P5IBxBCA0aLJyrhJPreUvVwLftHG*
 
 moved: hairy -> shaving
+
+![tack-set-priority](sightkick-992d/tack-set-priority.png "set_issue_property priority=High, called over native WebMCP")
