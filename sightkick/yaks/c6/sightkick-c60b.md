@@ -8,6 +8,7 @@ created: '2026-12-23T15:16:06Z'
 parent: sightkick-3abf
 tags:
 - webmcp
+needs: human
 ---
 
 Prerequisite for [sightkick-dec9](/sightkick/yaks/de/sightkick-dec9.md) (export performable signals as tools). A WebMCP tool runs inside the page, so it cannot span a document load. Decide how the environment says so (cap a procedure at every navigation, or only at ones that load a new document), whether the corpus or the signals must record which URL changes reload the document, and where an in-page procedure executor comes from (today only the Go driver runs procedures).
@@ -17,3 +18,16 @@ Prerequisite for [sightkick-dec9](/sightkick/yaks/de/sightkick-dec9.md) (export 
 *yak-tidy-2212*
 
 Research written up in [the WebMCP environment dok](/sightkick/doks/webmcp-environment.md). The August constraint holds, with a sharper line: a call ends when the document running the tool unloads; same-document (SPA) navigations are fine. Chrome's own agent already follows a navigation the tool started, and continuation tokens are prototyped (experimental, off).
+
+#### 2026-12-23T15:20:16Z
+
+*yak-tidy-2212 · kind: ask · needs: human*
+
+asked: needs human
+
+Four decisions for modelling WebMCP as an environment (detail in the dok), each with my lean:
+
+1. **Where a tool ends:** at every navigation, or only at a document load? Lean: only at a document load. That is the real line, and the tool layer already relies on SPA navigations inside one tool (on Tack, `open_issue_row` changes route and the issue view's tools register).
+2. **How sightkick knows which navigations load a document:** I'd not record "URL A to URL B reloads" in the corpus. Whether a navigation loads a document belongs to the transition (router push or hard link), not to the URL pair, and the same URL change can be either. Lean: the environment states an assumption (`documents: single`, meaning in-app navigations are same-document, with named exceptions), and export checks it against driven traces. The driver already sees document replacement, so a performable signal whose run replaced the document mid-way is split there, or refused, rather than exported as one tool. Where nothing is known, treat the navigation conservatively.
+3. **The in-page executor:** compile the inverted plan into IR the runtime runs. The runtime gains request observation (wrapping `fetch`/XHR) for `response:` conditions and results, plus timed waits for `within:`. Lean: yes. The alternative is a second executor, and the IR firewall argues against that.
+4. **One hop later:** let the environment say `crosses_documents: none | once` per harness (Chrome's agent follows a tool-started same-origin navigation today, and continuation tokens may land). Lean: model `none` now and leave the field, so `once` is a value rather than a redesign.
