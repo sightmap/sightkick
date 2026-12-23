@@ -1,7 +1,7 @@
 ---
 id: sightkick-c60b
 title: 'Design: WebMCP as an environment, so signals can become tools'
-status: hairy
+status: shorn
 type: feature
 priority: 2
 created: '2026-12-23T15:16:06Z'
@@ -82,3 +82,15 @@ So:
 4. `crosses_documents` keeps room for `once`; [sightkick-077b](/sightkick/yaks/07/sightkick-077b.md) re-checks monthly.
 
 Detail and the per-caller table are in [the dok](/sightkick/doks/webmcp-environment.md).
+
+#### 2026-12-23T19:02:24Z
+
+*yak-tidy-2212 · kind: move · from: hairy · to: shorn · thread: ksQQra4Mqt-1RaqlOPxk4d5HZJLOAMg8P5IBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: hairy -> shorn
+
+#### 2026-12-23T19:02:24Z
+
+*yak-tidy-2212 · kind: change · section: none*
+
+No user-facing change.
