@@ -10,4 +10,4 @@ tags:
 - webmcp
 ---
 
-A real harness (ChatGPT, a user's own Chrome) cannot inject the runtime, so the app has to ship it: a build step that compiles the tool layer to IR and bundles it with the runtime, booted on load (on by default, as Joel asked). Relates to sightkick-3a57 (standalone exporter: a userscript and a site-owner script).
+A real harness (ChatGPT, a user's own Chrome) cannot inject the runtime, so the app has to ship it: a build step that compiles the tool layer to IR and bundles it with the runtime, booted on load (on by default, as Joel asked). Relates to [sightkick-3a57](/sightkick/yaks/3a/sightkick-3a57.md) (standalone exporter: a userscript and a site-owner script).
