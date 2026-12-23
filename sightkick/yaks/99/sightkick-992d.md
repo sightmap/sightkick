@@ -1,7 +1,7 @@
 ---
 id: sightkick-992d
 title: 'A Tack tool layer: check the generator against a current corpus'
-status: shaving
+status: shorn
 type: task
 priority: 2
 created: '2026-12-23T15:16:05Z'
@@ -34,3 +34,15 @@ The generator works on Tack, the most current corpus we have. A three-tool layer
 Only snag: a `compile.query-descendant` warning for a global component nested by the DOM ([sightkick-7f09](/sightkick/yaks/7f/sightkick-7f09.md)). Also filed: the runtime always registers two meta tools ([sightkick-9456](/sightkick/yaks/94/sightkick-9456.md)).
 
 What the tool layer can't say that signals can: a server response as a condition or result (the runtime can't observe requests), timing (`within:`), and choices (`one:`/`any:`). That gap is what sightkick-c60b is about.
+
+#### 2026-12-23T15:19:40Z
+
+*yak-tidy-2212 · kind: move · from: shaving · to: shorn · thread: ksQQra4Mqt-1RaqlOPxk4d5HZJLOAMg8P5IBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: shaving -> shorn
+
+#### 2026-12-23T15:19:40Z
+
+*yak-tidy-2212 · kind: change · section: none*
+
+No user-facing change.
