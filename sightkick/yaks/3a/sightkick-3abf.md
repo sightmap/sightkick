@@ -11,7 +11,7 @@ tags:
 
 Bring sightkick's WebMCP path back into use, with Tack (potemkin `village/tack`) as the test app: first the existing tool layer (`.sightkick/` tools compiled to IR, run by the runtime on `document.modelContext`), then tools derived from signals, which needs WebMCP modelled as an environment (a tool can't span a document load).
 
-State on 2026-12-23 (sightkick 1cf5e6c):
+State on 2026-12-23 (sightkick [1cf5e6c](commit:1cf5e6c)):
 
 - `go test ./...`, `pnpm test` and `sightkick build` on every example pass.
 - The runtime registers natively in Google Chrome 159: on the search demo, `sightmap browser mcp list` shows its tools and `mcp call search` / `list_results` drive the UI and return guidance. This needs sightmap#638, which fixes `mcp call` against current Chrome (arguments as an object) and turns WebMCP on in `sightmap browser start`.
