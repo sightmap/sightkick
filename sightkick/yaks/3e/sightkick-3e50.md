@@ -5,6 +5,7 @@ status: hairy
 type: bug
 priority: 2
 created: '2026-09-09T01:53:33Z'
+parent: sightkick-3abf
 tags:
 - runtime
 - generator
