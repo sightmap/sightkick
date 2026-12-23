@@ -7,45 +7,53 @@ description: What a WebMCP tool can do across a navigation (research, Dec 2026) 
 
 # WebMCP as an environment
 
-**Status: research done, design open (2026-12-23); decisions asked on sightkick-c60b.** What WebMCP lets a tool do across a navigation, and how a sightkick environment should say it, so that performable signals can be exported as tools (sightkick-dec9).
+**Status (2026-12-23): decided for now, to be re-checked as harnesses move (sightkick-c60b; the recurring re-check is its sibling under sightkick-3abf).** What a WebMCP tool can do across a navigation in what is deployed, and how sightkick models it.
 
-## What holds today
+## Where it lands
 
-**A tool call ends when the document running the tool unloads.** That covers a full-page link, a form submit that isn't prevented, `location` assignment, reload, and back/forward into another document; bfcache doesn't save it. Same-document navigations don't end it: `pushState`/`replaceState`, hash changes, Navigation API intercepts, and navigations in other frames.
+**In deployed harnesses, a tool call does not survive a document load, and nothing hands a call to the next page.** Model WebMCP as `crosses_documents: none`. Three things do work everywhere we measured, and the model is built on them:
 
-- The spec's unloading-cleanup steps fail a pending call with "target document unloaded" (an `AbortError` to the caller). It says nothing about results delivered after a navigation. [spec](https://webmachinelearning.github.io/webmcp/)
-- The cross-document question is still open: [webmcp#135](https://github.com/webmachinelearning/webmcp/issues/135). Continuation tokens were merged as an explainer ([PR #327](https://github.com/webmachinelearning/webmcp/pull/327), [continuations-explainer.md](https://github.com/webmachinelearning/webmcp/blob/main/continuations-explainer.md)): `execute` requests a token, and a same-origin page in the same tab resumes it within about 30 s, one hop only. On 27 Oct the group agreed to review a Service Worker alternative too. In Chromium continuations sit behind `WebMCPContinuations` (experimental, off).
-- A page script calling `executeTool()` (sightkick's runtime path, the inspector, `sightmap browser mcp`) gets `null` or nothing when the tool navigates; when the caller is the navigating document, its own context is gone ([imperative API docs](https://developer.chrome.com/docs/ai/webmcp/imperative-api), `model_context.cc`).
-- **Chrome's built-in agent is the exception.** It follows a same-origin navigation *the tool started* (imperative or declarative), waits for the new document, and returns that page's `application/ld+json` as the result; any other cross-document navigation cancels the call (`chrome/browser/actor/tools/script_tool_host.cc` and its browser tests: `ToolSelfNavigates`, `SameDocumentNavigationDoesNotCancelTool`, `UnrelatedNavigationCancelsTool`).
-- `toolactivated` / `toolcancel` are UI hooks (a call started, a call was cancelled), not navigation signals.
-- The spec now registers with `window.toolManager` and calls `Tool.execute()`; Chrome 159 ships `document.modelContext` (the new names are behind `WebMCPv2`).
-- Guidance: name a tool that navigates as initiating, not completing (`start-event-creation` vs `create-event`), and keep the tool budget small ([best practices](https://developer.chrome.com/docs/ai/webmcp/best-practices)).
+- **A same-document navigation inside a tool** (`pushState`, a hash, a router push) is fine. On an SPA a tool can span route changes.
+- **A tool that answers first and then starts a load** gets its answer through: return the result, then navigate (`return_then_load`), or start the load and return before it commits (`load_and_return`).
+- **After a load, the agent re-reads the new page's tools** and calls them, on another origin too.
 
-## Measured in Google Chrome 159 (2026-12-23)
+What doesn't work deployed: a tool that is still running when its page unloads (a link-like click, a form submit, a cross-origin load) loses its answer, and continuation tokens aren't offered.
 
-With the probe in sightkick `examples/webmcp-nav/` (branch `webmcp-nav-probe`):
+## By caller, measured with the probe (sightkick `examples/webmcp-nav/`)
 
-| Tool | Caller in the page | Caller in a host page | Host, with `WebMCPContinuations` |
-|---|---|---|---|
-| pushState, hash change | result | result | result |
-| return before the load commits, or return then load | result | result | result |
-| link-like load, form submit | caller destroyed | `AbortError: Tool execution aborted.` in ~5 ms | same |
-| cross-origin load | caller destroyed | `AbortError` | same |
-| continuation token | none offered | none offered | **page B's result** |
+| Caller | Same-document nav | Answer, then load | Load mid-call | Continuation token |
+|---|---|---|---|---|
+| **ChatGPT desktop** (Joel, 2026-12-23) | result | result | lost: "Inspected target navigated or closed" | not offered |
+| **Claude desktop** | no WebMCP: the pane (Chrome 156) has no `document.modelContext`; the app ships WebMCP support behind a remote flag | | | |
+| **Claude in Chrome** (page JS, no WebMCP tools) | result | result | lost | not offered |
+| **Page script in the page** (inspector, content scripts, `mcp call` before sightmap#638) | result | result | caller destroyed | not offered |
+| **Page script in a surviving frame** (an agent embedded in a page) | result | result | `AbortError` in ~5 ms | works with `WebMCPContinuations` (off by default) |
+| **Chrome DevTools domain** (`WebMCP.invokeTool`; `mcp call` from sightmap#638) | result | result | same-origin: the new page's JSON-LD; cross-origin: error | refused (only the built-in agent registers for continuations) |
+| **Chrome's built-in agent** (from Chromium source, not measured) | result | result | same-origin: the new page's JSON-LD | supported with `WebMCPContinuations` |
 
-- With the flag, `requestToken()` is on the tool's `options.invocation` and `resumeTool` on `document.modelContext`; `WebMCPv2` (`window.toolManager`) exposes nothing in 159.
-- Chrome's WebMCP DevTools domain (`WebMCP.invokeTool`, what `sightmap browser mcp call` uses from sightmap#638) behaves like the built-in agent: a same-origin load the tool caused answers with page B's JSON-LD; a cross-origin load is an error ("Cannot return tool results after a cross-origin navigation"). It can't mint continuation tokens (`InvalidStateError`): in Chromium only the built-in agent registers its calls for continuations (`RegisterExternalScriptToolExecution`).
-- The built-in agent itself is read from source, not measured.
+ChatGPT's error text is CDP's own ("Inspected target navigated or closed"), so its WebMCP client evidently calls tools by evaluating script in the page: the in-page caller row.
 
-## What sightkick has now
+## The spec and the browsers
 
-- The tool layer's tools are "a single point in time"; a tool that navigates returns guidance toward the next view's tools (`after_navigation`). On an SPA this already spans a route change: on Tack, `open_issue_row` clicks a row, the route changes in the same document, and the issue view's tools register.
-- The CLI driver already knows whether a navigation replaced the document: the history watcher records loads, pushes, replaces and traversals, and `{history: ...}` states read it (dok signals-and-procedures §2 and §13).
-- Only the Go driver runs procedures. The runtime executes IR steps (click, fill, wait_for, guards, returns) but can't observe requests, so captures on responses, `response:` conditions and timing aren't expressible in the page today.
+- The spec ends a call when the target document unloads (`AbortError`, "target document unloaded") and says nothing about a result from the next page. The question is [webmcp#135](https://github.com/webmachinelearning/webmcp/issues/135), still open. Continuation tokens ([explainer](https://github.com/webmachinelearning/webmcp/blob/main/continuations-explainer.md), merged as an explainer in October) and a Service Worker alternative (agreed for review, 27 Oct) are the candidates.
+- Chromium: `WebMCPContinuations` (tokens; experimental, off, no `chrome://flags` entry) works in 159; `WebMCPv2` (the spec's `window.toolManager`) exposes nothing in 159.
+- Argument shape: Chrome before 159 hands `inputSchema` over as a JSON string and wants string arguments; Chrome 159 uses objects for both. A caller picks by `typeof tool.inputSchema`.
+- Guidance: name a tool that navigates as initiating (`start-…`), not completing ([best practices](https://developer.chrome.com/docs/ai/webmcp/best-practices)).
 
-## The design questions
+## How sightkick models it
 
-1. **Where a tool must end.** At every navigation (conservative, simple, but it splits SPA flows the tool layer already runs as one tool), or only at a document load (the real line)?
-2. **How sightkick knows which is which.** Whether a navigation loads a document is a property of the transition (how the app navigates: router push or hard link), not of the URL pair; the same URL change can be either. So a table of "URL A to URL B reloads" in the corpus records the wrong thing. Alternatives: an assumption on the environment or app ("in-app navigations are same-document, except ...") checked against driven traces, which already see document replacement; or evidence gathered from traces alone, with "unknown" treated conservatively.
-3. **Where an in-page procedure executor comes from.** Compile the inverted plan into IR the runtime runs (with the runtime gaining request observation by wrapping `fetch`/XHR, and timed waits), or run procedures some other way.
-4. **Whether to plan for one hop.** Chrome's agent follows a tool-started same-origin navigation today, and continuation tokens may become standard. An environment could say `crosses_documents: none | once` per harness, rather than baking in "never".
+- **A WebMCP environment declares `crosses_documents: none`** (the field takes `once` later, for a harness that honours continuation tokens).
+- **A tool ends at a document load, not at a navigation** (Joel, c60b answer 1). A procedure exported as a tool is cut at the first caused event that may load a document. That event may be the tool's last step if the tool answers first and then performs it. The answer says what it started ("navigating to `IssuePage`; the next page has its own tools"), and what the next page shows is the next tool's business.
+- **Which events load a document** is not a property of URL pairs (the same URL change can be a router push or a hard link). The environment states an assumption (`documents: single` for an SPA: in-app navigations are same-document, with named exceptions), and export checks it against driven traces, which already see document replacement. Unknown means a load.
+- **The in-page executor** compiles the inverted plan into IR the runtime runs, with request observation and timed waits added to the runtime (c60b answer 3).
+
+## Watching the target
+
+These would let a tool span a load, so the cut could move or go:
+
+- continuation tokens on by default in Chrome, or in the spec;
+- ChatGPT (or another harness) calling tools from the browser's side, or honouring tokens;
+- Claude's WebMCP support switched on, and how it handles a load;
+- the spec's resolution of #135.
+
+Re-run the probe in each harness when one of these moves; the recurring yak under sightkick-3abf is the reminder.
