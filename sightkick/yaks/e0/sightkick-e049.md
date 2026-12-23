@@ -24,4 +24,4 @@ moved: hairy -> shaving
 
 *yak-tidy-2212*
 
-PR sightmap/sightkick#78: `--webmcp` passes `--enable-features=WebMCP`; skill and NOTES.md updated. The sightkick CLI docs page (in sightmap `docs/sightkick/cli.mdx`) is fixed on sightmap#638. Left: confirm `sightkick call --via webmcp` against a native page once #638 is released (sightkick-3e50).
+PR sightmap/sightkick#78: `--webmcp` passes `--enable-features=WebMCP`; skill and NOTES.md updated. The sightkick CLI docs page (in sightmap `docs/sightkick/cli.mdx`) is fixed on sightmap#638. Left: confirm `sightkick call --via webmcp` against a native page once #638 is released ([sightkick-3e50](/sightkick/yaks/3e/sightkick-3e50.md)).
