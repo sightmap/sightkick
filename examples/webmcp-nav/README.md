@@ -43,14 +43,19 @@ result of a tool that navigated there.
 
 ## Results in Google Chrome 159 (2026-12-23)
 
-| Tool | Caller in the page | Caller in a host page | Host, with `WebMCPContinuations` |
-|---|---|---|---|
-| `spa_push`, `hash_change` | result | result | result |
-| `load_and_return`, `return_then_load` | result (page B loads after) | result | result |
-| `load_and_wait`, `submit_form` | caller destroyed, no answer | `AbortError: Tool execution aborted.` within ~5 ms | same |
-| `load_cross_origin` | caller destroyed | `AbortError` | same |
-| `continue_to_b` | "no continuation token" | "no continuation token" | **page B's result** (`resumed: true`) |
+Four callers: page script in the navigating page (`sightmap browser mcp call` before sightmap#638, the
+inspector, a content script); page script in a host page; the same host with `WebMCPContinuations`; and
+Chrome's WebMCP DevTools domain (`WebMCP.invokeTool`, which `sightmap browser mcp call` uses from #638 on).
 
-`WebMCPv2` (the explainer's `window.toolManager`) exposes nothing in Chrome 159. Chrome's built-in agent is
-not covered here: its source follows a same-origin navigation a tool started and returns page B's JSON-LD,
-which only a run in that agent can confirm.
+| Tool | In the page | Host page | Host + continuations | DevTools (`mcp call`) |
+|---|---|---|---|---|
+| `spa_push`, `hash_change` | result | result | result | result |
+| `load_and_return`, `return_then_load` | result | result | result | result |
+| `load_and_wait`, `submit_form` | caller destroyed | `AbortError` in ~5 ms | same | **page B's JSON-LD** |
+| `load_cross_origin` | caller destroyed | `AbortError` | same | error: "Cannot return tool results after a cross-origin navigation" |
+| `continue_to_b` | no token offered | no token offered | **page B's result** | `InvalidStateError: Failed to create continuation token.` |
+
+- The DevTools domain follows a same-origin load the tool caused, as Chrome's built-in agent does (its source
+  says so; this probe doesn't drive that agent). It can't mint continuation tokens: in Chromium only the
+  built-in agent registers its calls for continuations (`RegisterExternalScriptToolExecution`).
+- `WebMCPv2` (the explainer's `window.toolManager`) exposes nothing in Chrome 159.
