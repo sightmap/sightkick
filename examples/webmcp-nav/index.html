@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>WebMCP navigation probe: page A</title>
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem; max-width: 60rem; }
+      pre { background: #f4f4f4; padding: 0.75rem; white-space: pre-wrap; }
+      code { background: #f4f4f4; padding: 0 0.25rem; }
+    </style>
+  </head>
+  <body data-page="A">
+    <h1>Page A <small id="where"></small></h1>
+    <p>
+      Ask the agent to call one tool at a time, then <code>where_am_i</code>. Each tool navigates in one way;
+      what the agent reports back, beside the log below, shows what this harness does with it.
+    </p>
+    <table>
+      <tr><td><code>spa_push</code></td><td>history.pushState, same document</td></tr>
+      <tr><td><code>hash_change</code></td><td>a hash change, same document</td></tr>
+      <tr><td><code>load_and_wait</code></td><td>loads page B like a link click; never returns</td></tr>
+      <tr><td><code>load_and_return</code></td><td>starts loading page B, returns before it commits</td></tr>
+      <tr><td><code>return_then_load</code></td><td>returns, then loads page B 50 ms later</td></tr>
+      <tr><td><code>submit_form</code></td><td>submits a GET form to page B; never returns</td></tr>
+      <tr><td><code>load_cross_origin</code></td><td>loads page B on another origin; never returns</td></tr>
+      <tr><td><code>continue_to_b</code></td><td>loads page B with a continuation token; page B finishes the call</td></tr>
+    </table>
+    <form id="form" action="/b" method="get"><input type="hidden" name="via" value="submit_form" /></form>
+    <p>WebMCP here: <code id="caps"></code></p>
+    <h2>Log <button id="clear">clear</button></h2>
+    <pre id="log"></pre>
+    <script type="module">
+      import { registerCommon, registerNavigators, start } from '/probe.js';
+      start();
+      registerCommon();
+      registerNavigators(document.body.dataset.other || '');
+    </script>
+  </body>
+</html>
