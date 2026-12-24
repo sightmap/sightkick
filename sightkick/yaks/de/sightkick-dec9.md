@@ -77,4 +77,4 @@ Tiers, with Tack's preconditions as the vocabulary (they are already named, stab
 3. Changed by the server on its own clock (OnAwaitingSessionPage): not a gate; a call-time requirement with a structured error.
 4. Transient or parameter-bound (OnOpenPicker, focus, busy, `within:` states, IssueRow[issue=$issue]): never a gate; steps or call-time checks.
 
-So two levels: `offered:` (registration; a precondition, default the route one) and call-time requirements (the rest of the signal's leading states), failing with what was found. Runtime defect found: refresh() re-registers every tool on each path change, filed as sightkick-bacb.
+So two levels: `offered:` (registration; a precondition, default the route one) and call-time requirements (the rest of the signal's leading states), failing with what was found. Runtime defect found: refresh() re-registers every tool on each path change, filed as [sightkick-bacb](/sightkick/yaks/ba/sightkick-bacb.md).
