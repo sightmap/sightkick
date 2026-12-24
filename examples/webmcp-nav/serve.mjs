@@ -16,7 +16,7 @@ function serve(p) {
   http
     .createServer(async (req, res) => {
       const path = new URL(req.url, 'http://x').pathname;
-      const file = path === '/host' ? 'host.html' : path === '/b' ? 'b.html' : path === '/probe.js' ? 'probe.js' : path.startsWith('/a') || path === '/' ? 'index.html' : null;
+      const file = path === '/schemas' ? 'schemas.html' : path === '/host' ? 'host.html' : path === '/b' ? 'b.html' : path === '/probe.js' ? 'probe.js' : path.startsWith('/a') || path === '/' ? 'index.html' : null;
       if (!file) {
         res.writeHead(404).end('not found');
         return;

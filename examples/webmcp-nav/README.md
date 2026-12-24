@@ -22,6 +22,10 @@ node examples/webmcp-nav/serve.mjs          # page A at http://localhost:8711/, 
 | `where_am_i` | the page, its document id, the browser's WebMCP surface and the log |
 | `registered_at_load`, `registered_after_3s` | registered late (at the load event, and 3 s in): does the harness see tools that arrive after the page has loaded? |
 
+`/schemas` registers one tool per input-schema feature (a required string, an optional one, an enum, an array, an
+object with no properties of its own, annotations); `/schemas?only=a,b` registers just those, to find a
+schema a harness refuses.
+
 Page B carries a JSON-LD block, because Chrome's built-in agent returns the arrival page's JSON-LD as the
 result of a tool that navigated there.
 

@@ -31,8 +31,8 @@ function surface() {
 }
 
 /** Register a tool on whichever WebMCP surface this browser has. */
-export function tool(name, description, run, properties = {}) {
-  const inputSchema = { type: 'object', properties };
+export function tool(name, description, run, properties = {}, { required, annotations } = {}) {
+  const inputSchema = { type: 'object', properties, ...(required ? { required } : {}) };
   const execute = async (args, options) => {
     log('tool started', { tool: name, url: location.pathname + location.search + location.hash });
     const result = await run(args ?? {}, options ?? {});
@@ -41,10 +41,10 @@ export function tool(name, description, run, properties = {}) {
   };
   const where = surface();
   if (where === 'window.toolManager') {
-    return window.toolManager.registerTool({ name, naturalLanguageProperties: { description, inputSchema }, execute });
+    return window.toolManager.registerTool({ name, naturalLanguageProperties: { description, inputSchema }, execute, ...(annotations ? { annotations } : {}) });
   }
   if (where === 'document.modelContext') {
-    return document.modelContext.registerTool({ name, description, inputSchema, execute });
+    return document.modelContext.registerTool({ name, description, inputSchema, execute, ...(annotations ? { annotations } : {}) });
   }
 }
 
