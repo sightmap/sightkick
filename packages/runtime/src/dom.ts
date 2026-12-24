@@ -273,9 +273,11 @@ export function typeInto(el: Element, value: string): void {
  * for both click paths; it works from main-world JS (isTrusted is false, but
  * interaction libraries read the events, not the trust flag), and the trailing
  * .click() covers plain onclick handlers while usePress de-dups it after a press
- * it already handled, so it doesn't double-fire.
+ * it already handled, so it doesn't double-fire. `target` can be an SVG node (an
+ * icon inside a button is often the deepest element at its centre), which has no
+ * .click(): then the click is dispatched as an event and bubbles to the button.
  */
-function dispatchPointerClick(target: HTMLElement, clientX: number, clientY: number): void {
+function dispatchPointerClick(target: Element, clientX: number, clientY: number): void {
   const hasPE = typeof PointerEvent !== "undefined";
   const view = typeof window !== "undefined" ? window : undefined;
   const init = (buttons: number, detail: number): MouseEventInit => ({
@@ -324,10 +326,12 @@ function dispatchPointerClick(target: HTMLElement, clientX: number, clientY: num
   emit("mousemove", 0, 0, false);
   emit("pointerdown", 1, 1, true);
   emit("mousedown", 1, 1, false);
-  if (typeof target.focus === "function") target.focus();
+  const html = target as HTMLElement;
+  if (typeof html.focus === "function") html.focus();
   emit("pointerup", 0, 1, true);
   emit("mouseup", 0, 1, false);
-  target.click();
+  if (typeof html.click === "function") html.click();
+  else emit("click", 0, 1, false);
 }
 
 /**
@@ -341,14 +345,15 @@ function dispatchPointerClick(target: HTMLElement, clientX: number, clientY: num
  * lives on `<jb-select-option> > div.body`, confirmed live on jetblue: a click on
  * the outer <jb-select-option> does nothing, one on its inner div.body commits.
  */
-function deepestElementAt(root: HTMLElement, x: number, y: number): HTMLElement {
+function deepestElementAt(root: Element, x: number, y: number): Element {
   let node = root;
   for (;;) {
-    let next: HTMLElement | null = null;
+    let next: Element | null = null;
     const kids = node.children;
     // Last match wins: later siblings paint on top, so prefer the topmost.
     for (let i = 0; i < kids.length; i++) {
-      const child = kids[i] as HTMLElement;
+      const child = kids[i];
+      if (!child) continue;
       const r = child.getBoundingClientRect?.();
       if (r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) next = child;
     }
@@ -416,7 +421,7 @@ export async function clickElementAtPoint(el: Element): Promise<void> {
   const canHitTest = typeof document !== "undefined" && typeof document.elementFromPoint === "function";
   let clientX = 0;
   let clientY = 0;
-  let target: HTMLElement = t;
+  let target: Element = t;
   const deadline = Date.now() + 300;
   for (;;) {
     const r = t.getBoundingClientRect?.();
@@ -424,7 +429,7 @@ export async function clickElementAtPoint(el: Element): Promise<void> {
     clientY = r ? Math.round(r.top + r.height / 2) : 0;
     const hit = canHitTest ? document.elementFromPoint(clientX, clientY) : null;
     if (hit && (hit === t || t.contains(hit))) {
-      target = hit as HTMLElement;
+      target = hit;
       break;
     }
     if (!canHitTest || Date.now() >= deadline) {
