@@ -9,7 +9,7 @@ parent: sightkick-3abf
 depends_on:
 - sightkick-147e
 - sightkick-c60b
-needs: human
+needs: agent
 ---
 
 signals lint already computes, per environment, which signals invert (captures bound by caused events become parameters, by observed events results) and which are recognize-only. Export that as tool schemas (WebMCP / MCP / computer-use tools) so an agent or persona runner can call signals as tools. Proposed as 'sightkick tools export' in Clint's Doppelganger demo page (joel farm source 2026-12-14-e5ba82d3) and the potemkin demo deck's planned live slide (potemkin-67b2). Would let the older tools:/journeys: layer be generated from signals rather than hand-written.
@@ -50,3 +50,13 @@ Five decisions before building, each with my lean:
 5. **The old tool layer.** Lean: keep it working, deprecated, until Tack runs on signal tools. Then remove Tack's `tools.yaml`, and decide the layer's fate with any other users (a downstream product has a `.sightkick/` tool layer of its own).
 
 First slice once agreed: `SetProperty`, `SetPropertyInRow` and `PostComment` as tools on Tack, through the new IR, verified in ChatGPT.
+
+#### 2026-12-24T14:41:20Z
+
+*Joel Webber · kind: answer · needs: agent*
+
+1. While it's currently in its own top-level `tools:` list, I do like the idea of putting it on the webmcp environment. This does helpfully open the door to other tool environments in the future, and if it gets unwieldy at some point, I'm sure we can find a way to refactor it.
+2. Still under discussion.
+3. Ditto.
+4. Agreed, though we have to think carefully through the "gating states" cases. The main concern being that we need to ensure that an agent picks up on changes to the available tools. I can't recall whether that's something we can signal to the page, or if it's only on URL change or whatnot.
+5. Nah, you can toss the old tool layer. No one uses this stuff actively, so we're free to change it at will for the time being. Let's take advantage of that before it changes.
