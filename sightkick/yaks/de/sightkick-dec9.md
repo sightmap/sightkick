@@ -5,7 +5,7 @@ status: hairy
 type: feature
 priority: 3
 created: '2026-12-14T20:42:31Z'
-parent: sightkick-ae5a
+parent: sightkick-3abf
 depends_on:
 - sightkick-147e
 - sightkick-c60b
