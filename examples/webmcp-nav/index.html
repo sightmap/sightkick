@@ -30,10 +30,15 @@
     <h2>Log <button id="clear">clear</button></h2>
     <pre id="log"></pre>
     <script type="module">
-      import { registerCommon, registerNavigators, start } from '/probe.js';
+      import { registerCommon, registerNavigators, start, tool } from '/probe.js';
       start();
       registerCommon();
       registerNavigators(document.body.dataset.other || '');
+      // Timing: does the harness see a tool registered after the page has loaded? (An app that registers once its
+      // data has arrived, or a runtime that waits for the page to settle, registers this late.)
+      const late = (name, when) => tool(name, `Registered ${when}. Returns when it was registered.`, async () => ({ registered: when }));
+      addEventListener('load', () => late('registered_at_load', 'at the load event'));
+      setTimeout(() => late('registered_after_3s', '3 s after the script ran'), 3000);
     </script>
   </body>
 </html>

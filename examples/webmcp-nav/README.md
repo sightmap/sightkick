@@ -20,6 +20,7 @@ node examples/webmcp-nav/serve.mjs          # page A at http://localhost:8711/, 
 | `load_cross_origin` | loads page B on the other origin; never returns on its own |
 | `continue_to_b` | asks for a continuation token, loads page B, and page B finishes the call |
 | `where_am_i` | the page, its document id, the browser's WebMCP surface and the log |
+| `registered_at_load`, `registered_after_3s` | registered late (at the load event, and 3 s in): does the harness see tools that arrive after the page has loaded? |
 
 Page B carries a JSON-LD block, because Chrome's built-in agent returns the arrival page's JSON-LD as the
 result of a tool that navigated there.
