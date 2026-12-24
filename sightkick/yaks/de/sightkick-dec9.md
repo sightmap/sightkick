@@ -45,7 +45,7 @@ Five decisions before building, each with my lean:
 
 1. **Which signals become tools.** Lean: an explicit list on the `webmcp` environment, each entry naming a signal with a tool name and description (`exports: [{signal: SetProperty, name: set_issue_property, description: ...}]`). The tool budget is per harness, and Tack has hundreds of signals with no descriptions. The alternative, every performable signal, is far too many.
 2. **Reads as parameters.** Lean: a tool's parameters are the signal's params plus its reads, the reads optional. A supplied read constrains the pick (`label: "High"` chooses that option); an omitted one is the policy's. Without this, `SetProperty` can't set a chosen value.
-3. **What a tool returns.** Lean: its yields and results (`{id}` for PostComment), plus where the page went if it navigated, plus the tools offered next. The tool layer's journey guidance becomes "signals that can start here", per sightkick-147e.
+3. **What a tool returns.** Lean: its yields and results (`{id}` for PostComment), plus where the page went if it navigated, plus the tools offered next. The tool layer's journey guidance becomes "signals that can start here", per [sightkick-147e](/sightkick/yaks/14/sightkick-147e.md).
 4. **Where a tool is offered.** Lean: on pages where it can start, compiled from its leading `{at: View}` and gating states. That replaces `ensure_view`: route match first, the full can-start check later.
 5. **The old tool layer.** Lean: keep it working, deprecated, until Tack runs on signal tools. Then remove Tack's `tools.yaml`, and decide the layer's fate with any other users (a downstream product has a `.sightkick/` tool layer of its own).
 
