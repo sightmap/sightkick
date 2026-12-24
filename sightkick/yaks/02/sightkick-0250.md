@@ -36,4 +36,4 @@ Found on the way:
 - the runtime couldn't click an icon-only button (sightmap/sightkick#80)
 - the generator refuses `dom.state` extracts and `!=` ([sightkick-ceda](/sightkick/yaks/ce/sightkick-ceda.md))
 
-Left before shearing: the runtime bundle in Tack is built from #80's branch, so regenerate it once #80 lands; and a userscript or site-owner exporter (sightkick-3a57) is still open.
+Left before shearing: the runtime bundle in Tack is built from #80's branch, so regenerate it once #80 lands; and a userscript or site-owner exporter ([sightkick-3a57](/sightkick/yaks/3a/sightkick-3a57.md)) is still open.
