@@ -1,0 +1,11 @@
+---
+id: sightkick-bacb
+title: 'Runtime: keep unchanged tools registered across SPA navigation'
+status: hairy
+type: bug
+priority: 2
+created: '2026-12-24T14:47:46Z'
+parent: sightkick-3abf
+---
+
+boot.ts refresh() unregisters every view-scoped tool and registers them again on each path change (code:packages/runtime/src/boot.ts#L189-L225, called from onNav at #L385-L390), even when the new path offers the same tools (e.g. /team/WEB/active to /team/WEB/all). Native WebMCP gives each registration a new identity, so an agent holding the old list gets "WebMCP tool registration is stale" (seen in ChatGPT desktop on the probe, 2026-12-24) for tools that never changed. Fix: diff the wanted set against the registered one; abort only tools leaving, register only tools arriving, and fire one toolchange per real change. Also evaluate after the page settles, so a route render does not drop and re-add a tool.
