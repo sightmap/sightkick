@@ -60,3 +60,21 @@ First slice once agreed: `SetProperty`, `SetPropertyInRow` and `PostComment` as 
 3. Ditto.
 4. Agreed, though we have to think carefully through the "gating states" cases. The main concern being that we need to ensure that an agent picks up on changes to the available tools. I can't recall whether that's something we can signal to the page, or if it's only on URL change or whatnot.
 5. Nah, you can toss the old tool layer. No one uses this stuff actively, so we're free to change it at will for the time being. Let's take advantage of that before it changes.
+
+#### 2026-12-24T14:47:57Z
+
+*yak-tidy-2212*
+
+Follow-up discussion (2026-12-24), on placement and gating. Decisions 2/3 still open.
+
+**Placement.** Recommend tool definitions as a top-level `tools:` section beside the signals they export (issue.yaml etc.), shaped like `checks:`: environment-independent, with an optional `env:`. An environment that offers tools says so (`offers: tools`) and states its constraints (`causes`, `crosses_documents`, `documents`). Lint reports a tool an offering environment cannot perform. Reasons: a definition now carries name, description, exposed reads, results, retry safety and its gate, which is the app's API rather than a fact about a channel; several tool environments (WebMCP, an MCP server, computer use) would otherwise copy it; and environments.yaml stays capabilities plus bindings. This revisits Joel's answer to 1; asked.
+
+**Gating.** What a page can do: register/abort a tool (Chrome fires `toolchange`). Whether an agent notices is the harness's business. Evidence: ChatGPT picked up Tack's per-route tool swaps and late registrations, and re-fetched when a held registration went stale. No harness is known to react to `toolchange` mid-turn. The one channel every agent reads is a tool result.
+
+Tiers, with Tack's preconditions as the vocabulary (they are already named, stable, route-anchored states with `extends:` and captures):
+1. Route-anchored (OnIssuePage, OnTeamIssues, OnCycle): safe; changes with the URL. Default gate, derived from the signal's leading `{at:}`.
+2. Changed only by a deliberate action and persisting (OnArchivedIssuePage, OnNewIssueDialog): usable when opted in, if the tool that changes it reports the new tool set in its result.
+3. Changed by the server on its own clock (OnAwaitingSessionPage): not a gate; a call-time requirement with a structured error.
+4. Transient or parameter-bound (OnOpenPicker, focus, busy, `within:` states, IssueRow[issue=$issue]): never a gate; steps or call-time checks.
+
+So two levels: `offered:` (registration; a precondition, default the route one) and call-time requirements (the rest of the signal's leading states), failing with what was found. Runtime defect found: refresh() re-registers every tool on each path change, filed as sightkick-bacb.
