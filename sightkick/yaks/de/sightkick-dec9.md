@@ -9,6 +9,7 @@ parent: sightkick-3abf
 depends_on:
 - sightkick-147e
 - sightkick-c60b
+needs: human
 ---
 
 signals lint already computes, per environment, which signals invert (captures bound by caused events become parameters, by observed events results) and which are recognize-only. Export that as tool schemas (WebMCP / MCP / computer-use tools) so an agent or persona runner can call signals as tools. Proposed as 'sightkick tools export' in Clint's Doppelganger demo page (joel farm source 2026-12-14-e5ba82d3) and the potemkin demo deck's planned live slide (potemkin-67b2). Would let the older tools:/journeys: layer be generated from signals rather than hand-written.
@@ -33,3 +34,19 @@ Plan, as slices:
 3. Cut at document loads (`crosses_documents: none`, `documents: single`): answer, then act.
 4. Register a tool on pages where it can start (its leading `{at: View}` and gating states), which replaces `ensure_view`.
 5. Tack's tools from signals; retire its `tools.yaml`; deprecate the tool layer.
+
+#### 2026-12-24T13:54:18Z
+
+*yak-tidy-2212 · kind: ask · needs: human*
+
+asked: needs human
+
+Five decisions before building, each with my lean:
+
+1. **Which signals become tools.** Lean: an explicit list on the `webmcp` environment, each entry naming a signal with a tool name and description (`exports: [{signal: SetProperty, name: set_issue_property, description: ...}]`). The tool budget is per harness, and Tack has hundreds of signals with no descriptions. The alternative, every performable signal, is far too many.
+2. **Reads as parameters.** Lean: a tool's parameters are the signal's params plus its reads, the reads optional. A supplied read constrains the pick (`label: "High"` chooses that option); an omitted one is the policy's. Without this, `SetProperty` can't set a chosen value.
+3. **What a tool returns.** Lean: its yields and results (`{id}` for PostComment), plus where the page went if it navigated, plus the tools offered next. The tool layer's journey guidance becomes "signals that can start here", per sightkick-147e.
+4. **Where a tool is offered.** Lean: on pages where it can start, compiled from its leading `{at: View}` and gating states. That replaces `ensure_view`: route match first, the full can-start check later.
+5. **The old tool layer.** Lean: keep it working, deprecated, until Tack runs on signal tools. Then remove Tack's `tools.yaml`, and decide the layer's fate with any other users (a downstream product has a `.sightkick/` tool layer of its own).
+
+First slice once agreed: `SetProperty`, `SetPropertyInRow` and `PostComment` as tools on Tack, through the new IR, verified in ChatGPT.
