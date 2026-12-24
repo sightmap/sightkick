@@ -197,10 +197,12 @@
     emit("mousemove", 0, 0, false);
     emit("pointerdown", 1, 1, true);
     emit("mousedown", 1, 1, false);
-    if (typeof target.focus === "function") target.focus();
+    const html = target;
+    if (typeof html.focus === "function") html.focus();
     emit("pointerup", 0, 1, true);
     emit("mouseup", 0, 1, false);
-    target.click();
+    if (typeof html.click === "function") html.click();
+    else emit("click", 0, 1, false);
   }
   function deepestElementAt(root, x, y) {
     let node = root;
@@ -209,6 +211,7 @@
       const kids = node.children;
       for (let i = 0; i < kids.length; i++) {
         const child = kids[i];
+        if (!child) continue;
         const r = child.getBoundingClientRect?.();
         if (r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) next = child;
       }
