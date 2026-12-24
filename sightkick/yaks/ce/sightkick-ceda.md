@@ -1,0 +1,13 @@
+---
+id: sightkick-ceda
+title: 'Generator and runtime: read dom.state properties and match != in tool queries'
+status: hairy
+type: task
+priority: 2
+created: '2026-12-24T03:21:16Z'
+parent: sightkick-3abf
+tags:
+- webmcp
+---
+
+Two corpus features the tool layer refuses that signals accept, both hit by Tack's tool layer: an extract `{from: dom.state, path: disabled}` (also `checked`, `selected`, `expanded`, `focused`: SEP-0013 and SEP-0028) fails the build with `compile.extract-unsupported`, and a query predicate `!=` (compquery has had it since sightmap #630) fails with `compile.query-op`. So a tool can't wait for `CommentSubmit[disabled=false]` or `PropertyChip[empty!=true]`. Add a dom.state extractor kind to the IR and runtime, and `!=` (and the orderings) to runtime predicate matching, as the signals resolver reads them.
