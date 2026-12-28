@@ -11,3 +11,9 @@ tags:
 ---
 
 Deferred from 9206: warn on tools in no journey, but only once intentional standalones can be marked (e.g. a per-tool 'standalone: true' or an entrypoint/leaf concept), or gate it behind a --strict build flag. Today it false-positives on set_sort/set_field/clear_completed.
+
+#### 2026-12-28T18:23:40Z
+
+*yak-tidy-2212*
+
+Obviated 2026-12-24: the hand-written tool layer is being removed (sightkick-79f1, decision 5 on sightkick-dec9); tools now come from signals. Anything still worth keeping is carried by sightkick-79f1 or the signal-tool slices under sightkick-dec9.
