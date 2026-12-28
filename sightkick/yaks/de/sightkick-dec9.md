@@ -1,9 +1,9 @@
 ---
 id: sightkick-dec9
-title: Export performable signals as tool schemas, recognize-only ones as assertions
+title: 'Signal-derived WebMCP tools: tools: definitions, compiled signals, result envelope, gating'
 status: hairy
 type: feature
-priority: 3
+priority: 2
 created: '2026-12-14T20:42:31Z'
 parent: sightkick-3abf
 depends_on:
@@ -11,7 +11,19 @@ depends_on:
 - sightkick-c60b
 ---
 
-signals lint already computes, per environment, which signals invert (captures bound by caused events become parameters, by observed events results) and which are recognize-only. Export that as tool schemas (WebMCP / MCP / computer-use tools) so an agent or persona runner can call signals as tools. Proposed as 'sightkick tools export' in Clint's Doppelganger demo page (joel farm source 2026-12-14-e5ba82d3) and the potemkin demo deck's planned live slide (potemkin-67b2). Would let the older tools:/journeys: layer be generated from signals rather than hand-written.
+Turn signals into the tools an agent calls, replacing the hand-written `.sightkick/` tool layer. Settled with Joel on 2026-12-24 (the notes below hold the discussion and the worked Tack examples).
+
+**The design**
+
+1. **Tool definitions.** A top-level `tools:` section beside the signals it exports (e.g. in Tack's `issue.yaml`), shaped like `checks:`: environment-independent, with an optional `env:`. Each entry: `name`, `signal`, `description`, exposed reads, `offered:`, and hints such as "not safe to retry". An environment that offers tools says `offers: tools` and states its limits (`causes`, `crosses_documents: none`, `documents: single`). Lint reports a tool an offering environment can't perform.
+2. **Parameters.** A tool takes the signal's parameters, plus only the reads its definition lists, each named, described, and `required` or `optional` ("the page's first choice is acceptable"). Unlisted reads are picked by the default policy and never become parameters. The result reports every value picked, supplied or not.
+3. **Results.** Three outcomes: *done* (with captured values), *not done* (failed before anything was sent; safe to retry), *unknown* (sent, no answer in time). Check the end state first when the supplied reads define it, and answer "already done". Failed constraints say what was found. A call that changes the tools on offer says so in its result (try it; be ready to change course; watch `toolchange` support as the general answer). Expect a lot of iteration on this shape.
+4. **Where a tool is offered.** `offered:` names a precondition, by default the route-anchored one derived from the signal's leading `{at:}` (OnIssuePage). The signal's other leading states are call-time requirements with clear errors. A gate on a lasting state an action causes (OnArchivedIssuePage, OnNewIssueDialog) is opt-in only: **the first time Tack wants one, pause and review the design with Joel.** Never gate on server-driven, passing or parameter-bound states. Registration changes only the tools that come or go, after the page settles.
+5. **The old tool layer goes.** Nobody uses it; delete the generator's tool/journey path, `ensure_view`, the meta tools and Tack's `tools.yaml` once Tack runs on signal tools.
+
+WebMCP can't carry a call across a document load (`crosses_documents: none`; see the dok webmcp-environment.md), so a tool answers before it loads a new page.
+
+**Slices** are the child yaks. The first target is `PostComment`, `SetProperty` and `SetPropertyInRow` as tools on Tack, checked in ChatGPT.
 
 #### 2026-12-24T13:54:18Z
 
