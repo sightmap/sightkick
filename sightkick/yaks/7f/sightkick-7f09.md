@@ -11,3 +11,9 @@ tags:
 ---
 
 A tool query like `IssueDetail IssueProperties PropertyChip[property=...]` warns `compile.query-descendant` ("PropertyChip is not a descendant of IssueProperties in the corpus; using a corpus-wide match") although the corpus means exactly that: PropertyChip is a global component that the description says sits in each PropertyRow. Signals accept the same query silently. The generator and the signals resolver should read descendant queries one way.
+
+#### 2026-12-28T18:23:39Z
+
+*yak-tidy-2212*
+
+Obviated 2026-12-24: the hand-written tool layer is being removed (sightkick-79f1, decision 5 on sightkick-dec9); tools now come from signals. Anything still worth keeping is carried by sightkick-79f1 or the signal-tool slices under sightkick-dec9.
