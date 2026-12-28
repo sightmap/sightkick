@@ -96,7 +96,7 @@ func runBrowser(args []string) error {
 	appDir := app.Dir
 
 	// 1) Compile the corpus + manifest to IR.
-	ir, diags, err := gen.Build(target)
+	ir, diags, err := buildIR(target)
 	if err != nil {
 		return err
 	}

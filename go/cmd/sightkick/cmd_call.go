@@ -143,7 +143,7 @@ func runCall(args []string) error {
 // do with the tool being called, so it isn't fatal on its own — the caller
 // decides whether it needs what compiling would have produced.
 func compiledTool(target, toolName string) *gen.Tool {
-	ir, diags, err := gen.Build(target)
+	ir, diags, err := buildIR(target)
 	if err != nil || gen.HasErrors(diags) {
 		return nil
 	}
