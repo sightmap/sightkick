@@ -1,7 +1,7 @@
 ---
 id: sightkick-dec9
 title: 'Signal-derived WebMCP tools: tools: definitions, compiled signals, result envelope, gating'
-status: hairy
+status: shaving
 type: feature
 priority: 2
 created: '2026-12-14T20:42:31Z'
@@ -107,3 +107,9 @@ picked up
 *yak-tidy-2212*
 
 Joel, 2026-12-24: decisions 2 and 3 accepted as restated in the thread (now in the description). On announcing tool-list changes in results: try it, be prepared to shift gears, and hope to rely on `toolchange` eventually. Split into child slices.
+
+#### 2026-12-28T19:34:12Z
+
+*yak-tidy-2212 · kind: move · from: hairy · to: shaving · child: sightkick-2473 · thread: ksQQra4Mqt-1RaqlOPxk4d5HZJLOAMg8P5IBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: hairy -> shaving
