@@ -8,6 +8,7 @@ created: '2026-12-28T18:23:21Z'
 parent: sightkick-dec9
 depends_on:
 - sightkick-2473
+- sightkick-bacb
 tags:
 - webmcp
 ---
