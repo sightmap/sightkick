@@ -1,6 +1,6 @@
 ---
 id: sightkick-c79c
-title: 'Tool annotations and a confirm gate: map tool-layer and sightmap hints onto WebMCP annotations'
+title: 'Tool annotations and a confirm gate: map tools: hints onto WebMCP annotations'
 status: hairy
 type: idea
 priority: 3
@@ -24,3 +24,9 @@ Ideas to weigh:
 - `untrustedContentHint` on tools whose returns are page text.
 
 Open: does the WebMCP client honour annotations yet (ChatGPT Desktop, Chrome origin trial)? Check before building.
+
+#### 2026-12-28T18:23:43Z
+
+*yak-tidy-2212*
+
+Retargeted 2026-12-24: hints now live on `tools:` definitions (sightkick-dec9), e.g. not-safe-to-retry and consequential; map them onto WebMCP annotations (readOnlyHint, consequentialHint/confirm). Relates to the result envelope, sightkick-312b.
