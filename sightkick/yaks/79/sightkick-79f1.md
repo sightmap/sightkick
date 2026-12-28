@@ -6,6 +6,8 @@ type: task
 priority: 2
 created: '2026-12-28T18:23:21Z'
 parent: sightkick-dec9
+depends_on:
+- sightkick-05e2
 tags:
 - webmcp
 ---
