@@ -101,3 +101,9 @@ Joel, 2026-12-24: (a) tool definitions go in a top-level `tools:` section beside
 *yak-tidy-2212 · kind: pickup*
 
 picked up
+
+#### 2026-12-28T18:23:07Z
+
+*yak-tidy-2212*
+
+Joel, 2026-12-24: decisions 2 and 3 accepted as restated in the thread (now in the description). On announcing tool-list changes in results: try it, be prepared to shift gears, and hope to rely on `toolchange` eventually. Split into child slices.
