@@ -19,7 +19,10 @@ type Extractor struct {
 	// selected, expanded; the value is "true" or "false"), and, on a request
 	// or response: status (the HTTP status), json (From req.body or rsp.body,
 	// at the dotted Path; the whole body when Path is empty) and header (From
-	// req.headers or rsp.headers, Path the header name).
+	// req.headers or rsp.headers, Path the header name). Two read a URL (the
+	// page's on an `at` step, the exchange's on a request): route (Path a
+	// parameter of the step's route or the request's) and query (Path a
+	// query-string key; an absent key reads "").
 	Kind string `json:"kind"`
 	// Attr is the attribute name when Kind == "attr", the state when "state".
 	Attr string `json:"attr,omitempty"`
@@ -248,6 +251,22 @@ type PStep struct {
 	Request  *PRequest `json:"request,omitempty"`
 	Preds    []PPred   `json:"preds,omitempty"`
 	Binds    []PBind   `json:"binds,omitempty"`
+	// Where must also hold for the match that binds (judged per candidate,
+	// after its binds). Fields names what a bare word in it reads off a
+	// matched exchange (observe request and response).
+	Where  *PExpr               `json:"where,omitempty"`
+	Fields map[string]Extractor `json:"fields,omitempty"`
+}
+
+// PExpr is a `where:` expression. Kind is str, num, var (Text a variable),
+// word (a field in PStep.Fields, else the literal Text), call (Text the
+// function), list, bin (Text the operator: and, or, ==, !=, <, <=, >, >=, +, -)
+// or not. The semantics are the signals package's (expr_eval.go).
+type PExpr struct {
+	Kind string   `json:"kind"`
+	Text string   `json:"text,omitempty"`
+	Num  float64  `json:"num,omitempty"`
+	Args []*PExpr `json:"args,omitempty"`
 }
 
 // PQuery is Query with predicates that may bind variables.

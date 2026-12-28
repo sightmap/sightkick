@@ -265,9 +265,12 @@ func (tc *toolCompiler) step(s *Step) []gen.PStep {
 		return nil
 	}
 	n := s.Node
-	if n.Where != nil {
-		tc.refuse(s, "`where: "+n.Where.Raw+"`")
-		return nil
+	if n.Where != nil && s.Op == OpAct {
+		// The planner already judged it against the parameters.
+		if !tc.l.r.paramsOnlyExpr(n.Where, s.Frame) {
+			tc.refuse(s, "`where: "+n.Where.Raw+"` on a caused event")
+			return nil
+		}
 	}
 	if n.After != nil && n.After.From != "" || n.Within != nil && n.Within.From != "" {
 		tc.refuse(s, "a timing `from:` an anchor")
@@ -306,21 +309,39 @@ func (tc *toolCompiler) step(s *Step) []gen.PStep {
 		}
 	case OpState:
 		ps = tc.state(n, n.State, f, s)
+		ps.Where = tc.expr(n.Where, f, nil, s)
 	case OpObserve:
 		ps.Op = "observe"
 		ps.Kind = string(n.Kind)
 		switch n.Kind {
 		case KRequest, KResponse:
-			ps.Request, ps.Preds = tc.request(n.Query, f, s)
-		case KAppear, KVanish:
+			var fields map[string]gen.Extractor
+			ps.Request, ps.Preds, fields = tc.request(n.Query, f, s)
+			if n.Where != nil {
+				ps.Where = tc.expr(n.Where, f, fields, s)
+				ps.Fields = usedFields(n.Where.Root, fields)
+			}
+		case KAppear:
+			ps.Query = tc.query(n.Query, f, s)
+			ps.Where = tc.expr(n.Where, f, nil, s)
+		case KVanish:
+			if n.Where != nil {
+				tc.refuse(s, "`where:` on a `vanish:`")
+				return nil
+			}
 			ps.Query = tc.query(n.Query, f, s)
 		case KNavigate:
-			if n.Query == nil || n.Query.Wild || len(n.Query.Parts) != 1 || len(n.Query.Parts[0].Preds) > 0 {
-				tc.refuse(s, "a `navigate:` that isn't one view without predicates")
+			if n.Where != nil {
+				tc.refuse(s, "`where:` on a `navigate:`")
+				return nil
+			}
+			if n.Query == nil || n.Query.Wild || len(n.Query.Parts) != 1 {
+				tc.refuse(s, "a `navigate:` that names no one view")
 				return nil
 			}
 			ps.View = n.Query.Parts[0].Name
 			ps.Route = tc.route(ps.View, s)
+			ps.Preds = tc.viewPreds(ps.View, n.Query.Parts[0].Preds, f, s)
 		default:
 			tc.refuse(s, fmt.Sprintf("observing `%s:`", n.Kind))
 			return nil
@@ -342,13 +363,14 @@ func (tc *toolCompiler) state(n *Node, st *State, f int, s *Step) gen.PStep {
 	case SQuery:
 		ps.Query = tc.query(st.Query, f, s)
 	case SAt:
-		if st.Query == nil || len(st.Query.Parts) != 1 || len(st.Query.Parts[0].Preds) > 0 {
-			tc.refuse(s, "an `at:` with properties")
+		if st.Query == nil || len(st.Query.Parts) != 1 {
+			tc.refuse(s, "an `at:` that names no one view")
 			return ps
 		}
 		ps.Op = "at"
 		ps.View = st.Query.Parts[0].Name
 		ps.Route = tc.route(ps.View, s)
+		ps.Preds = tc.viewPreds(ps.View, st.Query.Parts[0].Preds, f, s)
 	default:
 		tc.refuse(s, fmt.Sprintf("a %s state", st.Form))
 	}
@@ -361,6 +383,38 @@ func (tc *toolCompiler) route(view string, s *Step) string {
 		tc.refuse(s, fmt.Sprintf("view %s, which has no route in the corpus", view))
 	}
 	return r
+}
+
+// viewPreds compiles an `at:`'s predicates over the view's URL properties: a
+// route parameter or a query-string key.
+func (tc *toolCompiler) viewPreds(view string, preds []QPred, f int, s *Step) []gen.PPred {
+	if len(preds) == 0 {
+		return nil
+	}
+	var vd *sm.ViewDef
+	for i := range tc.l.Corpus.Views {
+		if tc.l.Corpus.Views[i].Name == view {
+			vd = &tc.l.Corpus.Views[i]
+		}
+	}
+	if vd == nil {
+		return nil
+	}
+	srcs := viewPropSources(vd)
+	var out []gen.PPred
+	for _, pr := range preds {
+		src, ok := srcs[pr.Prop]
+		if !ok {
+			tc.refuse(s, fmt.Sprintf("view property %s.%s, which isn't read from the URL", view, pr.Prop))
+			return nil
+		}
+		ex := gen.Extractor{Kind: "route", Path: src.seg}
+		if src.query != "" {
+			ex = gen.Extractor{Kind: "query", Path: src.query}
+		}
+		out = append(out, tc.pred(pr.Prop, ex, pr, f))
+	}
+	return out
 }
 
 // template renders a value with its captures as `{{frame.name}}`.
@@ -418,12 +472,95 @@ func (tc *toolCompiler) query(q *Query, f int, s *Step) *gen.PQuery {
 	return out
 }
 
+// expr compiles a `where:` with its captures as variables. A bare word that
+// names a field of the matched exchange reads it there (fields).
+func (tc *toolCompiler) expr(ex *Expr, f int, fields map[string]gen.Extractor, s *Step) *gen.PExpr {
+	if ex == nil || ex.Root == nil {
+		return nil
+	}
+	var conv func(x *ExprNode) *gen.PExpr
+	conv = func(x *ExprNode) *gen.PExpr {
+		out := &gen.PExpr{Kind: string(x.Kind), Text: x.Text, Num: x.Num}
+		switch x.Kind {
+		case XCap:
+			out.Kind, out.Text = "var", varName(f, x.Text)
+		case XWord:
+			if fields == nil {
+				break
+			}
+			if _, ok := fields[x.Text]; !ok && (x.Text == "method" || x.Text == "duration" || x.Text == "path") {
+				tc.refuse(s, "`"+x.Text+"` of an exchange in a `where:`")
+			}
+		}
+		for _, a := range x.Args {
+			out.Args = append(out.Args, conv(a))
+		}
+		return out
+	}
+	return conv(ex.Root)
+}
+
+// usedFields keeps the fields an expression's bare words read.
+func usedFields(x *ExprNode, fields map[string]gen.Extractor) map[string]gen.Extractor {
+	out := map[string]gen.Extractor{}
+	var walk func(*ExprNode)
+	walk = func(x *ExprNode) {
+		if x.Kind == XWord {
+			if e, ok := fields[x.Text]; ok {
+				out[x.Text] = e
+			}
+		}
+		for _, a := range x.Args {
+			walk(a)
+		}
+	}
+	walk(x)
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// paramsOnlyExpr says whether an expression reads only the signal's
+// parameters, which the planner judges before anything runs.
+func (r *resolver) paramsOnlyExpr(ex *Expr, f *Frame) bool {
+	for _, c := range ex.Caps {
+		kind, _, ok := r.lookupAny(f.info, c)
+		if !ok || kind != CParam {
+			return false
+		}
+	}
+	return true
+}
+
+// requestFields is every field a request's `where:` can read: its status, its
+// route's parameters and its declared properties.
+func requestFieldsOf(def *sm.RequestDef) map[string]gen.Extractor {
+	out := map[string]gen.Extractor{"status": {Kind: "status"}}
+	for _, p := range routeParams(def.Route) {
+		out[p] = gen.Extractor{Kind: "route", Path: p}
+	}
+	for _, p := range def.Properties {
+		switch p.Extract.From {
+		case sm.FromURLPath:
+			out[p.Name] = gen.Extractor{Kind: "route", Path: p.Extract.Path, Pattern: p.Extract.Pattern}
+		case sm.FromURLQuery:
+			out[p.Name] = gen.Extractor{Kind: "query", Path: p.Extract.Path, Pattern: p.Extract.Pattern}
+		case "req.body", "rsp.body":
+			out[p.Name] = gen.Extractor{Kind: "json", From: p.Extract.From, Path: p.Extract.Path, Pattern: p.Extract.Pattern}
+		case "req.headers", "rsp.headers":
+			out[p.Name] = gen.Extractor{Kind: "header", From: p.Extract.From, Path: p.Extract.Path, Pattern: p.Extract.Pattern}
+		}
+	}
+	return out
+}
+
 // request compiles a request or response query: the corpus request it names
-// and its predicates over the exchange.
-func (tc *toolCompiler) request(q *Query, f int, s *Step) (*gen.PRequest, []gen.PPred) {
+// and its predicates over the exchange, with the fields a `where:` can read.
+func (tc *toolCompiler) request(q *Query, f int, s *Step) (*gen.PRequest, []gen.PPred, map[string]gen.Extractor) {
 	if q == nil || q.Wild || len(q.Parts) != 1 {
 		tc.refuse(s, "a request query that names no one request")
-		return nil, nil
+		return nil, nil, nil
 	}
 	name := q.Parts[0].Name
 	var def *sm.RequestDef
@@ -435,40 +572,20 @@ func (tc *toolCompiler) request(q *Query, f int, s *Step) (*gen.PRequest, []gen.
 	}
 	if def == nil {
 		tc.refuse(s, "request "+name+", which the corpus doesn't declare")
-		return nil, nil
+		return nil, nil, nil
 	}
 	req := &gen.PRequest{Name: def.Name, Method: def.Method, Route: def.Route}
+	fields := requestFieldsOf(def)
 	var preds []gen.PPred
 	for _, pr := range q.Parts[0].Preds {
-		var ex gen.Extractor
-		switch pr.Prop {
-		case "status":
-			ex = gen.Extractor{Kind: "status"}
-		default:
-			found := false
-			for _, p := range def.Properties {
-				if p.Name != pr.Prop {
-					continue
-				}
-				found = true
-				switch p.Extract.From {
-				case "req.body", "rsp.body":
-					ex = gen.Extractor{Kind: "json", From: p.Extract.From, Path: p.Extract.Path, Pattern: p.Extract.Pattern}
-				case "req.headers", "rsp.headers":
-					ex = gen.Extractor{Kind: "header", From: p.Extract.From, Path: p.Extract.Path, Pattern: p.Extract.Pattern}
-				default:
-					tc.refuse(s, fmt.Sprintf("request property %s.%s, read `from: %s`", name, pr.Prop, p.Extract.From))
-					return nil, nil
-				}
-			}
-			if !found {
-				tc.refuse(s, fmt.Sprintf("request property %s.%s (only `status` and the request's declared properties are read in the page)", name, pr.Prop))
-				return nil, nil
-			}
+		ex, ok := fields[pr.Prop]
+		if !ok {
+			tc.refuse(s, fmt.Sprintf("request property %s.%s (only `status`, the route's parameters and the request's declared properties are read in the page)", name, pr.Prop))
+			return nil, nil, nil
 		}
 		preds = append(preds, tc.pred(pr.Prop, ex, pr, f))
 	}
-	return req, preds
+	return req, preds, fields
 }
 
 // enter starts a call: the part's parameters and pinned reads come from the
