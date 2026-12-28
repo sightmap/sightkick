@@ -99,8 +99,57 @@ function ownText(el: Element): string {
   return s.slice(0, 100).replace(/\s+/g, " ").trim();
 }
 
-/** Pull a value off an element per an IR extractor. Returns a string, or "" / boolean-as-string. */
-export function extract(el: Element, ex: Extractor): string {
+/** The focused element, descending through open shadow roots. */
+function deepActiveElement(): Element | null {
+  let a: Element | null = typeof document !== "undefined" ? document.activeElement : null;
+  while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+  return a;
+}
+
+/** Is `el` the focused element, or an ancestor of it (across shadow boundaries)? */
+function containsFocus(el: Element): boolean {
+  for (let n: Node | null = deepActiveElement(); n; n = n.parentNode ?? (n as ShadowRoot).host ?? null) {
+    if (n === el) return true;
+  }
+  return false;
+}
+
+/** An element's live interactive state as "true" or "false" (extract kind "state"). */
+function elementState(el: Element, state: string): string {
+  const aria = (name: string) => el.getAttribute(name) === "true";
+  const prop = (name: string) => (el as unknown as Record<string, unknown>)[name] === true;
+  switch (state) {
+    case "focused":
+      return String(containsFocus(el));
+    case "disabled":
+      return String(prop("disabled") || aria("aria-disabled"));
+    case "checked":
+      return String(prop("checked") || aria("aria-checked"));
+    case "selected":
+      return String(prop("selected") || aria("aria-selected"));
+    case "expanded":
+      return String(aria("aria-expanded"));
+    default:
+      return "false";
+  }
+}
+
+/**
+ * Apply an extractor's `pattern`: its first capture group (or the whole match)
+ * is the value, and no match (or an unusable pattern) is no value, "".
+ */
+export function applyPattern(value: string, pattern: string | undefined): string {
+  if (!pattern) return value;
+  try {
+    const m = new RegExp(pattern).exec(value);
+    if (!m) return "";
+    return m.length > 1 ? (m[1] ?? "") : m[0];
+  } catch {
+    return "";
+  }
+}
+
+function extractRaw(el: Element, ex: Extractor): string {
   // `within` is resolved with a plain querySelector rather than full sightmap
   // component matching. This is a deliberate approximation (the runtime is
   // IR-only — no sightmap matcher in TS): the browser's CSS engine already
@@ -121,6 +170,15 @@ export function extract(el: Element, ex: Extractor): string {
       // The node's own literal text — the deterministic escape when the
       // accessible name welds in CSS/aria text (SEP-0013).
       return ownText(target);
+    case "state":
+      return elementState(target, ex.attr ?? "");
+    case "status":
+    case "json":
+    case "header":
+    case "route":
+    case "query":
+      // URL and network-exchange extractors: an element carries none of these.
+      return "";
     case "text":
     default:
       // Mirror the lib's a11y-name semantics so predicates authored against
@@ -129,6 +187,11 @@ export function extract(el: Element, ex: Extractor): string {
   }
 }
 
+/** Pull a value off an element per an IR extractor. Returns a string, or "" / boolean-as-string. */
+export function extract(el: Element, ex: Extractor): string {
+  const v = extractRaw(el, ex);
+  return ex.pattern ? applyPattern(v, ex.pattern) : v;
+}
 
 /** Does a single path-part predicate hold for an element? (op/ci per compquery.) */
 function matchPred(el: Element, pred: Pred, args: Record<string, unknown>): boolean {
@@ -486,6 +549,7 @@ function isInViewport(el: HTMLElement): boolean {
 export function interpolate(template: string, args: Record<string, unknown>): string {
   return template.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, key: string) => {
     const v = args[key];
-    return v == null ? "" : String(v);
+    // A list variable renders joined with ", ".
+    return v == null ? "" : Array.isArray(v) ? v.join(", ") : String(v);
   });
 }

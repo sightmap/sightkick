@@ -19,10 +19,12 @@ type Extractor struct {
 	// selected, expanded; the value is "true" or "false"), and, on a request
 	// or response: status (the HTTP status), json (From req.body or rsp.body,
 	// at the dotted Path; the whole body when Path is empty) and header (From
-	// req.headers or rsp.headers, Path the header name). Two read a URL (the
-	// page's on an `at` step, the exchange's on a request): route (Path a
-	// parameter of the step's route or the request's) and query (Path a
-	// query-string key; an absent key reads "").
+	// req.headers or rsp.headers, Path the header name). route and query read a
+	// URL (procedure steps): on an `at` step the current location, on a request
+	// or response the exchange's URL. route: Path names a parameter of the route
+	// pattern (`/issue/:issue` at `/issue/WEB-90` gives issue=WEB-90), and there
+	// is no value when the path doesn't match. query: Path is a query-string key;
+	// a key the URL doesn't carry reads as "" (a value).
 	Kind string `json:"kind"`
 	// Attr is the attribute name when Kind == "attr", the state when "state".
 	Attr string `json:"attr,omitempty"`
@@ -227,15 +229,18 @@ type ProcVar struct {
 //     Request (method and route) that began after the last act, whose Preds
 //     hold, and binds its variables; appear and vanish wait for Query to
 //     match or stop matching; navigate waits for Route like at.
+//   - list: read Extractor off every match of Query (document order, absent
+//     values skipped) and bind the list to Var. The query's preds filter but
+//     never bind. Without Where it reads once and always holds (an empty list
+//     is a value); with Where it polls until Where holds over the list.
+//   - span: record "now" under the id Span; always passes.
+//   - without: Kind request or response, with Request, Preds, Where and Fields
+//     as in observe: fails if any matching exchange began after span Span's
+//     mark (for response, and completed), judged when the step runs.
 //   - enter: a `signal:` call begins. Each bind sets To from From (a variable,
 //     when it is bound) or from Value (a template).
 //   - leave: it ends. Each bind unifies To with From: From unbound is skipped,
 //     To unbound takes From's value, and two different values fail.
-//   - list: read Extractor off every match of Query, in document order, into
-//     the list variable Var (an element without the value is skipped). It
-//     holds at once, unless Where must hold over the list: then it polls.
-//   - span: mark now as Span. without: fail if an exchange matching Kind
-//     (request or response), Request, Preds and Where began since Span's mark.
 //
 // WithinMs bounds every wait (0: the default, 5000). Label is the step in the
 // corpus's words, with variables as `$name`, for traces and errors.
@@ -256,21 +261,26 @@ type PStep struct {
 	Request  *PRequest `json:"request,omitempty"`
 	Preds    []PPred   `json:"preds,omitempty"`
 	Binds    []PBind   `json:"binds,omitempty"`
-	// Where must also hold for the match that binds (judged per candidate,
-	// after its binds). Fields names what a bare word in it reads off a
-	// matched exchange (observe request and response).
-	Where  *PExpr               `json:"where,omitempty"`
+	// Where is a condition over the step's variables, judged per candidate after
+	// that candidate's binds: on state, appear/vanish and observe the step holds
+	// for the first candidate whose Preds and Where hold together; on at, after
+	// the route and preds match.
+	Where *PExpr `json:"where,omitempty"`
+	// Fields name extractors over the matched exchange (observe request/response,
+	// without), which a bare word in Where reads.
 	Fields map[string]Extractor `json:"fields,omitempty"`
-	// Extractor and Var are a list step's field and the variable it binds.
+	// Extractor and Var are a list step's read and the variable it binds.
 	Extractor *Extractor `json:"extractor,omitempty"`
 	Var       string     `json:"var,omitempty"`
-	Span      string     `json:"span,omitempty"`
+	// Span names a span: recorded by a span step, measured from by a without step.
+	Span string `json:"span,omitempty"`
 }
 
-// PExpr is a `where:` expression. Kind is str, num, var (Text a variable),
-// word (a field in PStep.Fields, else the literal Text), call (Text the
-// function), list, bin (Text the operator: and, or, ==, !=, <, <=, >, >=, +, -)
-// or not. The semantics are the signals package's (expr_eval.go).
+// PExpr is a `where:` expression tree. Kind is str, num, var (Text is a variable
+// such as "0.next"), word (a bare name: a key of the step's Fields reads that
+// field of the matched exchange, any other is the literal Text), call (Text is
+// the function, over Args), list, bin (Text is and, or, ==, !=, <, <=, >, >=, +
+// or -) or not. It is evaluated as go/internal/signals/expr_eval.go does.
 type PExpr struct {
 	Kind string   `json:"kind"`
 	Text string   `json:"text,omitempty"`

@@ -2,9 +2,9 @@ import type { IR, Step, Tool } from "./ir.js";
 import {
   execActions as execActionList,
   projectFragments,
-  routeMatches,
   runTool,
   scopedFragments,
+  toolOffered,
   type ActionStatus,
   type ActionView,
   type Fragment,
@@ -19,6 +19,8 @@ import {
   type WebMCPToolDef,
 } from "./webmcp.js";
 import { describeError } from "./errors.js";
+import { installNetworkObserver } from "./network.js";
+import { runProcedure, type ProcedureResult } from "./procedure.js";
 
 export interface BootOptions {
   /** Override the current path (tests). Defaults to window.location.pathname. */
@@ -89,6 +91,11 @@ function findTool(ir: IR | null, name: string): Tool | undefined {
 
 function toEnvelope(result: ToolResult) {
   return { content: [{ type: "text" as const, text: JSON.stringify(result) }], isError: !result.ok };
+}
+
+/** A signal-derived tool's outcome in the WebMCP text envelope; anything but done is an error. */
+function procedureEnvelope(result: ProcedureResult): ToolResultEnvelope {
+  return { content: [{ type: "text", text: JSON.stringify(result) }], isError: result.outcome !== "done" };
 }
 
 /** Wrap an arbitrary meta-tool payload in the WebMCP text envelope. */
@@ -177,17 +184,67 @@ function patchHistory(): void {
 export function boot(initial?: IR, opts: BootOptions = {}): SightkickGlobal {
   const ctx = ensureModelContext();
   const currentPath = () => opts.currentPath ?? (typeof window !== "undefined" ? window.location.pathname : "/");
-  let registrations: AbortController[] = [];
+  // Observe the page's network from here on (idempotent; autoboot installs it
+  // earlier still), so a procedure's request steps can see what the app sent.
+  installNetworkObserver();
+  // What is registered now, by tool name. A tool stays registered across path
+  // changes while it is still offered and unchanged: native WebMCP gives every
+  // registration a new identity, so re-registering an unchanged tool would make
+  // an agent's handle to it stale.
+  const registrations = new Map<string, { controller: AbortController; tool: Tool }>();
+  let registeredOn: ModelContext | undefined;
   let registered: { name: string; description?: string }[] = [];
 
   const unregisterAll = () => {
-    for (const c of registrations) c.abort();
-    registrations = [];
+    for (const r of registrations.values()) r.controller.abort();
+    registrations.clear();
     registered = [];
   };
 
+  // The names of the tools on the live surface, for a procedure to report what
+  // its run added and removed.
+  const liveToolNames = async (): Promise<string[]> => {
+    try {
+      const target = liveCtx();
+      if (target) return (await target.getTools()).map((t) => t.name);
+    } catch {
+      /* fall back to what this runtime registered */
+    }
+    return registered.map((t) => t.name);
+  };
+
+  /** The same tool, for registration purposes: the identical object, or an equal copy (a reloaded IR). */
+  const sameTool = (a: Tool, b: Tool) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+  const registerTool = (target: ModelContext, tool: Tool) => {
+    const controller = new AbortController();
+    registrations.set(tool.name, { controller, tool });
+    // registerTool is fire-and-forget, but a rejected native call must NOT
+    // become an "Uncaught (in promise) {}" — surface the real reason.
+    Promise.resolve(
+      target.registerTool(
+        {
+          name: tool.name,
+          description: tool.description ?? "",
+          inputSchema: tool.inputSchema,
+          // The path is read per call: the registration outlives path changes.
+          execute: async (args, options) => {
+            if (tool.procedure) {
+              try {
+                return procedureEnvelope(await runProcedure(tool, args ?? {}, { signal: options?.signal, tools: liveToolNames }));
+              } catch (e) {
+                return metaEnvelope({ error: `${tool.name} failed: ${describeError(e)}` }, true);
+              }
+            }
+            return toEnvelope(await runTool(tool, args, { signal: options?.signal, currentPath: currentPath() }));
+          },
+        },
+        { signal: controller.signal },
+      ),
+    ).catch((e) => console.warn(`[sightkick] registerTool "${tool.name}" rejected: ${describeError(e)}`));
+  };
+
   const refresh = () => {
-    unregisterAll();
     const ir = api.ir;
     // Register against the LIVE document.modelContext (same target the meta tools
     // use via liveCtx), not the boot-captured `ctx`. On an SPA where Angular's
@@ -197,31 +254,29 @@ export function boot(initial?: IR, opts: BootOptions = {}): SightkickGlobal {
     // resolves a tool from getTools() and passes it back to executeTool doesn't
     // hit a cross-context 'not of type RegisteredTool' (sites-ab96).
     const target = liveCtx();
-    if (!ir || !target) return;
-    const path = currentPath();
-    for (const tool of ir.tools) {
-      // View-scoped registration: a tool is offered only on its view. This is
-      // how the tool set changes per page — each page load (or a host's per-page
-      // injection) boots fresh and registers just that view's tools.
-      if (tool.ensureView && !routeMatches(tool.ensureView.route, path)) continue;
-      const controller = new AbortController();
-      registrations.push(controller);
-      registered.push({ name: tool.name, description: tool.description });
-      // registerTool is fire-and-forget, but a rejected native call must NOT
-      // become an "Uncaught (in promise) {}" — surface the real reason.
-      Promise.resolve(
-        target.registerTool(
-          {
-            name: tool.name,
-            description: tool.description ?? "",
-            inputSchema: tool.inputSchema,
-            execute: async (args, options) =>
-              toEnvelope(await runTool(tool, args, { signal: options?.signal, currentPath: path })),
-          },
-          { signal: controller.signal },
-        ),
-      ).catch((e) => console.warn(`[sightkick] registerTool "${tool.name}" rejected: ${describeError(e)}`));
+    if (!ir || !target) {
+      unregisterAll();
+      return;
     }
+    // View-scoped registration: a tool is offered only where its `offered` /
+    // `ensureView` route matches the path, so the tool set changes per page.
+    const path = currentPath();
+    // A different live surface (an SPA re-wrapped it) holds none of these.
+    if (registeredOn && registeredOn !== target) unregisterAll();
+    registeredOn = target;
+    const wanted = new Map<string, Tool>();
+    for (const tool of ir.tools) if (toolOffered(tool, path)) wanted.set(tool.name, tool);
+    // Diff against what is registered: only tools that leave are aborted and
+    // only tools that arrive (or changed) are registered.
+    for (const [name, reg] of [...registrations]) {
+      const next = wanted.get(name);
+      if (!next || !sameTool(reg.tool, next)) {
+        reg.controller.abort();
+        registrations.delete(name);
+      }
+    }
+    for (const [name, tool] of wanted) if (!registrations.has(name)) registerTool(target, tool);
+    registered = [...wanted.values()].map((t) => ({ name: t.name, description: t.description }));
   };
 
   // The fragments to offer for the current view: the base set (tools offered
@@ -368,6 +423,13 @@ export function boot(initial?: IR, opts: BootOptions = {}): SightkickGlobal {
     call(name, args = {}, options) {
       const tool = findTool(this.ir, name);
       if (!tool) return Promise.resolve({ ok: false, message: `unknown tool "${name}"` });
+      if (tool.procedure) {
+        return runProcedure(tool, args, { signal: options?.signal, tools: liveToolNames }).then((r) => ({
+          ok: r.outcome === "done",
+          ...(r.message ? { message: r.message } : {}),
+          procedure: r,
+        }));
+      }
       return runTool(tool, args, options);
     },
     execActions(actions, args = {}, options) {

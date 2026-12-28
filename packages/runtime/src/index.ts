@@ -8,6 +8,8 @@ export { createClient, type SightkickClient } from "./client.js";
 export { ensureModelContext, isPolyfilled, type ModelContext, type RegisteredTool } from "./webmcp.js";
 export { installIrChannel } from "./channel.js";
 export { whenBootable, type ReadyOptions } from "./autoboot.js";
+export { runProcedure, type ProcedureResult, type ProcedureOptions } from "./procedure.js";
+export { installNetworkObserver, exchanges, type Exchange } from "./network.js";
 export * from "./ir.js";
 
 /**
