@@ -1,7 +1,7 @@
 ---
 id: sightkick-7f09
 title: 'Generator: accept a global component nested in a container by the DOM, as signals do'
-status: hairy
+status: dead
 type: task
 priority: 3
 created: '2026-12-23T15:19:38Z'
@@ -17,3 +17,9 @@ A tool query like `IssueDetail IssueProperties PropertyChip[property=...]` warns
 *yak-tidy-2212*
 
 Obviated 2026-12-24: the hand-written tool layer is being removed (sightkick-79f1, decision 5 on sightkick-dec9); tools now come from signals. Anything still worth keeping is carried by sightkick-79f1 or the signal-tool slices under sightkick-dec9.
+
+#### 2026-12-28T18:23:40Z
+
+*yak-tidy-2212 · kind: move · from: hairy · to: dead · thread: ksQQra4Mqt-1RaqlOPxk4d5HZJLOAMg8P5IBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: hairy -> dead
