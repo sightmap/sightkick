@@ -61,10 +61,11 @@ redistribution inside our binary unambiguous.)
    field-trial testing config), so `document.modelContext` is native there with no
    flag — which is exactly why the bogus flags this note used to list appeared to
    work. Against **Google Chrome stable** the feature is **off**; turn it on with
-   `--enable-features=WebMCPTesting`, the command-line form of
-   `chrome://flags/#enable-webmcp-testing` and the switch upstream documents in
+   `--enable-features=WebMCP` (what `chrome://flags/#enable-webmcp-testing` turns
+   on). Chrome 159 ignores `--enable-features=WebMCPTesting`, the switch
    [`implementation-status.md`](https://github.com/webmachinelearning/webmcp/blob/main/implementation-status.md)
-   (`--webmcp` passes it for you). The names this note used to give —
+   gives. `sightmap browser start` passes `WebMCP` by default from sightmap#638,
+   and `--webmcp` passes it too for older sightmaps. The names this note used to give —
    `--enable-blink-features=ModelContext,ModelContextTesting` and
    `--enable-features=DevToolsWebMCPSupport` — are not Chromium features, so Chrome
    silently ignores them.
@@ -82,7 +83,7 @@ control), run from the **sightkick repo root**:
 ```sh
 sightmap browser start --detach \
   --extensions ~/.sightmap/extension,"$PWD/vendor/webmcp-tool/unpacked" \
-  --chrome-flag=--enable-features=WebMCPTesting
+  --chrome-flag=--enable-features=WebMCP
 ```
 
 Two extensions load together: the built-in **sightmap overlay**

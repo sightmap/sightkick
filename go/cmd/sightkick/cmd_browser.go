@@ -41,7 +41,7 @@ func runBrowser(args []string) error {
 	profile := fset.String("profile", "", "Chrome user data dir (passed through to sightmap)")
 	cdpPort := fset.Int("cdp-port", 0, "Chrome remote debugging port (passed through to sightmap)")
 	headless := fset.Bool("headless", false, "Run headless (passed through to sightmap)")
-	webmcp := fset.Bool("webmcp", false, "Expose the native document.modelContext (adds the WebMCP blink flags) and auto-load the bundled WebMCP inspector extension (an in-browser client for the injected tools) alongside sightmap's overlay. See --no-inspector.")
+	webmcp := fset.Bool("webmcp", false, "Expose the native document.modelContext (adds --enable-features=WebMCP) and auto-load the bundled WebMCP inspector extension (an in-browser client for the injected tools) alongside sightmap's overlay. See --no-inspector.")
 	noInspector := fset.Bool("no-inspector", false, "With --webmcp, skip loading the bundled WebMCP inspector extension (just enable the native surface for e.g. 'sightmap browser mcp').")
 	extensions := fset.String("extensions", "", "Comma-separated EXTRA unpacked-extension DIRECTORIES (the folder containing manifest.json, not the file) to load. Relative paths resolve against your CWD. These are merged with the inspector + overlay that --webmcp loads; without --webmcp, note that passing this replaces sightmap's auto-loaded overlay.")
 	noStart := fset.Bool("no-start", false, "Skip 'sightmap browser start'; inject into an already-running session")
@@ -186,8 +186,11 @@ func runBrowser(args []string) error {
 			startArgs = append(startArgs, "--extensions", strings.Join(exts, ","))
 		}
 		if *webmcp {
+			// Native WebMCP: Chrome 159 turns it on with the WebMCP feature and
+			// ignores the WebMCPTesting name upstream documents. Current sightmap
+			// passes it by default; passing it here covers older ones.
 			startArgs = append(startArgs,
-				"--chrome-flag=--enable-features=WebMCPTesting")
+				"--chrome-flag=--enable-features=WebMCP")
 		}
 		for _, f := range chromeFlags {
 			startArgs = append(startArgs, "--chrome-flag="+f)
