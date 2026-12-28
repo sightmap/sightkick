@@ -1,7 +1,7 @@
 ---
 id: sightkick-9456
 title: 'Runtime: register exec_actions and get_fragments only when asked'
-status: hairy
+status: dead
 type: task
 priority: 3
 created: '2026-12-23T15:19:39Z'
@@ -17,3 +17,9 @@ Every page with the runtime registers two meta tools (`exec_actions`, `get_fragm
 *yak-tidy-2212*
 
 Obviated 2026-12-24: the hand-written tool layer is being removed (sightkick-79f1, decision 5 on sightkick-dec9); tools now come from signals. Anything still worth keeping is carried by sightkick-79f1 or the signal-tool slices under sightkick-dec9.
+
+#### 2026-12-28T18:23:39Z
+
+*yak-tidy-2212 · kind: move · from: hairy · to: dead · thread: ksQQra4Mqt-1RaqlOPxk4d5HZJLOAMg8P5IBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: hairy -> dead
