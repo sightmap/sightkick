@@ -78,3 +78,9 @@ Tiers, with Tack's preconditions as the vocabulary (they are already named, stab
 4. Transient or parameter-bound (OnOpenPicker, focus, busy, `within:` states, IssueRow[issue=$issue]): never a gate; steps or call-time checks.
 
 So two levels: `offered:` (registration; a precondition, default the route one) and call-time requirements (the rest of the signal's leading states), failing with what was found. Runtime defect found: refresh() re-registers every tool on each path change, filed as [sightkick-bacb](/sightkick/yaks/ba/sightkick-bacb.md).
+
+#### 2026-12-28T14:50:09Z
+
+*yak-tidy-2212*
+
+Joel, 2026-12-24: (a) tool definitions go in a top-level `tools:` section beside the signals they export, shaped like `checks:` (optional `env:`); an environment declares `offers: tools` and its constraints. Supersedes the earlier answer to 1. (b) Gating: route-anchored preconditions by default. Tier 2 (a lasting state an action causes, e.g. OnArchivedIssuePage, OnNewIssueDialog) is allowed only by opt-in, and **the first time a Tack tool wants a tier-2 gate, stop and review the design with Joel before committing to it.** Decisions 2 (reads as parameters) and 3 (results) remain open.
