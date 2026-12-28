@@ -13,4 +13,4 @@ tags:
 - webmcp
 ---
 
-Register a tool while its `offered:` precondition holds (default: the route-anchored one from the signal's leading `{at:}`), evaluated after the page settles, changing only the tools that come or go (sightkick-bacb). Other leading states are call-time requirements. Pause for a design review with Joel the first time a tier-2 gate is wanted.
+Register a tool while its `offered:` precondition holds (default: the route-anchored one from the signal's leading `{at:}`), evaluated after the page settles, changing only the tools that come or go ([sightkick-bacb](/sightkick/yaks/ba/sightkick-bacb.md)). Other leading states are call-time requirements. Pause for a design review with Joel the first time a tier-2 gate is wanted.
