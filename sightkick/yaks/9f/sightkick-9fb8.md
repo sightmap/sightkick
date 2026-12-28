@@ -21,3 +21,9 @@ Questions to answer:
 - Does `ensure_view` need a notion of "reply topic"?
 
 Compare with [sightkick-310b](/sightkick/yaks/31/sightkick-310b.md) (the burrito app).
+
+#### 2026-12-28T18:23:43Z
+
+*yak-tidy-2212*
+
+Context 2026-12-24: tool gating defaults to route-anchored preconditions (sightkick-dec9, decision 4). A generated canvas is exactly the case where that says nothing, so a gate there would be tier 2: review the design with Joel before committing.
