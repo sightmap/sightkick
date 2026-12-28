@@ -56,6 +56,11 @@ signals:
       seq:
         - click: AddButton
       without: {request: AddTodo}
+  - name: Still
+    match:
+      seq:
+        - click: AddButton
+      without: {appear: TodoItem}
 preconditions:
   - name: OnList
     holds: [{at: TodoList}]
@@ -83,6 +88,9 @@ tools:
   - name: filtered
     signal: Filtered
     description: Uses a where.
+  - name: quiet
+    signal: Quiet
+    description: Uses a without over a request.
 `)
 	for _, d := range diags {
 		if d.Severity == "error" {
@@ -108,6 +116,8 @@ tools:
 		`"op":"observe","kind":"vanish"`,
 		// A where: is an expression over the variables.
 		`"where":{"kind":"bin","text":"!=","args":[{"kind":"var","text":"0.id"},{"kind":"str"}]}`,
+		// A without: is a span mark, the span's steps, and a check.
+		`{"op":"span","label":"span of seq","span":"s0"}`, `"op":"without","kind":"request"`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("compiled tools lack %s", want)
@@ -124,11 +134,11 @@ tools:
 func TestCompileToolsRefuses(t *testing.T) {
 	_, diags := compileLayer(t, compileBase+`
 tools:
-  - name: quiet
-    signal: Quiet
-    description: Uses a without.
+  - name: still
+    signal: Still
+    description: Uses a without over an appear.
 `)
-	if len(diags) != 1 || diags[0].Code != "tool.compile-unsupported" || !strings.Contains(diags[0].Message, "`without:`") {
+	if len(diags) != 1 || diags[0].Code != "tool.compile-unsupported" || !strings.Contains(diags[0].Message, "`without: {appear: ...}`") {
 		t.Fatalf("diagnostics: %v", diags)
 	}
 }
