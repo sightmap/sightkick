@@ -14,6 +14,7 @@ type Report struct {
 	Checks        []CheckReport        `json:"checks,omitempty"`
 	Preconditions []PreconditionReport `json:"preconditions,omitempty"`
 	Conditions    []ConditionReport    `json:"conditions,omitempty"`
+	Tools         []ToolReport         `json:"tools,omitempty"`
 	// Coverage is set when lint ran with coverage on.
 	Coverage *CoverageReport `json:"coverage,omitempty"`
 	Counts   map[string]int  `json:"counts"`
@@ -189,6 +190,7 @@ func LintWith(target string, coverage bool) (*Report, error) {
 	}
 
 	rep.Preconditions, rep.Conditions = usageReports(l)
+	rep.Tools = r.toolReports()
 	sortDiagnostics(s.list)
 	rep.Diagnostics = s.list
 	if rep.Diagnostics == nil {
@@ -199,6 +201,7 @@ func LintWith(target string, coverage bool) (*Report, error) {
 	rep.Counts["conditions"] = len(d.Conditions)
 	rep.Counts["environments"] = len(d.Environments)
 	rep.Counts["checks"] = len(d.Checks)
+	rep.Counts["tools"] = len(d.Tools)
 	if coverage && !HasErrors(rep.Diagnostics) {
 		rep.Coverage = Coverage(l)
 		rep.Counts["coverage"] = len(rep.Coverage.Findings)

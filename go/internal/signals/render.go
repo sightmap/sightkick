@@ -144,6 +144,20 @@ func (r *Report) Render(w io.Writer) {
 			fmt.Fprintf(w, "\n### Why a check doesn't run\n\n%s\n", strings.Join(why, "\n"))
 		}
 	}
+	if len(r.Tools) > 0 {
+		fmt.Fprintf(w, "\n## Tools\n\nWhat an agent calls: each tool's parameters (`?` when the page may choose), the environments that offer it,\nand the precondition while which it is offered.\n")
+		for _, t := range r.Tools {
+			fmt.Fprintf(w, "\n%s\n", t.signature())
+			fmt.Fprintf(w, "  offered in: %s  while: %s\n", dash(strings.Join(t.Envs, ", ")), dash(t.Offered))
+			for _, p := range t.Params {
+				from := p.Role
+				if p.Name != p.Capture {
+					from += " $" + p.Capture
+				}
+				fmt.Fprintf(w, "  %-16s %-14s %s\n", p.Name, from, p.Description)
+			}
+		}
+	}
 	if r.Coverage != nil {
 		r.Coverage.render(w)
 	}
