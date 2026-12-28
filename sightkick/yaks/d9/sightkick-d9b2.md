@@ -1,7 +1,7 @@
 ---
 id: sightkick-d9b2
 title: 'Tool-authoring guidance: address controls by STABLE component identity, not brittle query-time re-derivation ([label*=..])'
-status: hairy
+status: dead
 type: task
 priority: 2
 created: '2026-09-07T01:53:43Z'
@@ -31,3 +31,9 @@ Pairs with [sightmap-a9e0](https://github.com/sightmap/sightmap/blob/yaks/sightm
 *yak-tidy-2212*
 
 Obviated 2026-12-24: the hand-written tool layer is being removed (sightkick-79f1, decision 5 on sightkick-dec9); tools now come from signals. Anything still worth keeping is carried by sightkick-79f1 or the signal-tool slices under sightkick-dec9.
+
+#### 2026-12-28T18:23:41Z
+
+*yak-tidy-2212 · kind: move · from: hairy · to: dead · thread: ksQQra4Mqt-1RaqlOPxk4d5HZJLOAMg8P5IBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: hairy -> dead
