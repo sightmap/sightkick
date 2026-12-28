@@ -9,6 +9,7 @@ parent: sightkick-dec9
 depends_on:
 - sightkick-73cc
 - sightkick-312b
+- sightkick-de22
 tags:
 - webmcp
 ---
