@@ -22,3 +22,9 @@ State on 2026-12-23 (sightkick [1cf5e6c](commit:1cf5e6c)):
 *yak-tidy-2212 · kind: move · from: hairy · to: shaving · child: sightkick-e049 · thread: ksQQra4Mqt-1RaqlOPxk4d5HZJLOAMg8P5IBxBCA0aLJyrhJPreUvVwLftHG*
 
 moved: hairy -> shaving
+
+#### 2026-12-28T18:23:44Z
+
+*yak-tidy-2212*
+
+2026-12-24: signal-derived tools designed and split into slices under sightkick-dec9 (sightkick-2473, sightkick-73cc, sightkick-312b, sightkick-de22, sightkick-05e2, sightkick-79f1). Old tool layer to be removed; obviated sightkick-9456, 7f09, 8e33, d9b2; folded ceda into sightkick-73cc; slaughtered duplicate epic 2597.
