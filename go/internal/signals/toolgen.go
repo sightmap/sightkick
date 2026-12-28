@@ -51,7 +51,10 @@ type toolCompiler struct {
 	s      *sink
 	res    *gen.Resolver
 	frames map[*Frame]int
+	spans  int
 	failed bool
+	// lastDef is the target component of the query compiled last.
+	lastDef sm.ComponentDef
 }
 
 func compileTool(l *Loaded, t *Tool, s *sink) (gen.Tool, bool) {
@@ -249,12 +252,12 @@ func (tc *toolCompiler) step(s *Step) []gen.PStep {
 		return []gen.PStep{tc.leave(s)}
 	case OpGroup:
 		switch {
-		case len(s.Without) > 0:
-			tc.refuse(s, "`without:`")
 		case s.Unordered:
 			tc.refuse(s, "`each:`")
-		default:
+		case s.Node.Within != nil || s.Node.After != nil:
 			tc.refuse(s, "a total `within:` on a composite")
+		default:
+			return tc.without(s)
 		}
 		return nil
 	case OpRace:
@@ -350,6 +353,31 @@ func (tc *toolCompiler) step(s *Step) []gen.PStep {
 	return append(out, ps)
 }
 
+// without compiles a span that must contain no matching exchange: a mark,
+// the span's steps, then one check per pattern.
+func (tc *toolCompiler) without(s *Step) []gen.PStep {
+	id := fmt.Sprintf("s%d", tc.spans)
+	tc.spans++
+	out := []gen.PStep{{Op: "span", Span: id, Label: "span of " + s.Node.Describe()}}
+	out = append(out, tc.steps(s.Children)...)
+	f := tc.frame(s.Frame)
+	for _, w := range s.Without {
+		if w.Kind != KRequest && w.Kind != KResponse {
+			tc.refuse(s, fmt.Sprintf("`without: {%s: ...}` (only requests and responses are judged in the page)", w.Kind))
+			return nil
+		}
+		ps := gen.PStep{Op: "without", Span: id, Kind: string(w.Kind), Label: "without: " + w.Describe()}
+		var fields map[string]gen.Extractor
+		ps.Request, ps.Preds, fields = tc.request(w.Query, f, s)
+		if w.Where != nil {
+			ps.Where = tc.expr(w.Where, f, fields, s)
+			ps.Fields = usedFields(w.Where.Root, fields)
+		}
+		out = append(out, ps)
+	}
+	return out
+}
+
 func ms(t *Timing) int {
 	if t == nil {
 		return 0
@@ -371,6 +399,20 @@ func (tc *toolCompiler) state(n *Node, st *State, f int, s *Step) gen.PStep {
 		ps.View = st.Query.Parts[0].Name
 		ps.Route = tc.route(ps.View, s)
 		ps.Preds = tc.viewPreds(ps.View, st.Query.Parts[0].Preds, f, s)
+	case SList:
+		if st.Query == nil || len(st.Query.Parts) == 0 {
+			tc.refuse(s, "a list state with no query")
+			return ps
+		}
+		ps.Op = "list"
+		ps.Query = tc.query(st.Query, f, s)
+		ps.Var = varName(f, st.As)
+		if ps.Query == nil {
+			return ps
+		}
+		if ex, ok := tc.res.Property(tc.lastDef, st.Field, tc.t.Name); ok {
+			ps.Extractor = &ex
+		}
 	default:
 		tc.refuse(s, fmt.Sprintf("a %s state", st.Form))
 	}
@@ -455,6 +497,7 @@ func (tc *toolCompiler) query(q *Query, f int, s *Step) *gen.PQuery {
 		}
 		d := def
 		prev = &d
+		tc.lastDef = def
 		pp := gen.PPart{Locators: def.Selectors}
 		for _, pr := range part.Preds {
 			ex, ok := tc.res.Property(def, pr.Prop, tc.t.Name)

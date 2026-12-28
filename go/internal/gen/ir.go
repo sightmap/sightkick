@@ -231,6 +231,11 @@ type ProcVar struct {
 //     when it is bound) or from Value (a template).
 //   - leave: it ends. Each bind unifies To with From: From unbound is skipped,
 //     To unbound takes From's value, and two different values fail.
+//   - list: read Extractor off every match of Query, in document order, into
+//     the list variable Var (an element without the value is skipped). It
+//     holds at once, unless Where must hold over the list: then it polls.
+//   - span: mark now as Span. without: fail if an exchange matching Kind
+//     (request or response), Request, Preds and Where began since Span's mark.
 //
 // WithinMs bounds every wait (0: the default, 5000). Label is the step in the
 // corpus's words, with variables as `$name`, for traces and errors.
@@ -256,6 +261,10 @@ type PStep struct {
 	// matched exchange (observe request and response).
 	Where  *PExpr               `json:"where,omitempty"`
 	Fields map[string]Extractor `json:"fields,omitempty"`
+	// Extractor and Var are a list step's field and the variable it binds.
+	Extractor *Extractor `json:"extractor,omitempty"`
+	Var       string     `json:"var,omitempty"`
+	Span      string     `json:"span,omitempty"`
 }
 
 // PExpr is a `where:` expression. Kind is str, num, var (Text a variable),
