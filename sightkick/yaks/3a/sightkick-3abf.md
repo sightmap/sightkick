@@ -27,4 +27,4 @@ moved: hairy -> shaving
 
 *yak-tidy-2212*
 
-2026-12-24: signal-derived tools designed and split into slices under sightkick-dec9 (sightkick-2473, sightkick-73cc, sightkick-312b, sightkick-de22, sightkick-05e2, sightkick-79f1). Old tool layer to be removed; obviated sightkick-9456, 7f09, 8e33, d9b2; folded ceda into sightkick-73cc; slaughtered duplicate epic 2597.
+2026-12-24: signal-derived tools designed and split into slices under [sightkick-dec9](/sightkick/yaks/de/sightkick-dec9.md) ([sightkick-2473](/sightkick/yaks/24/sightkick-2473.md), [sightkick-73cc](/sightkick/yaks/73/sightkick-73cc.md), [sightkick-312b](/sightkick/yaks/31/sightkick-312b.md), [sightkick-de22](/sightkick/yaks/de/sightkick-de22.md), [sightkick-05e2](/sightkick/yaks/05/sightkick-05e2.md), [sightkick-79f1](/sightkick/yaks/79/sightkick-79f1.md)). Old tool layer to be removed; obviated [sightkick-9456](/sightkick/yaks/94/sightkick-9456.md), 7f09, 8e33, d9b2; folded ceda into [sightkick-73cc](/sightkick/yaks/73/sightkick-73cc.md); slaughtered duplicate epic 2597.
