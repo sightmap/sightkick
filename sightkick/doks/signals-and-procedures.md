@@ -1750,3 +1750,37 @@ samples removed, nothing passes or fails (0 of 12 judged); with coverage ending 
 *batch-c*
 
 Brought up to date with the `tack` branch (batch-c): §2 (comparison operators, state `where:`, ancestor captures, `{at:}` query properties, storage/history, list rows, `hover`/`focus`/`blur`/`click at:`, a call carries reads back), §3 (arithmetic and `contains`/`first`/`disjoint`), §8 (a `where:` never chooses a value), §13 (navigating at any point, more caused events, history watcher once per session, `run --human`), §14 (`--file/--match/--shard`, page navigations and the landing page in the record, expect watched for `within:`, `hold:` over polled reads, storage), §19 (`extends:`, `establish` yields, `driver nth:`, `holds:` `where:`, the lint signature and `yields.unknown`), §20 (capture format additions).
+
+## 21. Tools: signals an agent calls (sightkick-dec9)
+
+A **tool** exports one signal to an agent. Tools are the app's API, defined once beside the signals
+they export, in a top-level `tools:` list shaped like `checks:`. An environment presents them when it
+says `offers: [tools]` (Tack's `webmcp`), or only the one a tool's `env:` names.
+
+```yaml
+tools:
+  - name: set_issue_property
+    signal: SetProperty
+    description: Set one property of the issue open on this page by choosing an option in its picker...
+    offered: OnIssuePage
+    params:
+      property: {description: 'Which property: status, priority, assignee or project'}
+      label: {as: value, required: true, description: 'The option to choose, as its label reads'}
+```
+
+Rules lint enforces (sightkick-2473):
+- **Parameters.** The signal's parameters are always the caller's (`required: false` on one is an
+  error). A read becomes a parameter only when listed, and must say `required: true` (the caller
+  chooses) or `required: false` (the page's own first choice is acceptable). Results and lists can't
+  be parameters. `as:` renames a capture for the caller.
+- **Performable.** Every environment that offers a tool must be able to invert its signal there.
+- **`offered:`** names a precondition. One that no `at:` ties to a route warns
+  (`tool.offered-not-route`): an agent may not notice such a tool appear or go. Gate on the route and
+  check the rest when the tool is called; a non-route gate gets a design review the first time.
+- **Names** are what MCP clients accept (1-64 of letters, digits, `_`, `.`, `-`), unique per tool.
+- A `description:` is required.
+
+Lint's report lists each tool as a call, `set_issue_property(property, value) → SetProperty`, with a
+`?` after a parameter the page may choose. The older hand-written layer shared the `tools:` key during
+the transition (an entry without `signal:` was the layer's); it is removed in sightkick-79f1.
+Compiling a tool to IR, its result envelope and its registration are sightkick-73cc, -312b and -de22.
