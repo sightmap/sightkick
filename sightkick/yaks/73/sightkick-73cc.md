@@ -6,6 +6,8 @@ type: feature
 priority: 2
 created: '2026-12-28T18:23:20Z'
 parent: sightkick-dec9
+depends_on:
+- sightkick-2473
 tags:
 - webmcp
 ---
