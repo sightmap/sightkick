@@ -53,6 +53,19 @@ describe("clickElement (default — dispatch on the element)", () => {
     expect(got).toContain("click");
   });
 
+  it("clicks a button whose deepest node is an SVG icon (no .click() on SVG): the click bubbles to the button", async () => {
+    const button = document.createElement("button");
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    button.appendChild(svg);
+    document.body.appendChild(button);
+    let clicks = 0;
+    button.addEventListener("click", () => clicks++);
+
+    await clickElement(button);
+
+    expect(clicks).toBe(1);
+  });
+
   it("clicks even when elementFromPoint resolves to null (offscreen) — sites-02d5 guard", async () => {
     // The far-scroll failure: an option whose centre hit-tests to null must still
     // get the click. The default path never consults elementFromPoint (it descends
