@@ -11,3 +11,9 @@ tags:
 ---
 
 Two corpus features the tool layer refuses that signals accept, both hit by Tack's tool layer: an extract `{from: dom.state, path: disabled}` (also `checked`, `selected`, `expanded`, `focused`: SEP-0013 and SEP-0028) fails the build with `compile.extract-unsupported`, and a query predicate `!=` (compquery has had it since sightmap #630) fails with `compile.query-op`. So a tool can't wait for `CommentSubmit[disabled=false]` or `PropertyChip[empty!=true]`. Add a dom.state extractor kind to the IR and runtime, and `!=` (and the orderings) to runtime predicate matching, as the signals resolver reads them.
+
+#### 2026-12-28T18:23:37Z
+
+*yak-tidy-2212*
+
+Folded into sightkick-73cc (compile signals into IR): the generator half goes away with the old tool layer (sightkick-79f1); the runtime half (dom.state reads, `!=`) is needed by compiled signals.
