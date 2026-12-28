@@ -498,7 +498,7 @@ func (tc *toolCompiler) query(q *Query, f int, s *Step) *gen.PQuery {
 		d := def
 		prev = &d
 		tc.lastDef = def
-		pp := gen.PPart{Locators: def.Selectors}
+		pp := gen.PPart{Name: def.Name, Locators: def.Selectors}
 		for _, pr := range part.Preds {
 			ex, ok := tc.res.Property(def, pr.Prop, tc.t.Name)
 			if !ok {

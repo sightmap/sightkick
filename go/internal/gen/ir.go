@@ -296,6 +296,8 @@ type PQuery struct {
 
 // PPart is PathPart with binding predicates.
 type PPart struct {
+	// Name is the component's corpus name, for messages only.
+	Name     string   `json:"name,omitempty"`
 	Locators []string `json:"locators"`
 	Preds    []PPred  `json:"preds,omitempty"`
 }

@@ -210,6 +210,20 @@ describe("observe response", () => {
     finish(json({}));
   });
 
+  it("a check that fails after the server confirmed the write is done, with what didn't hold", async () => {
+    stubFetch(() => json({ id: "WEB-9" }, 200));
+    mount({ Save: () => window.fetch("/api/issues/9", { method: "PATCH", body: "{}" }) });
+    const t = tool([
+      act("click", "save", [part("Save")]),
+      response({}),
+      state("the row shows it", [part("Missing")], { withinMs: 40 }),
+    ]);
+    const r = await run(t);
+    expect(r.outcome).toBe("done");
+    expect(r.failed?.step).toBe("the row shows it");
+    expect(r.message).toMatch(/^.* was saved \(the update is answered\), but then /);
+  });
+
   it("method matching is case-insensitive and an empty method matches any", async () => {
     stubFetch(() => json({}));
     mount({ Save: () => window.fetch("/api/issues/1", { method: "DELETE" }) });

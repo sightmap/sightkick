@@ -1334,6 +1334,7 @@
     return { key, init };
   }
   function partName(part) {
+    if (part.name) return part.name;
     const loc = part.locators[0] ?? "*";
     const m = /^\[[\w-]+\s*=\s*["']?([^"'\]]+)["']?\]$/.exec(loc);
     return m ? m[1] : loc;
@@ -1744,6 +1745,7 @@
     };
     const before = await toolNames();
     let failed;
+    let saved;
     const steps = proc?.steps ?? [];
     try {
       if (!proc) throw new StepFailure("a procedure", "this tool has none");
@@ -1765,6 +1767,9 @@
           break;
         }
         log(`${tool.name} step ${i + 1}/${steps.length} ok: ${substitute(label, step, run)} (${Date.now() - t0}ms)`);
+        if (step.op === "observe" && step.kind === "response" && WRITE_METHODS.has((step.request?.method ?? "").toUpperCase())) {
+          saved = substitute(label, step, run);
+        }
       }
     } catch (e) {
       const f = e instanceof StepFailure ? e : new StepFailure(void 0, String(e));
@@ -1781,12 +1786,12 @@
     if (failed) {
       const first = run.firstActMark;
       const wrote = first !== void 0 && exchanges().some((e) => e.seq > first && WRITE_METHODS.has(e.method));
-      outcome = wrote ? "unknown" : "not_done";
+      outcome = saved ? "done" : wrote ? "unknown" : "not_done";
     }
     const result = { outcome, tool: tool.name, values, page: { path: location.pathname } };
     if (failed) {
       result.failed = failed;
-      result.message = `${tool.name} stopped at "${failed.want}": saw ${failed.saw}` + (outcome === "unknown" ? "; a write request had started, so the change may have been saved" : "");
+      result.message = saved ? `${tool.name} was saved (${saved}), but then "${failed.want}" didn't hold: saw ${failed.saw}` : `${tool.name} stopped at "${failed.want}": saw ${failed.saw}` + (outcome === "unknown" ? "; a write request had started, so the change may have been saved" : "");
     }
     const after = await toolNames();
     if (before && after) {

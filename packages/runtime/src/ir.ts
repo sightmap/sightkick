@@ -290,6 +290,8 @@ export interface PQuery {
 
 /** A PathPart with binding predicates. */
 export interface PPart {
+  /** The component's corpus name, for messages only. */
+  name?: string;
   locators: string[];
   preds?: PPred[];
 }
