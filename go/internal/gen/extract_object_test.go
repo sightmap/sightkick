@@ -41,9 +41,10 @@ func TestExtractObjectFormMatchesLegacy(t *testing.T) {
 }
 
 // TestExtractObjectForms: the object form resolves to the same extractors as
-// the legacy strings, including through a component path; and a directive the
-// IR cannot express (pattern, join, Name[], dom.state) is a compile
-// error rather than a read that silently drops part of what was asked.
+// the legacy strings, including through a component path; pattern and
+// dom.state compile to the extractor's pattern and its `state` kind; and a
+// directive the IR cannot express (join, Name[]) is a compile error rather
+// than a read that silently drops part of what was asked.
 func TestExtractObjectForms(t *testing.T) {
 	c := oneViewCorpus(
 		sm.ComponentDef{Name: "Row", Selectors: []string{".row"}, Properties: []sm.ComponentPropertyDef{
@@ -71,10 +72,25 @@ func TestExtractObjectForms(t *testing.T) {
 		}
 	}
 
+	for name, tc := range map[string]struct {
+		e    sm.Extract
+		want Extractor
+	}{
+		"pattern": {sm.Extract{From: sm.FromDOMRawText, Pattern: `\$(\d+)`}, Extractor{Kind: "raw_text", Pattern: `\$(\d+)`}},
+		"state":   {sm.Extract{From: sm.FromDOMState, Path: "checked"}, Extractor{Kind: "state", Attr: "checked"}},
+	} {
+		c := oneViewCorpus(sm.ComponentDef{Name: "Row", Selectors: []string{".row"}, Properties: []sm.ComponentPropertyDef{objProp("p", tc.e)}})
+		ir, diags := Compile(listOverRow("Row", "p"), c)
+		if len(diags) != 0 {
+			t.Fatalf("%s: expected no diagnostics, got:\n%s", name, Format(diags))
+		}
+		if g := ir.Tools[0].Returns.Fields["p"].Extractor; g != tc.want {
+			t.Errorf("%s: extractor = %+v, want %+v", name, g, tc.want)
+		}
+	}
+
 	for name, e := range map[string]sm.Extract{
-		"pattern": {From: sm.FromDOMRawText, Pattern: `\$(\d+)`},
-		"state":   {From: sm.FromDOMState, Path: "checked"},
-		"multi":   {From: sm.FromComponent, Path: "Title[].text", Join: ","},
+		"multi": {From: sm.FromComponent, Path: "Title[].text", Join: ","},
 	} {
 		c := oneViewCorpus(
 			sm.ComponentDef{Name: "Row", Selectors: []string{".row"}, Properties: []sm.ComponentPropertyDef{objProp("p", e)}},

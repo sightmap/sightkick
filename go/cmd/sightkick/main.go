@@ -165,9 +165,9 @@ func main() {
 		usage()
 	}
 
-	buildFn := gen.Build
+	buildFn := buildIR
 	if verify {
-		buildFn = gen.BuildVerified
+		buildFn = buildIRVerified
 	}
 	ir, diags, err := buildFn(target)
 	if err != nil {
