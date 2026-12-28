@@ -25,3 +25,9 @@ Cross-repo (prose link; no formal facility): pairs with [sightmap-720d](https://
 #### 2026-09-07T01:54:39Z
 
 Pairs with [sightmap-a9e0](https://github.com/sightmap/sightmap/blob/yaks/sightmap/yaks/a9/sightmap-a9e0.md) (structural discriminator) / [sightmap-720d](https://github.com/sightmap/sightmap/blob/yaks/sightmap/yaks/72/sightmap-720d.md) (property purpose).
+
+#### 2026-12-28T18:23:41Z
+
+*yak-tidy-2212*
+
+Obviated 2026-12-24: the hand-written tool layer is being removed (sightkick-79f1, decision 5 on sightkick-dec9); tools now come from signals. Anything still worth keeping is carried by sightkick-79f1 or the signal-tool slices under sightkick-dec9.
