@@ -10,3 +10,9 @@ tags:
 ---
 
 Bring sightkick's WebMCP path back into use, with Tack (potemkin `village/tack`) as the test app: first the existing tool layer (`.sightkick/` tools compiled to IR, run by the runtime on `document.modelContext`), then tools derived from signals, which needs WebMCP modelled as an environment (a tool can't span a document load
+
+#### 2026-12-28T18:23:42Z
+
+*yak-tidy-2212*
+
+Duplicate of sightkick-3abf (same title, created seconds apart, no children).
