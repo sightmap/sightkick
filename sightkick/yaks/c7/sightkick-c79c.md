@@ -29,4 +29,4 @@ Open: does the WebMCP client honour annotations yet (ChatGPT Desktop, Chrome ori
 
 *yak-tidy-2212*
 
-Retargeted 2026-12-24: hints now live on `tools:` definitions (sightkick-dec9), e.g. not-safe-to-retry and consequential; map them onto WebMCP annotations (readOnlyHint, consequentialHint/confirm). Relates to the result envelope, sightkick-312b.
+Retargeted 2026-12-24: hints now live on `tools:` definitions ([sightkick-dec9](/sightkick/yaks/de/sightkick-dec9.md)), e.g. not-safe-to-retry and consequential; map them onto WebMCP annotations (readOnlyHint, consequentialHint/confirm). Relates to the result envelope, [sightkick-312b](/sightkick/yaks/31/sightkick-312b.md).
