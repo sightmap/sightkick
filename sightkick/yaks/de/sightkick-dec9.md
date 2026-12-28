@@ -9,7 +9,6 @@ parent: sightkick-3abf
 depends_on:
 - sightkick-147e
 - sightkick-c60b
-needs: agent
 ---
 
 signals lint already computes, per environment, which signals invert (captures bound by caused events become parameters, by observed events results) and which are recognize-only. Export that as tool schemas (WebMCP / MCP / computer-use tools) so an agent or persona runner can call signals as tools. Proposed as 'sightkick tools export' in Clint's Doppelganger demo page (joel farm source 2026-12-14-e5ba82d3) and the potemkin demo deck's planned live slide (potemkin-67b2). Would let the older tools:/journeys: layer be generated from signals rather than hand-written.
@@ -84,3 +83,9 @@ So two levels: `offered:` (registration; a precondition, default the route one) 
 *yak-tidy-2212*
 
 Joel, 2026-12-24: (a) tool definitions go in a top-level `tools:` section beside the signals they export, shaped like `checks:` (optional `env:`); an environment declares `offers: tools` and its constraints. Supersedes the earlier answer to 1. (b) Gating: route-anchored preconditions by default. Tier 2 (a lasting state an action causes, e.g. OnArchivedIssuePage, OnNewIssueDialog) is allowed only by opt-in, and **the first time a Tack tool wants a tier-2 gate, stop and review the design with Joel before committing to it.** Decisions 2 (reads as parameters) and 3 (results) remain open.
+
+#### 2026-12-28T18:23:06Z
+
+*yak-tidy-2212 · kind: pickup*
+
+picked up
