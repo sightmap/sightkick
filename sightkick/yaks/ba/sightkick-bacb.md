@@ -16,4 +16,4 @@ Fix: diff the wanted set against the registered one; abort only tools leaving, r
 
 *yak-tidy-2212*
 
-Part of sightkick-de22 (where each tool is offered).
+Part of [sightkick-de22](/sightkick/yaks/de/sightkick-de22.md) (where each tool is offered).
