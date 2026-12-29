@@ -20,3 +20,9 @@ Register a tool while its `offered:` precondition holds (default: the route-anch
 *yak-tidy-2212*
 
 Built on #82: offered gate = the route of the offered: precondition's at: view (else the signal's leading at:); registration diffed ([sightkick-bacb](/sightkick/yaks/ba/sightkick-bacb.md)). **Tier-2 case found, paused for review with Joel:** Tack's archive_issue only works on a completed issue (palette has no archive otherwise). Kept route-gated (OnIssuePage) with the requirement in its description; the call fails not_done listing the palette's actions. Candidates: a call-time `requires:` precondition with its own message, or an opt-in gate on OnCompletedIssuePage.
+
+#### 2026-12-29T23:37:41Z
+
+*yak-tidy-2212*
+
+Tier-2 case settled with Joel's go-ahead: keep the route gate and add a call-time `requires:` (merged in #84). Tack's archive_issue requires OnCompletedIssuePage; ChatGPT also inferred the need from the description alone and set the issue Done first.
