@@ -256,12 +256,46 @@ func (r *resolver) tools() {
 			continue
 		}
 		r.toolParams(t, r.infos[sg.Name])
+		reads := r.readsOnly(sg.Name)
 		for _, e := range r.toolEnvs(t) {
+			if reads && contains(e.Observes, "state") {
+				continue // a tool that reads the page: it needs only to see it
+			}
 			if c := newEnvEval(r, e).cell(sg.Name); !c.Invert.OK {
 				r.s.errorf(t.SignalPos, "tool.cannot-perform", "tool %s can't be performed in %s, which offers it: %s", t.Name, e.Name, strings.Join(c.Invert.Reasons, "; "))
 			}
 		}
 	}
+}
+
+// readsOnly says whether a signal is states alone, through the signals it
+// calls: a tool exporting it reads the page and causes nothing.
+func (r *resolver) readsOnly(name string) bool {
+	seen := map[string]bool{}
+	var only func(name string) bool
+	only = func(name string) bool {
+		if seen[name] {
+			return true
+		}
+		seen[name] = true
+		sg := r.sigs[name]
+		if sg == nil || sg.Match == nil {
+			return false
+		}
+		ok := true
+		walkNodes(sg.Match, func(n *Node, inWithout bool) {
+			switch {
+			case inWithout:
+			case n.Kind == KSignal:
+				ok = ok && only(n.Name)
+			case n.Kind == KState, n.Kind.isComposite():
+			default:
+				ok = false
+			}
+		})
+		return ok
+	}
+	return only(name)
 }
 
 func (r *resolver) offeringEnvNames() []string {

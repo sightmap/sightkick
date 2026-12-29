@@ -82,7 +82,8 @@ func compileTool(l *Loaded, t *Tool, s *sink) (gen.Tool, bool) {
 			return gen.Tool{}, false
 		}
 	}
-	plan, err := Invert(l, t.Signal, Options{Env: envs[0].Name, Params: params})
+	// A tool that only reads the page is planned as states to read.
+	plan, err := Invert(l, t.Signal, Options{Env: envs[0].Name, Params: params, Verify: r.readsOnly(t.Signal)})
 	if err != nil {
 		s.errorf(t.SignalPos, "tool.compile", "tool %s: %v", t.Name, err)
 		return gen.Tool{}, false
@@ -162,9 +163,9 @@ func (tc *toolCompiler) holds(name string) []gen.PStep {
 // already is the tool's end state over its arguments, when it has one: the
 // states the signal waits for after its last act, at its own level, that read
 // at least one argument and nothing the run binds. When they all hold before
-// the call, there is nothing to do. A state that reads no argument (a mode, a
-// closed picker) says nothing about this call's effect, so it doesn't count;
-// nor does one that reads what the app decides (a new comment's id). A signal
+// the call, there is nothing to do (a negated one: the thing is already gone).
+// A state that reads no argument (a mode, a closed picker) says nothing about
+// this call's effect, so it doesn't count; nor does one that reads what the app decides (a new comment's id). A signal
 // that yields results makes something new each time (an issue, a project), so
 // what it ends with can hold already without the call having been made.
 func (tc *toolCompiler) already(root []*Step, top *Frame) []gen.PStep {
@@ -195,8 +196,9 @@ func (tc *toolCompiler) already(root []*Step, top *Frame) []gen.PStep {
 	}
 	f := tc.frame(top)
 	var out []gen.PStep
+	seen := map[string]bool{}
 	for _, s := range root[last+1:] {
-		if s.Op != OpState || s.Node.State == nil || s.Node.State.Form != SQuery || s.Node.State.Negate || s.Node.Where != nil {
+		if s.Op != OpState || s.Node.State == nil || s.Node.State.Form != SQuery || s.Node.Where != nil {
 			continue
 		}
 		caps := capturesOfNode(s.Node)
@@ -210,7 +212,8 @@ func (tc *toolCompiler) already(root []*Step, top *Frame) []gen.PStep {
 				ok = false
 			}
 		}
-		if ok {
+		if ok && !seen[s.Node.Describe()] {
+			seen[s.Node.Describe()] = true
 			ps := tc.state(s.Node, s.Node.State, f, s)
 			ps.WithinMs, ps.HoldMs, ps.AfterMs = 0, 0, 0
 			out = append(out, ps)
@@ -236,7 +239,7 @@ func (tc *toolCompiler) returns(sg *Signal, in *info, params []gen.ProcVar) []ge
 		have[p.Var] = true
 	}
 	for _, c := range in.caps {
-		if c.Kind == CRead && !c.Derived && !have[varName(0, c.Name)] {
+		if (c.Kind == CRead || c.Kind == CList && c.Of == CRead) && !c.Derived && !have[varName(0, c.Name)] {
 			out = append(out, gen.ProcVar{Name: c.Name, Var: varName(0, c.Name), Role: "read"})
 			have[varName(0, c.Name)] = true
 		}

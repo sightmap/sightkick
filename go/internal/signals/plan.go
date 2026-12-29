@@ -218,7 +218,7 @@ func invertRoot(l *Loaded, signal string, root *Node, in *info, opts Options) (*
 		sort.Strings(have)
 		return nil, fmt.Errorf("no environment %q (declared: %s)", opts.Env, strings.Join(have, ", "))
 	}
-	if in != nil {
+	if in != nil && !opts.Verify {
 		if cell := newEnvEval(r, env).cell(signal); !cell.Invert.OK {
 			return nil, fmt.Errorf("%s can't be performed in %s: %s", signal, env.Name, strings.Join(cell.Invert.Reasons, "; "))
 		}
