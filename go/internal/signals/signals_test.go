@@ -130,6 +130,17 @@ var negatives = map[string][]struct{ code, has string }{
 		{"resolve.subject", `did you mean "AddButton.label"`},
 		{"decl.duplicate", "unchecked: Press"},
 	},
+	"bad-tools.yaml": {
+		{"tool.read-required", "`id` is a read of signal Toggle"},
+		{"tool.param-kind", "`now` of signal Toggle is a result"},
+		{"tool.param-unknown", "available: id, was"},
+		{"decl.duplicate", `duplicate tool name "toggle_todo"`},
+		{"resolve.signal", `did you mean "Toggle"`},
+		{"tool.description", "needs a `description:`"},
+		{"tool.name", `"add todo"`},
+		{"tool.env-offers", "doesn't offer tools"},
+		{"tool.param-optional", "drop `required: false`"},
+	},
 	"malformed-shapes.yaml": {
 		{"node.no-head", "expected one of"},
 		{"node.heads", "click, key"},

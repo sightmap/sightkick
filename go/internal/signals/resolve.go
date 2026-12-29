@@ -225,6 +225,11 @@ func (r *resolver) environments() {
 				r.s.unknown(e.Pos, "resolve.observe-kind", "event or state kind", t, observeTokens, "in `observes:`")
 			}
 		}
+		for _, t := range e.Offers {
+			if !contains(offerKinds, t) {
+				r.s.unknown(e.Pos, "resolve.offer-kind", "offering", t, offerKinds, "in `offers:`")
+			}
+		}
 		r.bindings(e)
 	}
 }

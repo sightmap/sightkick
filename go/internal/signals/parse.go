@@ -12,8 +12,9 @@ import (
 )
 
 // topKeys are the keys a .sightkick/*.yaml file may carry. The first group
-// belongs to the tool manifest (internal/gen), which shares the directory: they
-// are read there and ignored here.
+// belongs to the older tool manifest (internal/gen), which shares the directory:
+// they are read there and ignored here, except the `tools:` entries that export
+// a signal (tools.go).
 var (
 	toolManifestKeys = []string{"version", "name", "tools", "journeys"}
 	topKeys          = []string{"corpus", "signals", "preconditions", "conditions", "environments", "checks", "out-of-scope", "procedures"}
@@ -140,6 +141,9 @@ func parseFile(file string, data []byte, d *Doc, s *sink) {
 			m.take(k)
 			s.errorf(m.pos(k), "top.removed", "%s", removedKeys[k])
 		}
+	}
+	if v, ok := m.take("tools"); ok {
+		p.tools(v, d)
 	}
 	for _, k := range toolManifestKeys {
 		m.take(k)
@@ -350,7 +354,7 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 		v, _ := m.take(name)
 		p.in = "environment " + name
 		path := join("environments", name)
-		em := p.mapping(v, path, "an environment", "description", "extends", "causes", "observes", "establish", "condition", "viewport", "platform")
+		em := p.mapping(v, path, "an environment", "description", "extends", "causes", "observes", "establish", "condition", "viewport", "platform", "offers")
 		if em == nil {
 			continue
 		}
@@ -372,6 +376,7 @@ func (p *parser) environments(n *yaml.Node, d *Doc) {
 		}
 		list("causes", &e.Causes)
 		list("observes", &e.Observes)
+		list("offers", &e.Offers)
 		if em.has("scenarios") {
 			em.take("scenarios")
 			p.sink.errorf(em.pos("scenarios"), "top.removed", "an environment no longer lists `scenarios:`: it binds each `condition:` it can cause (dok §19)")

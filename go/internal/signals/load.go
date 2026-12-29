@@ -124,6 +124,7 @@ func Load(target string) (*Loaded, error) {
 	r.conditions()
 	r.environments()
 	r.checks()
+	r.tools()
 	r.outOfScope()
 	return l, nil
 }

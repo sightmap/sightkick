@@ -197,6 +197,41 @@ type Manifest struct {
 // sibling .sightmap/ directory, relative to the .sightkick/ dir.
 const DefaultCorpus = "../.sightmap"
 
+// dropSignalTools removes the `tools:` entries that export a signal (they carry
+// `signal:`): those are the signals package's tool definitions, which share the
+// key with this hand-written layer until the layer is removed.
+func dropSignalTools(root *yaml.Node) {
+	if root.Kind != yaml.DocumentNode || len(root.Content) == 0 || root.Content[0].Kind != yaml.MappingNode {
+		return
+	}
+	top := root.Content[0]
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		if top.Content[i].Value != "tools" || top.Content[i+1].Kind != yaml.SequenceNode {
+			continue
+		}
+		seq := top.Content[i+1]
+		kept := seq.Content[:0]
+		for _, it := range seq.Content {
+			if !isSignalTool(it) {
+				kept = append(kept, it)
+			}
+		}
+		seq.Content = kept
+	}
+}
+
+func isSignalTool(n *yaml.Node) bool {
+	if n.Kind != yaml.MappingNode {
+		return false
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == "signal" {
+			return true
+		}
+	}
+	return false
+}
+
 // ManifestFiles returns the sorted *.yaml/*.yml files under a .sightkick/ dir,
 // walked recursively so a tool layer can be organized into subdirectories.
 func ManifestFiles(dir string) ([]string, error) {
@@ -252,7 +287,13 @@ func LoadManifest(sightkickDir string) (*Manifest, []Diagnostic, error) {
 			return nil, diags, rerr
 		}
 		var part Manifest
-		if uerr := yaml.Unmarshal(data, &part); uerr != nil {
+		var root yaml.Node
+		uerr := yaml.Unmarshal(data, &root)
+		if uerr == nil && root.Kind != 0 {
+			dropSignalTools(&root)
+			uerr = root.Decode(&part)
+		}
+		if uerr != nil {
 			diags = append(diags, errf("manifest.parse-error", f, "YAML parse failed: %v", uerr))
 			continue
 		}

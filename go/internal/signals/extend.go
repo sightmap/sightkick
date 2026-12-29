@@ -96,6 +96,9 @@ func (e *Environment) inherit(p *Environment) {
 	if !e.own["platform"] {
 		e.Platform = p.Platform
 	}
+	if !e.own["offers"] {
+		e.Offers = append([]string(nil), p.Offers...)
+	}
 	e.skipCheck = map[*Binding]bool{}
 	e.Establish, e.EstablishOrder = mergeBindings(p.Establish, p.EstablishOrder, e.Establish, e.EstablishOrder, e, p)
 	e.Condition, e.ConditionOrder = mergeBindings(p.Condition, p.ConditionOrder, e.Condition, e.ConditionOrder, e, p)

@@ -314,6 +314,9 @@ type Environment struct {
 	// Platform is what the environment drives: "" or "web" is `sightmap browser`, "ios" is
 	// `sightmap device` in the iOS Simulator (device.go).
 	Platform string
+	// Offers lists what the environment presents to an agent: `tools` registers
+	// the design's `tools:` (tools.go).
+	Offers []string
 
 	// Extends names the environment this one builds on (`extends:`), with the
 	// place it is written. Loading resolves it: after that the environment holds
@@ -371,6 +374,7 @@ type Doc struct {
 	Environments  []*Environment
 	Checks        []*Check
 	OutOfScope    []*Scope
+	Tools         []*Tool
 }
 
 // Capture is a `$name` the signal binds.

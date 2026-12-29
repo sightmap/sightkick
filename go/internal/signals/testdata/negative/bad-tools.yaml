@@ -1,0 +1,54 @@
+# Tool definitions that lint must refuse. Every name is todo's corpus.
+version: 1
+
+signals:
+  - name: Toggle
+    match:
+      seq:
+        - state: 'TodoItem[id=$id][completed=$was]'
+        - click: 'TodoItem[id=$id] TodoCheckbox'
+        - response: 'UpdateTodo[status=200][id=$id][completed=$now]'
+          within: 3s
+    yields: {now: $now}
+
+  - name: Add
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+
+preconditions:
+  - name: OnList
+    holds:
+      - at: TodoList
+  - name: HasFilterBar
+    holds:
+      - state: FilterBar
+
+environments:
+  webmcp:
+    causes: [click, input, key, submit]
+    observes: [click, input, key, submit, request, response, state]
+    offers: [tools]
+  test-cli:
+    causes: [click, input, key, submit, navigate]
+    observes: [click, input, key, submit, navigate, request, response, state]
+
+tools:
+  - name: toggle_todo
+    signal: Toggle
+    description: Toggle a todo.
+    offered: OnList
+    params:
+      id: {description: The todo}
+      now: {}
+      nothing: {}
+  - name: toggle_todo
+    signal: Tggle
+    description: Again.
+  - name: add todo
+    signal: Add
+    env: test-cli
+    params:
+      text: {required: false}
