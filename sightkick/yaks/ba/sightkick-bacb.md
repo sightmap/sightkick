@@ -1,7 +1,7 @@
 ---
 id: sightkick-bacb
 title: 'Runtime: keep unchanged tools registered across SPA navigation'
-status: hairy
+status: shorn
 type: bug
 priority: 2
 created: '2026-12-24T14:47:46Z'
@@ -23,3 +23,9 @@ Part of [sightkick-de22](/sightkick/yaks/de/sightkick-de22.md) (where each tool 
 *yak-tidy-2212*
 
 Fixed on #82: boot.ts diffs registrations; unchanged tools keep their registration across path changes.
+
+#### 2026-12-29T23:37:43Z
+
+*yak-tidy-2212 · kind: move · from: hairy · to: shorn · thread: ksQQra4Mqt-1RaqlOPxk4d5HZJLOAMg8P5IBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: hairy -> shorn
