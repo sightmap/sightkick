@@ -21,3 +21,9 @@ Define Tack's tools with `tools:` beside its signals, build, ship through `npm r
 *yak-tidy-2212*
 
 fullstorydev/potemkin#25 (draft until #81/#82 ship): fifteen signal tools, hand-written ones deleted; tools.yaml keeps list_issues and read_issue_properties. All fifteen verified done via sightmap browser mcp call in Chrome 159; judge 561/561, 219/219.
+
+#### 2026-12-29T23:37:42Z
+
+*yak-tidy-2212*
+
+Merged: potemkin#25 (15 tools) and #26 (add_label, remove_label, read_issue_labels; archive_issue requires a completed issue). tools.yaml keeps list_issues and read_issue_properties: moving them needs row-shaped list results (several fields per row) from signals, which the notation can't express yet.
