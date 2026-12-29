@@ -201,6 +201,17 @@ export interface Procedure {
   /** The values the result reports, by name: every argument (as supplied or as the page chose it) and every result. */
   returns: ProcVar[];
   steps: PStep[];
+  /**
+   * What the page must show before the tool starts: a named precondition's
+   * states, judged at once. When one doesn't hold the call does nothing and
+   * says which, by the precondition's name.
+   */
+  requires?: { name: string; steps: PStep[] };
+  /**
+   * The tool's end state, over its arguments: when every one of these states
+   * holds before the call, it does nothing and reports `already`.
+   */
+  already?: PStep[];
 }
 
 /**

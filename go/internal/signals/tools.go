@@ -39,6 +39,10 @@ type Tool struct {
 	// Offered names the precondition while which the tool is registered.
 	Offered    string
 	OfferedPos Pos
+	// Requires names a precondition the page must show when the tool is
+	// called: judged first, and a call made without it does nothing and says so.
+	Requires    string
+	RequiresPos Pos
 	// Params are the entries under `params:`, in order, keyed by the
 	// signal's capture they describe.
 	Params []*ToolParam
@@ -98,7 +102,7 @@ func hasKey(m *yaml.Node, key string) bool {
 
 func (p *parser) tool(n *yaml.Node, path string, idx int) *Tool {
 	p.in = fmt.Sprintf("tool #%d", idx+1)
-	m := p.mapping(n, path, "a tool", "name", "signal", "description", "env", "offered", "params")
+	m := p.mapping(n, path, "a tool", "name", "signal", "description", "env", "offered", "requires", "params")
 	if m == nil {
 		return nil
 	}
@@ -125,6 +129,10 @@ func (p *parser) tool(n *yaml.Node, path string, idx int) *Tool {
 	if v, ok := m.take("offered"); ok {
 		t.Offered, _ = p.str(v, join(path, "offered"), "`offered`")
 		t.OfferedPos = p.pos(v, join(path, "offered"))
+	}
+	if v, ok := m.take("requires"); ok {
+		t.Requires, _ = p.str(v, join(path, "requires"), "`requires`")
+		t.RequiresPos = p.pos(v, join(path, "requires"))
 	}
 	if v, ok := m.take("params"); ok {
 		t.Params = p.toolParams(v, join(path, "params"))
@@ -231,6 +239,11 @@ func (r *resolver) tools() {
 				r.s.unknown(t.OfferedPos, "resolve.precondition", "precondition", t.Offered, r.preconditionNames(), "in the tool's `offered:` (declare it under `preconditions:`)")
 			} else if !r.routeAnchored(t.Offered) {
 				r.s.warnf(t.OfferedPos, "tool.offered-not-route", "tool %s is offered while %s holds, which no `at:` ties to a route: an agent may not notice the tool appear or go. Gate on a route-anchored precondition, and check the rest when the tool is called", t.Name, t.Offered)
+			}
+		}
+		if t.Requires != "" {
+			if _, ok := r.preconds[t.Requires]; !ok {
+				r.s.unknown(t.RequiresPos, "resolve.precondition", "precondition", t.Requires, r.preconditionNames(), "in the tool's `requires:` (declare it under `preconditions:`)")
 			}
 		}
 		if t.Signal == "" {

@@ -97,6 +97,11 @@ func compileTool(l *Loaded, t *Tool, s *sink) (gen.Tool, bool) {
 	}
 	tc.res = gen.NewResolver(l.Corpus, view)
 	steps := tc.steps(plan.Root)
+	var requires *gen.Requires
+	if t.Requires != "" {
+		requires = &gen.Requires{Name: t.Requires, Steps: tc.holds(t.Requires)}
+	}
+	already := tc.already(plan.Root, plan.Frame)
 	for _, d := range tc.res.Diagnostics() {
 		if d.Severity == "error" {
 			tc.failed = true
@@ -115,7 +120,7 @@ func compileTool(l *Loaded, t *Tool, s *sink) (gen.Tool, bool) {
 		Mode:        "live",
 		InputSchema: gen.InputSchema{Type: "object", Properties: map[string]gen.SchemaProp{}},
 		Steps:       []gen.Step{},
-		Procedure:   &gen.Procedure{Signal: t.Signal, Params: []gen.ProcVar{}, Returns: []gen.ProcVar{}, Steps: steps},
+		Procedure:   &gen.Procedure{Signal: t.Signal, Params: []gen.ProcVar{}, Returns: []gen.ProcVar{}, Steps: steps, Requires: requires, Already: already},
 	}
 	if view != "" {
 		if route, ok := tc.res.ViewRoute(view); ok {
@@ -138,6 +143,80 @@ func compileTool(l *Loaded, t *Tool, s *sink) (gen.Tool, bool) {
 	}
 	out.Procedure.Returns = tc.returns(sg, in, out.Procedure.Params)
 	return out, true
+}
+
+// holds compiles a precondition's states (what it extends first) into steps,
+// in a frame of their own: what they capture is theirs.
+func (tc *toolCompiler) holds(name string) []gen.PStep {
+	f := tc.frame(&Frame{Sig: name})
+	var out []gen.PStep
+	for _, n := range tc.l.r.Holds(name) {
+		s := &Step{Op: OpState, Path: "requires: " + name, Node: n}
+		ps := tc.state(n, n.State, f, s)
+		ps.Where = tc.expr(n.Where, f, nil, s)
+		out = append(out, ps)
+	}
+	return out
+}
+
+// already is the tool's end state over its arguments, when it has one: the
+// states the signal waits for after its last act, at its own level, that read
+// at least one argument and nothing the run binds. When they all hold before
+// the call, there is nothing to do. A state that reads no argument (a mode, a
+// closed picker) says nothing about this call's effect, so it doesn't count;
+// nor does one that reads what the app decides (a new comment's id). A signal
+// that yields results makes something new each time (an issue, a project), so
+// what it ends with can hold already without the call having been made.
+func (tc *toolCompiler) already(root []*Step, top *Frame) []gen.PStep {
+	for _, y := range top.info.yields {
+		if y.Kind == CResult || y.Kind == CList && y.Of == CResult {
+			return nil
+		}
+	}
+	args := map[string]bool{}
+	for _, c := range top.info.caps {
+		if c.Kind == CParam && !c.Derived {
+			args[c.Name] = true
+		}
+	}
+	for _, tp := range tc.t.Params {
+		if tp.Required != nil && *tp.Required {
+			args[tp.Capture] = true
+		}
+	}
+	last := -1
+	for i, s := range root {
+		if s.Op == OpAct || firstAct([]*Step{s}) != nil || s.Op == OpEnter && firstAct(s.Children) != nil {
+			last = i
+		}
+	}
+	if last < 0 {
+		return nil
+	}
+	f := tc.frame(top)
+	var out []gen.PStep
+	for _, s := range root[last+1:] {
+		if s.Op != OpState || s.Node.State == nil || s.Node.State.Form != SQuery || s.Node.State.Negate || s.Node.Where != nil {
+			continue
+		}
+		caps := capturesOfNode(s.Node)
+		caps = append(caps, interpCaptures(s.Node)...)
+		if len(caps) == 0 {
+			continue
+		}
+		ok := true
+		for _, c := range caps {
+			if !args[c] {
+				ok = false
+			}
+		}
+		if ok {
+			ps := tc.state(s.Node, s.Node.State, f, s)
+			ps.WithinMs, ps.HoldMs, ps.AfterMs = 0, 0, 0
+			out = append(out, ps)
+		}
+	}
+	return out
 }
 
 func describeKind(c *Capture) string {
