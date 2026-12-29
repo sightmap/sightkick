@@ -206,10 +206,10 @@ func dropSignalTools(root *yaml.Node) (dropped int) {
 	}
 	top := root.Content[0]
 	for i := 0; i+1 < len(top.Content); i += 2 {
-		if top.Content[i].Value != "tools" || top.Content[i+1].Kind != yaml.SequenceNode {
+		seq := unalias(top.Content[i+1])
+		if top.Content[i].Value != "tools" || seq.Kind != yaml.SequenceNode {
 			continue
 		}
-		seq := top.Content[i+1]
 		kept := seq.Content[:0]
 		for _, it := range seq.Content {
 			if isSignalTool(it) {
@@ -223,7 +223,16 @@ func dropSignalTools(root *yaml.Node) (dropped int) {
 	return dropped
 }
 
+// unalias follows a YAML alias to the node it names.
+func unalias(n *yaml.Node) *yaml.Node {
+	for n != nil && n.Kind == yaml.AliasNode && n.Alias != nil {
+		n = n.Alias
+	}
+	return n
+}
+
 func isSignalTool(n *yaml.Node) bool {
+	n = unalias(n)
 	if n.Kind != yaml.MappingNode {
 		return false
 	}

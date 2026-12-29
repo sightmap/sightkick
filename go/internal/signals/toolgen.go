@@ -160,14 +160,16 @@ func (tc *toolCompiler) holds(name string) []gen.PStep {
 	return out
 }
 
-// already is the tool's end state over its arguments, when it has one: the
-// states the signal waits for after its last act, at its own level, that read
-// at least one argument and nothing the run binds. When they all hold before
-// the call, there is nothing to do (a negated one: the thing is already gone).
-// A state that reads no argument (a mode, a closed picker) says nothing about
-// this call's effect, so it doesn't count; nor does one that reads what the app decides (a new comment's id). A signal
-// that yields results makes something new each time (an issue, a project), so
-// what it ends with can hold already without the call having been made.
+// already is the tool's end state over its arguments, when it has one: every
+// state the signal waits for after its last act, at its own level, when at
+// least one of them reads an argument and none reads what the run binds. When
+// they all hold before the call there is nothing to do (a negated one: the
+// thing is already gone). States that read no argument (a mode, a closed
+// picker) are judged too, but alone they say nothing about this call's effect;
+// an end state that reads what the app decides (a new comment's id) can't be
+// judged beforehand. A signal that yields results makes something new each
+// time (an issue, a project), so what it ends with can hold already without
+// the call having been made.
 func (tc *toolCompiler) already(root []*Step, top *Frame) []gen.PStep {
 	for _, y := range top.info.yields {
 		if y.Kind == CResult || y.Kind == CList && y.Of == CResult {
@@ -197,27 +199,34 @@ func (tc *toolCompiler) already(root []*Step, top *Frame) []gen.PStep {
 	f := tc.frame(top)
 	var out []gen.PStep
 	seen := map[string]bool{}
+	readsArg := false
 	for _, s := range root[last+1:] {
-		if s.Op != OpState || s.Node.State == nil || s.Node.State.Form != SQuery || s.Node.Where != nil {
+		if s.Op != OpState {
 			continue
 		}
-		caps := capturesOfNode(s.Node)
-		caps = append(caps, interpCaptures(s.Node)...)
-		if len(caps) == 0 {
-			continue
+		st := s.Node.State
+		if st == nil || st.Form == SList || st.Form == SStorage || st.Form == SHistory || s.Node.Where != nil {
+			return nil
 		}
-		ok := true
+		caps := append(capturesOfNode(s.Node), interpCaptures(s.Node)...)
 		for _, c := range caps {
 			if !args[c] {
-				ok = false
+				return nil // it reads what the run binds: no telling beforehand
 			}
 		}
-		if ok && !seen[s.Node.Describe()] {
-			seen[s.Node.Describe()] = true
-			ps := tc.state(s.Node, s.Node.State, f, s)
-			ps.WithinMs, ps.HoldMs, ps.AfterMs = 0, 0, 0
-			out = append(out, ps)
+		if len(caps) > 0 {
+			readsArg = true
 		}
+		if seen[s.Node.Describe()] {
+			continue
+		}
+		seen[s.Node.Describe()] = true
+		ps := tc.state(s.Node, st, f, s)
+		ps.WithinMs, ps.HoldMs, ps.AfterMs = 0, 0, 0
+		out = append(out, ps)
+	}
+	if !readsArg {
+		return nil
 	}
 	return out
 }

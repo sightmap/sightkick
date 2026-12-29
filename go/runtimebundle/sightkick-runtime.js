@@ -1813,13 +1813,14 @@
       failed = { step: "arguments", want: f.want ?? "the call to be valid", saw: f.saw };
       log(`${tool.name} FAILED: ${failed.want} \u2014 ${failed.saw}`);
     }
+    await sleep2(options.settleMs ?? 300);
     let tidied;
     if (failed && !saved && run.firstActMark !== void 0 && !wroteSince(run.firstActMark)) {
       pressEscape();
       tidied = "pressed Escape to close what the call had opened";
       log(`${tool.name}: ${tidied}`);
+      await sleep2(options.settleMs ?? 300);
     }
-    await sleep2(options.settleMs ?? 300);
     const values = {};
     for (const r of proc?.returns ?? []) {
       const v = run.vars[r.var];

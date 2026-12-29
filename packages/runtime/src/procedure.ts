@@ -970,16 +970,17 @@ export async function runProcedure(
 
   // A call that failed after acting, with nothing saved, may have left a picker,
   // a menu or the palette open: close it, as a person would, so the next call
-  // starts from the page the agent saw.
+  // starts from the page the agent saw. Wait out the settle first: an edit the
+  // app saves on a debounce must not be discarded before its write starts.
+  await sleep(options.settleMs ?? 300);
   let tidied: string | undefined;
   if (failed && !saved && run.firstActMark !== undefined && !wroteSince(run.firstActMark)) {
     pressEscape();
     tidied = "pressed Escape to close what the call had opened";
     log(`${tool.name}: ${tidied}`);
+    // Let an SPA route change register its tools before comparing.
+    await sleep(options.settleMs ?? 300);
   }
-
-  // Let an SPA route change register its tools before comparing.
-  await sleep(options.settleMs ?? 300);
 
   const values: ProcedureResult["values"] = {};
   for (const r of proc?.returns ?? []) {

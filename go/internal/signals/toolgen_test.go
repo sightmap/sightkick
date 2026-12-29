@@ -135,6 +135,8 @@ tools:
 		// (FilterBar reads no argument; add_todo yields a result, so it has none).
 		`"requires":{"name":"OnList","steps":[{"op":"at","label":"state: {at: TodoList}","view":"TodoList","route":"/"}]}`,
 		`"already":[{"op":"state","label":"state: TodoItem[text=$text]"`,
+		// ... with the states after it that read no argument, judged alongside.
+		`{"op":"state","label":"state: FilterBar"`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("compiled tools lack %s", want)
