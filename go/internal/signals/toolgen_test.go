@@ -56,6 +56,15 @@ signals:
       seq:
         - click: AddButton
       without: {request: AddTodo}
+  - name: Retitle
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - state: 'TodoItem[text=$text]'
+          within: 2s
+        - state: FilterBar
   - name: Still
     match:
       seq:
@@ -91,6 +100,10 @@ tools:
   - name: quiet
     signal: Quiet
     description: Uses a without over a request.
+  - name: retitle
+    signal: Retitle
+    description: Ends in a state over its argument.
+    requires: OnList
 `)
 	for _, d := range diags {
 		if d.Severity == "error" {
@@ -118,10 +131,17 @@ tools:
 		`"where":{"kind":"bin","text":"!=","args":[{"kind":"var","text":"0.id"},{"kind":"str"}]}`,
 		// A without: is a span mark, the span's steps, and a check.
 		`{"op":"span","label":"span of seq","span":"s0"}`, `"op":"without","kind":"request"`,
+		// requires: the precondition's states; already: the end state over the argument only
+		// (FilterBar reads no argument; add_todo yields a result, so it has none).
+		`"requires":{"name":"OnList","steps":[{"op":"at","label":"state: {at: TodoList}","view":"TodoList","route":"/"}]}`,
+		`"already":[{"op":"state","label":"state: TodoItem[text=$text]"`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("compiled tools lack %s", want)
 		}
+	}
+	if strings.Count(got, `"already"`) != 1 {
+		t.Errorf("want one tool with an already check, got %d", strings.Count(got, `"already"`))
 	}
 	if t.Failed() {
 		var pretty bytes.Buffer

@@ -1724,6 +1724,27 @@
     }
     throw new StepFailure(void 0, `unsupported step "${step.op}"`);
   }
+  function wroteSince(mark) {
+    return exchanges().some((e) => e.seq > mark && WRITE_METHODS.has(e.method));
+  }
+  function pressEscape() {
+    const el = document.activeElement ?? document.body;
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+    el.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+  }
+  async function checkNow(run, steps, withinMs) {
+    const probe = { ...run, vars: { ...run.vars } };
+    for (const s of steps) {
+      const step = { ...s, withinMs, holdMs: 0, afterMs: 0 };
+      try {
+        await runStep2(probe, step);
+      } catch (e) {
+        const f = e instanceof StepFailure ? e : new StepFailure(void 0, String(e));
+        return { want: f.want ?? substitute(stepLabel(s), s, probe), saw: f.saw };
+      }
+    }
+    return void 0;
+  }
   async function runProcedure(tool, args = {}, options = {}) {
     const proc = tool.procedure;
     const log = options.log ?? ((line) => console.info(`[sightkick] ${line}`));
@@ -1745,6 +1766,7 @@
     };
     const before = await toolNames();
     let failed;
+    let already = false;
     let saved;
     const steps = proc?.steps ?? [];
     try {
@@ -1754,7 +1776,22 @@
         if (v !== void 0 && v !== null) run.vars[p.var] = String(v);
         else if (p.required) throw new StepFailure(p.name, "not supplied");
       }
-      for (let i = 0; i < steps.length; i++) {
+      if (proc.requires?.steps.length) {
+        const miss = await checkNow(run, proc.requires.steps, 300);
+        if (miss) {
+          failed = {
+            step: `requires ${proc.requires.name}`,
+            want: `${proc.requires.name}: ${miss.want}`,
+            saw: miss.saw
+          };
+          log(`${tool.name} needs ${failed.want} \u2014 saw ${failed.saw}`);
+        }
+      }
+      if (!failed && proc.already?.length && !await checkNow(run, proc.already, 1)) {
+        already = true;
+        log(`${tool.name}: already so (${proc.already.map((s) => substitute(stepLabel(s), s, run)).join("; ")})`);
+      }
+      for (let i = 0; i < steps.length && !failed && !already; i++) {
         const step = steps[i];
         const label = stepLabel(step);
         const t0 = Date.now();
@@ -1776,6 +1813,12 @@
       failed = { step: "arguments", want: f.want ?? "the call to be valid", saw: f.saw };
       log(`${tool.name} FAILED: ${failed.want} \u2014 ${failed.saw}`);
     }
+    let tidied;
+    if (failed && !saved && run.firstActMark !== void 0 && !wroteSince(run.firstActMark)) {
+      pressEscape();
+      tidied = "pressed Escape to close what the call had opened";
+      log(`${tool.name}: ${tidied}`);
+    }
     await sleep2(options.settleMs ?? 300);
     const values = {};
     for (const r of proc?.returns ?? []) {
@@ -1785,10 +1828,15 @@
     let outcome = "done";
     if (failed) {
       const first = run.firstActMark;
-      const wrote = first !== void 0 && exchanges().some((e) => e.seq > first && WRITE_METHODS.has(e.method));
+      const wrote = first !== void 0 && wroteSince(first);
       outcome = saved ? "done" : wrote ? "unknown" : "not_done";
     }
     const result = { outcome, tool: tool.name, values, page: { path: location.pathname } };
+    if (tidied) result.tidied = tidied;
+    if (already) {
+      result.already = true;
+      result.message = `already so, nothing to do: ${(proc?.already ?? []).map((s) => substitute(stepLabel(s), s, run)).join("; ")}`;
+    }
     if (failed) {
       result.failed = failed;
       result.message = saved ? `${tool.name} was saved (${saved}), but then "${failed.want}" didn't hold: saw ${failed.saw}` : `${tool.name} stopped at "${failed.want}": saw ${failed.saw}` + (outcome === "unknown" ? "; a write request had started, so the change may have been saved" : "");

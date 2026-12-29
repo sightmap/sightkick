@@ -206,6 +206,19 @@ type Procedure struct {
 	// Role is "param", "read" or "result".
 	Returns []ProcVar `json:"returns"`
 	Steps   []PStep   `json:"steps"`
+	// Requires is what the page must show before the tool starts: a named
+	// precondition's states, judged at once. When one doesn't hold, the call
+	// does nothing and says which, by the precondition's name.
+	Requires *Requires `json:"requires,omitempty"`
+	// Already is the tool's end state over its arguments: when every one of
+	// these states holds before the call, it does nothing and says so.
+	Already []PStep `json:"already,omitempty"`
+}
+
+// Requires names a precondition and the states it holds.
+type Requires struct {
+	Name  string  `json:"name"`
+	Steps []PStep `json:"steps"`
 }
 
 // ProcVar names one variable for the caller.

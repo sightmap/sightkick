@@ -39,6 +39,10 @@ type Tool struct {
 	// Offered names the precondition while which the tool is registered.
 	Offered    string
 	OfferedPos Pos
+	// Requires names a precondition the page must show when the tool is
+	// called: judged first, and a call made without it does nothing and says so.
+	Requires    string
+	RequiresPos Pos
 	// Params are the entries under `params:`, in order, keyed by the
 	// signal's capture they describe.
 	Params []*ToolParam
@@ -98,7 +102,7 @@ func hasKey(m *yaml.Node, key string) bool {
 
 func (p *parser) tool(n *yaml.Node, path string, idx int) *Tool {
 	p.in = fmt.Sprintf("tool #%d", idx+1)
-	m := p.mapping(n, path, "a tool", "name", "signal", "description", "env", "offered", "params")
+	m := p.mapping(n, path, "a tool", "name", "signal", "description", "env", "offered", "requires", "params")
 	if m == nil {
 		return nil
 	}
@@ -125,6 +129,10 @@ func (p *parser) tool(n *yaml.Node, path string, idx int) *Tool {
 	if v, ok := m.take("offered"); ok {
 		t.Offered, _ = p.str(v, join(path, "offered"), "`offered`")
 		t.OfferedPos = p.pos(v, join(path, "offered"))
+	}
+	if v, ok := m.take("requires"); ok {
+		t.Requires, _ = p.str(v, join(path, "requires"), "`requires`")
+		t.RequiresPos = p.pos(v, join(path, "requires"))
 	}
 	if v, ok := m.take("params"); ok {
 		t.Params = p.toolParams(v, join(path, "params"))
@@ -233,6 +241,11 @@ func (r *resolver) tools() {
 				r.s.warnf(t.OfferedPos, "tool.offered-not-route", "tool %s is offered while %s holds, which no `at:` ties to a route: an agent may not notice the tool appear or go. Gate on a route-anchored precondition, and check the rest when the tool is called", t.Name, t.Offered)
 			}
 		}
+		if t.Requires != "" {
+			if _, ok := r.preconds[t.Requires]; !ok {
+				r.s.unknown(t.RequiresPos, "resolve.precondition", "precondition", t.Requires, r.preconditionNames(), "in the tool's `requires:` (declare it under `preconditions:`)")
+			}
+		}
 		if t.Signal == "" {
 			r.s.errorf(t.Pos, "tool.signal", "tool %s names no signal", t.Name)
 			continue
@@ -243,12 +256,46 @@ func (r *resolver) tools() {
 			continue
 		}
 		r.toolParams(t, r.infos[sg.Name])
+		reads := r.readsOnly(sg.Name)
 		for _, e := range r.toolEnvs(t) {
+			if reads && contains(e.Observes, "state") {
+				continue // a tool that reads the page: it needs only to see it
+			}
 			if c := newEnvEval(r, e).cell(sg.Name); !c.Invert.OK {
 				r.s.errorf(t.SignalPos, "tool.cannot-perform", "tool %s can't be performed in %s, which offers it: %s", t.Name, e.Name, strings.Join(c.Invert.Reasons, "; "))
 			}
 		}
 	}
+}
+
+// readsOnly says whether a signal is states alone, through the signals it
+// calls: a tool exporting it reads the page and causes nothing.
+func (r *resolver) readsOnly(name string) bool {
+	seen := map[string]bool{}
+	var only func(name string) bool
+	only = func(name string) bool {
+		if seen[name] {
+			return true
+		}
+		seen[name] = true
+		sg := r.sigs[name]
+		if sg == nil || sg.Match == nil {
+			return false
+		}
+		ok := true
+		walkNodes(sg.Match, func(n *Node, inWithout bool) {
+			switch {
+			case inWithout:
+			case n.Kind == KSignal:
+				ok = ok && only(n.Name)
+			case n.Kind == KState, n.Kind.isComposite():
+			default:
+				ok = false
+			}
+		})
+		return ok
+	}
+	return only(name)
 }
 
 func (r *resolver) offeringEnvNames() []string {

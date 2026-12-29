@@ -33,6 +33,10 @@ export interface ProcedureResult {
   message?: string;
   /** Tools registered after the call that weren't before, and vice versa. Present only when something changed. */
   tools?: { added: string[]; removed: string[] };
+  /** True when the call found its end state already holding and did nothing. */
+  already?: boolean;
+  /** What the runtime did to leave the page as it found it after a failure. */
+  tidied?: string;
 }
 
 export interface ProcedureOptions {
@@ -856,6 +860,36 @@ async function runStep(run: Run, step: PStep): Promise<void> {
  * Run a signal-derived tool against the live page. Never throws: every way it
  * can fail is an outcome with the step, what it wanted and what the page showed.
  */
+/** A write request (POST, PUT, PATCH, DELETE) began after the mark. */
+function wroteSince(mark: number): boolean {
+  return exchanges().some((e) => e.seq > mark && WRITE_METHODS.has(e.method));
+}
+
+function pressEscape(): void {
+  const el = (document.activeElement as HTMLElement | null) ?? document.body;
+  el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+  el.dispatchEvent(new KeyboardEvent("keyup", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+}
+
+/**
+ * Judge states as the page is now, waiting at most withinMs for each: the
+ * first that doesn't hold, with what it wanted and what the page showed, or
+ * undefined when all hold. Bindings stay in a copy: a check binds nothing.
+ */
+async function checkNow(run: Run, steps: PStep[], withinMs: number): Promise<{ want: string; saw: string } | undefined> {
+  const probe: Run = { ...run, vars: { ...run.vars } };
+  for (const s of steps) {
+    const step = { ...s, withinMs, holdMs: 0, afterMs: 0 };
+    try {
+      await runStep(probe, step);
+    } catch (e) {
+      const f = e instanceof StepFailure ? e : new StepFailure(undefined, String(e));
+      return { want: f.want ?? substitute(stepLabel(s), s, probe), saw: f.saw };
+    }
+  }
+  return undefined;
+}
+
 export async function runProcedure(
   tool: Tool,
   args: Record<string, unknown> = {},
@@ -882,6 +916,7 @@ export async function runProcedure(
   const before = await toolNames();
 
   let failed: ProcedureResult["failed"];
+  let already = false;
   // The write the server confirmed, if one did: a failure after it is a check
   // that didn't hold, not a change that may be missing.
   let saved: string | undefined;
@@ -893,7 +928,24 @@ export async function runProcedure(
       if (v !== undefined && v !== null) run.vars[p.var] = String(v);
       else if (p.required) throw new StepFailure(p.name, "not supplied");
     }
-    for (let i = 0; i < steps.length; i++) {
+    // What the tool needs of the page before it starts, judged now.
+    if (proc.requires?.steps.length) {
+      const miss = await checkNow(run, proc.requires.steps, 300);
+      if (miss) {
+        failed = {
+          step: `requires ${proc.requires.name}`,
+          want: `${proc.requires.name}: ${miss.want}`,
+          saw: miss.saw,
+        };
+        log(`${tool.name} needs ${failed.want} — saw ${failed.saw}`);
+      }
+    }
+    // The end state already holds: nothing to do.
+    if (!failed && proc.already?.length && !(await checkNow(run, proc.already, 1))) {
+      already = true;
+      log(`${tool.name}: already so (${proc.already.map((s) => substitute(stepLabel(s), s, run)).join("; ")})`);
+    }
+    for (let i = 0; i < steps.length && !failed && !already; i++) {
       const step = steps[i]!;
       const label = stepLabel(step);
       const t0 = Date.now();
@@ -916,6 +968,16 @@ export async function runProcedure(
     log(`${tool.name} FAILED: ${failed.want} — ${failed.saw}`);
   }
 
+  // A call that failed after acting, with nothing saved, may have left a picker,
+  // a menu or the palette open: close it, as a person would, so the next call
+  // starts from the page the agent saw.
+  let tidied: string | undefined;
+  if (failed && !saved && run.firstActMark !== undefined && !wroteSince(run.firstActMark)) {
+    pressEscape();
+    tidied = "pressed Escape to close what the call had opened";
+    log(`${tool.name}: ${tidied}`);
+  }
+
   // Let an SPA route change register its tools before comparing.
   await sleep(options.settleMs ?? 300);
 
@@ -928,12 +990,16 @@ export async function runProcedure(
   let outcome: ProcedureResult["outcome"] = "done";
   if (failed) {
     const first = run.firstActMark;
-    const wrote =
-      first !== undefined && exchanges().some((e) => e.seq > first && WRITE_METHODS.has(e.method));
+    const wrote = first !== undefined && wroteSince(first);
     outcome = saved ? "done" : wrote ? "unknown" : "not_done";
   }
 
   const result: ProcedureResult = { outcome, tool: tool.name, values, page: { path: location.pathname } };
+  if (tidied) result.tidied = tidied;
+  if (already) {
+    result.already = true;
+    result.message = `already so, nothing to do: ${(proc?.already ?? []).map((s) => substitute(stepLabel(s), s, run)).join("; ")}`;
+  }
   if (failed) {
     result.failed = failed;
     result.message = saved
