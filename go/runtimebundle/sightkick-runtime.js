@@ -1724,6 +1724,10 @@
     }
     throw new StepFailure(void 0, `unsupported step "${step.op}"`);
   }
+  function endState(step, run) {
+    const label = substitute(stepLabel(step), step, run).replace(/^state:\s*/, "");
+    return step.negate ? `no ${label}` : label;
+  }
   function wroteSince(mark) {
     return exchanges().some((e) => e.seq > mark && WRITE_METHODS.has(e.method));
   }
@@ -1789,7 +1793,7 @@
       }
       if (!failed && proc.already?.length && !await checkNow(run, proc.already, 1)) {
         already = true;
-        log(`${tool.name}: already so (${proc.already.map((s) => substitute(stepLabel(s), s, run)).join("; ")})`);
+        log(`${tool.name}: already so (${proc.already.map((s) => endState(s, run)).join("; ")})`);
       }
       for (let i = 0; i < steps.length && !failed && !already; i++) {
         const step = steps[i];
@@ -1813,13 +1817,14 @@
       failed = { step: "arguments", want: f.want ?? "the call to be valid", saw: f.saw };
       log(`${tool.name} FAILED: ${failed.want} \u2014 ${failed.saw}`);
     }
+    await sleep2(options.settleMs ?? 300);
     let tidied;
     if (failed && !saved && run.firstActMark !== void 0 && !wroteSince(run.firstActMark)) {
       pressEscape();
       tidied = "pressed Escape to close what the call had opened";
       log(`${tool.name}: ${tidied}`);
+      await sleep2(options.settleMs ?? 300);
     }
-    await sleep2(options.settleMs ?? 300);
     const values = {};
     for (const r of proc?.returns ?? []) {
       const v = run.vars[r.var];
@@ -1835,7 +1840,7 @@
     if (tidied) result.tidied = tidied;
     if (already) {
       result.already = true;
-      result.message = `already so, nothing to do: ${(proc?.already ?? []).map((s) => substitute(stepLabel(s), s, run)).join("; ")}`;
+      result.message = `already so, nothing to do: ${(proc?.already ?? []).map((s) => endState(s, run)).join("; ")}`;
     }
     if (failed) {
       result.failed = failed;

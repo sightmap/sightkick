@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { installNetworkObserver, resetNetworkLog } from "../src/network.js";
 import { act, attr, part, pred, pv, run, state, tool } from "./procedure-helpers.js";
 
 // A chip whose value a picker sets: the shape of setting a property.
@@ -63,7 +64,7 @@ describe("already", () => {
     mount("High");
     const r = await run(setTool({ already: true }), { value: "High" });
     expect(r).toMatchObject({ outcome: "done", already: true, values: { value: "High" } });
-    expect(r.message).toBe("already so, nothing to do: state: Chip[value=High]");
+    expect(r.message).toBe("already so, nothing to do: Chip[value=High]");
     expect(document.querySelector('[data-c="Picker"]')).toBeNull();
   });
 
@@ -82,6 +83,20 @@ describe("tidying after a failure", () => {
     expect(r.outcome).toBe("not_done");
     expect(r.tidied).toBe("pressed Escape to close what the call had opened");
     expect(document.querySelector('[data-c="Picker"]')).toBeNull();
+  });
+
+  it("doesn't press Escape on an edit whose save starts during the settle", async () => {
+    mount("Low");
+    (window as unknown as { fetch: unknown }).fetch = vi.fn(async () => new Response("{}", { status: 200 }));
+    resetNetworkLog();
+    installNetworkObserver();
+    // The app saves the pick on a debounce, after the call's next step has already failed.
+    document.querySelector('[data-c="Chip"]')!.addEventListener("click", () => {
+      setTimeout(() => void window.fetch("/api/issues/1", { method: "PATCH", body: "{}" }), 20);
+    });
+    const r = await run(setTool(), { value: "Urgent" }, { settleMs: 80 });
+    expect(r.tidied).toBeUndefined();
+    expect(r.outcome).toBe("unknown");
   });
 
   it("leaves the page alone when the call failed before acting", async () => {
