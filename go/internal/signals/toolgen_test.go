@@ -65,6 +65,16 @@ signals:
         - state: 'TodoItem[text=$text]'
           within: 2s
         - state: FilterBar
+  - name: Saves
+    match:
+      seq:
+        - input: NewTodoField
+          value: $text
+        - click: AddButton
+        - state: ListStatus
+        - state: 'TodoItem[text=$text]'
+        - state: ListStatus
+          negate: true
   - name: Still
     match:
       seq:
@@ -149,6 +159,30 @@ tools:
 		var pretty bytes.Buffer
 		json.Indent(&pretty, []byte(got), "", " ")
 		t.Log(pretty.String())
+	}
+}
+
+// TestAlreadyKeepsOppositeStates: a state and its negation on the same query
+// are two checks, not one (an indicator that shows, then goes).
+func TestAlreadyKeepsOppositeStates(t *testing.T) {
+	got, diags := compileLayer(t, compileBase+`
+tools:
+  - name: saves
+    signal: Saves
+    description: Waits for a status to show and go.
+`)
+	for _, d := range diags {
+		if d.Severity == "error" {
+			t.Fatalf("diagnostic: %s", d.Format())
+		}
+	}
+	i := strings.Index(got, `"already"`)
+	if i < 0 {
+		t.Fatalf("no already check: %s", got)
+	}
+	already := got[i:]
+	if !strings.Contains(already, `"label":"state: ListStatus","query"`) || !strings.Contains(already, `"negate":true`) {
+		t.Errorf("already lacks one of the opposite ListStatus states: %s", already)
 	}
 }
 

@@ -217,10 +217,11 @@ func (tc *toolCompiler) already(root []*Step, top *Frame) []gen.PStep {
 		if len(caps) > 0 {
 			readsArg = true
 		}
-		if seen[s.Node.Describe()] {
+		key := fmt.Sprintf("%t %s", st.Negate, s.Node.Describe())
+		if seen[key] {
 			continue
 		}
-		seen[s.Node.Describe()] = true
+		seen[key] = true
 		ps := tc.state(s.Node, st, f, s)
 		ps.WithinMs, ps.HoldMs, ps.AfterMs = 0, 0, 0
 		out = append(out, ps)
