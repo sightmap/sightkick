@@ -860,6 +860,12 @@ async function runStep(run: Run, step: PStep): Promise<void> {
  * Run a signal-derived tool against the live page. Never throws: every way it
  * can fail is an outcome with the step, what it wanted and what the page showed.
  */
+/** An end state in words: the label without its `state: ` head, with `no` before an absence. */
+function endState(step: PStep, run: Run): string {
+  const label = substitute(stepLabel(step), step, run).replace(/^state:\s*/, "");
+  return step.negate ? `no ${label}` : label;
+}
+
 /** A write request (POST, PUT, PATCH, DELETE) began after the mark. */
 function wroteSince(mark: number): boolean {
   return exchanges().some((e) => e.seq > mark && WRITE_METHODS.has(e.method));
@@ -943,7 +949,7 @@ export async function runProcedure(
     // The end state already holds: nothing to do.
     if (!failed && proc.already?.length && !(await checkNow(run, proc.already, 1))) {
       already = true;
-      log(`${tool.name}: already so (${proc.already.map((s) => substitute(stepLabel(s), s, run)).join("; ")})`);
+      log(`${tool.name}: already so (${proc.already.map((s) => endState(s, run)).join("; ")})`);
     }
     for (let i = 0; i < steps.length && !failed && !already; i++) {
       const step = steps[i]!;
@@ -999,7 +1005,7 @@ export async function runProcedure(
   if (tidied) result.tidied = tidied;
   if (already) {
     result.already = true;
-    result.message = `already so, nothing to do: ${(proc?.already ?? []).map((s) => substitute(stepLabel(s), s, run)).join("; ")}`;
+    result.message = `already so, nothing to do: ${(proc?.already ?? []).map((s) => endState(s, run)).join("; ")}`;
   }
   if (failed) {
     result.failed = failed;

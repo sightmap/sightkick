@@ -64,7 +64,7 @@ describe("already", () => {
     mount("High");
     const r = await run(setTool({ already: true }), { value: "High" });
     expect(r).toMatchObject({ outcome: "done", already: true, values: { value: "High" } });
-    expect(r.message).toBe("already so, nothing to do: state: Chip[value=High]");
+    expect(r.message).toBe("already so, nothing to do: Chip[value=High]");
     expect(document.querySelector('[data-c="Picker"]')).toBeNull();
   });
 
