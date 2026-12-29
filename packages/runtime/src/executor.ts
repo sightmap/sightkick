@@ -1,4 +1,5 @@
 import type { Field, Guard, IR, Pred, Return, Step, Suggestion, Tool } from "./ir.js";
+import type { ProcedureResult } from "./procedure.js";
 import { clickElement, extract, interpolate, resolveQuery, typeInto } from "./dom.js";
 
 export interface ToolResult {
@@ -13,6 +14,8 @@ export interface ToolResult {
   skipped?: boolean;
   /** Compiled next-step guidance (the primary coordination channel). */
   guidance?: Suggestion[];
+  /** For a signal-derived tool (one with a procedure): the full outcome envelope payload. */
+  procedure?: ProcedureResult;
 }
 
 export interface RunOptions {
@@ -70,6 +73,17 @@ export function routeMatches(pattern: string, path: string): boolean {
       .join("") +
     "$";
   return new RegExp(rx).test(pth);
+}
+
+/**
+ * Is the tool registered on `path`? A tool is offered while its `offered` route
+ * (a signal-derived tool) and its `ensureView` route (an older tool) both match;
+ * one with neither is offered everywhere.
+ */
+export function toolOffered(tool: Tool, path: string): boolean {
+  if (tool.offered && !routeMatches(tool.offered.route, path)) return false;
+  if (tool.ensureView && !routeMatches(tool.ensureView.route, path)) return false;
+  return true;
 }
 
 /** Does the guard hold for the current DOM? (present = something matches). */
@@ -160,7 +174,7 @@ function shouldSkipStep(step: Step, args: Record<string, unknown>): boolean {
 // max-md:hidden), and clicking/filling the hidden one is a silent no-op. Uses
 // layout signals only, so in a layout-less test DOM it reports false for
 // everything and the caller falls back to the first match (behavior unchanged).
-function isActionable(el: Element): boolean {
+export function isActionable(el: Element): boolean {
   const h = el as HTMLElement;
   if (typeof h.getBoundingClientRect !== "function") return false;
   // offsetParent is null for display:none subtrees (and position:fixed, which we
@@ -428,7 +442,8 @@ function fragmentUses(step: Step): string[] {
 export function projectFragments(ir: IR): Fragment[] {
   const out: Fragment[] = [];
   for (const tool of ir.tools) {
-    tool.steps.forEach((step, index) => {
+    // A signal-derived tool carries a procedure instead of steps (the wire may say null).
+    (tool.steps ?? []).forEach((step, index) => {
       out.push({
         id: `${tool.name}.${index}`,
         tool: tool.name,
@@ -464,7 +479,7 @@ export function scopedFragments(ir: IR, path: string): Fragment[] {
 
   // Base: tools offered on the current view (same ensure_view rule as tool
   // registration; a view-agnostic tool is offered everywhere).
-  const base = ir.tools.filter((t) => !t.ensureView || routeMatches(t.ensureView.route, path));
+  const base = ir.tools.filter((t) => toolOffered(t, path));
   const baseNames = new Set(base.map((t) => t.name));
 
   // 1-hop horizon: tools the base tools' guidance points at that aren't already

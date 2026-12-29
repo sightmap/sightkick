@@ -101,12 +101,21 @@ func (cc *compiler) resolveExtractorDepth(e sm.Extract, owner sm.ComponentDef, a
 		cc.errf("compile.extract-invalid", where, "extract %s: %v", text, err)
 		return Extractor{Kind: "text"}
 	}
-	if e.Pattern != "" || e.Join != "" {
+	if e.Join != "" {
 		cc.errf("compile.extract-unsupported", where,
-			"extract %s: pattern/join are not supported by the IR yet", text)
+			"extract %s: join is not supported by the IR yet", text)
 		return Extractor{Kind: "text"}
 	}
+	if e.Pattern != "" {
+		ex := cc.resolveExtractorDepth(sm.Extract{From: e.From, Path: e.Path}, owner, all, where, depth)
+		ex.Pattern = e.Pattern
+		return ex
+	}
 	switch e.From {
+	case sm.FromDOMState:
+		return Extractor{Kind: "state", Attr: e.Path}
+	case sm.FromDOMHas:
+		return Extractor{Kind: "exists", Within: e.Path}
 	case sm.FromDOMText:
 		return Extractor{Kind: "text"}
 	case sm.FromDOMRawText:

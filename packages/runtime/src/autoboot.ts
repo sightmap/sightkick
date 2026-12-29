@@ -21,6 +21,12 @@
 // approximates the known-safe live-inject timing for the persisted document_start
 // script.
 
+import { installNetworkObserver } from "./network.js";
+
+// Observe the page's network from the moment this bundle is evaluated, which on
+// a persisted document_start injection is before the app's first request.
+installNetworkObserver();
+
 export interface ReadyOptions {
   /**
    * After the page is loaded (and, on a native page, the native surface is up),

@@ -200,9 +200,9 @@ const DefaultCorpus = "../.sightmap"
 // dropSignalTools removes the `tools:` entries that export a signal (they carry
 // `signal:`): those are the signals package's tool definitions, which share the
 // key with this hand-written layer until the layer is removed.
-func dropSignalTools(root *yaml.Node) {
+func dropSignalTools(root *yaml.Node) (dropped int) {
 	if root.Kind != yaml.DocumentNode || len(root.Content) == 0 || root.Content[0].Kind != yaml.MappingNode {
-		return
+		return 0
 	}
 	top := root.Content[0]
 	for i := 0; i+1 < len(top.Content); i += 2 {
@@ -212,12 +212,15 @@ func dropSignalTools(root *yaml.Node) {
 		seq := top.Content[i+1]
 		kept := seq.Content[:0]
 		for _, it := range seq.Content {
-			if !isSignalTool(it) {
+			if isSignalTool(it) {
+				dropped++
+			} else {
 				kept = append(kept, it)
 			}
 		}
 		seq.Content = kept
 	}
+	return dropped
 }
 
 func isSignalTool(n *yaml.Node) bool {
@@ -271,6 +274,7 @@ func LoadManifest(sightkickDir string) (*Manifest, []Diagnostic, error) {
 	}
 
 	m := &Manifest{}
+	signalTools := 0
 	setStr := func(file, field string, cur *string, val string) {
 		if val == "" {
 			return
@@ -290,7 +294,7 @@ func LoadManifest(sightkickDir string) (*Manifest, []Diagnostic, error) {
 		var root yaml.Node
 		uerr := yaml.Unmarshal(data, &root)
 		if uerr == nil && root.Kind != 0 {
-			dropSignalTools(&root)
+			signalTools += dropSignalTools(&root)
 			uerr = root.Decode(&part)
 		}
 		if uerr != nil {
@@ -326,7 +330,7 @@ func LoadManifest(sightkickDir string) (*Manifest, []Diagnostic, error) {
 	}
 
 	path := sightkickDir
-	if len(m.Tools) == 0 {
+	if len(m.Tools) == 0 && signalTools == 0 {
 		diags = append(diags, errf("manifest.tools", path, ".sightkick/ defines no `tools`"))
 	}
 

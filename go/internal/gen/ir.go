@@ -14,13 +14,28 @@ package gen
 // Extractor describes how to pull a value off a matched element. It is the
 // compiled form of a sightmap property `extract:` string (SEP-0010 grammar).
 type Extractor struct {
-	// Kind is one of: text, raw_text, attr, exists.
+	// Kind is one of: text, raw_text, attr, exists, state (an element's
+	// interactive state: Attr names it, e.g. focused, disabled, checked,
+	// selected, expanded; the value is "true" or "false"), and, on a request
+	// or response: status (the HTTP status), json (From req.body or rsp.body,
+	// at the dotted Path; the whole body when Path is empty) and header (From
+	// req.headers or rsp.headers, Path the header name). route and query read a
+	// URL (procedure steps): on an `at` step the current location, on a request
+	// or response the exchange's URL. route: Path names a parameter of the route
+	// pattern (`/issue/:issue` at `/issue/WEB-90` gives issue=WEB-90), and there
+	// is no value when the path doesn't match. query: Path is a query-string key;
+	// a key the URL doesn't carry reads as "" (a value).
 	Kind string `json:"kind"`
-	// Attr is the attribute name when Kind == "attr".
+	// Attr is the attribute name when Kind == "attr", the state when "state".
 	Attr string `json:"attr,omitempty"`
 	// Within scopes the read to a descendant matching this CSS selector
 	// (for a bare-selector extract, or for exists:).
 	Within string `json:"within,omitempty"`
+	From   string `json:"from,omitempty"`
+	Path   string `json:"path,omitempty"`
+	// Pattern is a regular expression applied to the extracted value; its first
+	// capture group (or the whole match) is the value, and no match is no value.
+	Pattern string `json:"pattern,omitempty"`
 }
 
 // Pred is one property constraint on a path part: extract a declared property and
@@ -160,6 +175,159 @@ type Tool struct {
 	Steps       []Step       `json:"steps"`
 	Returns     *Return      `json:"returns,omitempty"`
 	Guidance    []Suggestion `json:"guidance,omitempty"`
+	// Offered gates registration on a signal-derived tool: registered while the
+	// current path matches Route (the view its `offered:` precondition is at).
+	// Absent: offered on every page.
+	Offered *EnsureView `json:"offered,omitempty"`
+	// Procedure is a signal-derived tool's body (a `tools:` entry with
+	// `signal:`): when set, the runtime runs it instead of Steps.
+	Procedure *Procedure `json:"procedure,omitempty"`
+}
+
+// ---------------------------------------------------------------------------
+// Signal-derived tools
+//
+// A procedure is a signal inverted for the environment that offers the tool,
+// flattened into a list of steps over named variables. A variable is
+// "<frame>.<capture>": frame 0 is the exported signal, and each `signal:` call
+// it makes gets a frame of its own. The caller's arguments bind their variables
+// before the first step; every other variable is bound by the run: a state's
+// predicate with Var set binds it from the first match (or, when it is already
+// bound, only matches that value), and so does a request's.
+
+// Procedure is what a signal-derived tool runs.
+type Procedure struct {
+	Signal string `json:"signal"`
+	// Params map the tool's arguments onto variables. Role is "param" (the
+	// signal's parameter) or "read" (a read the caller may pin).
+	Params []ProcVar `json:"params"`
+	// Returns are the values the result reports, by name: every argument (as
+	// supplied or as the page chose it) and every result the signal yields.
+	// Role is "param", "read" or "result".
+	Returns []ProcVar `json:"returns"`
+	Steps   []PStep   `json:"steps"`
+}
+
+// ProcVar names one variable for the caller.
+type ProcVar struct {
+	Name     string `json:"name"`
+	Var      string `json:"var"`
+	Role     string `json:"role"`
+	Required bool   `json:"required,omitempty"`
+}
+
+// PStep is one step of a procedure. Op discriminates:
+//
+//   - act: a caused event. Kind is click, hover, focus, blur, input (Value, a
+//     template, typed into Query), key (Key, e.g. "ControlOrMeta+Enter",
+//     pressed in In or else the focused element) or submit.
+//   - state: wait until Query has a match whose predicates hold (Negate: until
+//     it has none), then bind the first match's variables. Hold keeps it
+//     holding for HoldMs; After: not sooner than AfterMs.
+//   - at: wait until the path matches Route (the view View).
+//   - observe: Kind response or request waits for a network exchange with
+//     Request (method and route) that began after the last act, whose Preds
+//     hold, and binds its variables; appear and vanish wait for Query to
+//     match or stop matching; navigate waits for Route like at.
+//   - list: read Extractor off every match of Query (document order, absent
+//     values skipped) and bind the list to Var. The query's preds filter but
+//     never bind. Without Where it reads once and always holds (an empty list
+//     is a value); with Where it polls until Where holds over the list.
+//   - span: record "now" under the id Span; always passes.
+//   - without: Kind request or response, with Request, Preds, Where and Fields
+//     as in observe: fails if any matching exchange began after span Span's
+//     mark (for response, and completed), judged when the step runs.
+//   - enter: a `signal:` call begins. Each bind sets To from From (a variable,
+//     when it is bound) or from Value (a template).
+//   - leave: it ends. Each bind unifies To with From: From unbound is skipped,
+//     To unbound takes From's value, and two different values fail.
+//
+// WithinMs bounds every wait (0: the default, 5000). Label is the step in the
+// corpus's words, with variables as `$name`, for traces and errors.
+type PStep struct {
+	Op       string    `json:"op"`
+	Kind     string    `json:"kind,omitempty"`
+	Label    string    `json:"label,omitempty"`
+	Query    *PQuery   `json:"query,omitempty"`
+	In       *PQuery   `json:"in,omitempty"`
+	Value    string    `json:"value,omitempty"`
+	Key      string    `json:"key,omitempty"`
+	Negate   bool      `json:"negate,omitempty"`
+	WithinMs int       `json:"withinMs,omitempty"`
+	HoldMs   int       `json:"holdMs,omitempty"`
+	AfterMs  int       `json:"afterMs,omitempty"`
+	View     string    `json:"view,omitempty"`
+	Route    string    `json:"route,omitempty"`
+	Request  *PRequest `json:"request,omitempty"`
+	Preds    []PPred   `json:"preds,omitempty"`
+	Binds    []PBind   `json:"binds,omitempty"`
+	// Where is a condition over the step's variables, judged per candidate after
+	// that candidate's binds: on state, appear/vanish and observe the step holds
+	// for the first candidate whose Preds and Where hold together; on at, after
+	// the route and preds match.
+	Where *PExpr `json:"where,omitempty"`
+	// Fields name extractors over the matched exchange (observe request/response,
+	// without), which a bare word in Where reads.
+	Fields map[string]Extractor `json:"fields,omitempty"`
+	// Extractor and Var are a list step's read and the variable it binds.
+	Extractor *Extractor `json:"extractor,omitempty"`
+	Var       string     `json:"var,omitempty"`
+	// Span names a span: recorded by a span step, measured from by a without step.
+	Span string `json:"span,omitempty"`
+}
+
+// PExpr is a `where:` expression tree. Kind is str, num, var (Text is a variable
+// such as "0.next"), word (a bare name: a key of the step's Fields reads that
+// field of the matched exchange, any other is the literal Text), call (Text is
+// the function, over Args), list, bin (Text is and, or, ==, !=, <, <=, >, >=, +
+// or -) or not. It is evaluated as go/internal/signals/expr_eval.go does.
+type PExpr struct {
+	Kind string   `json:"kind"`
+	Text string   `json:"text,omitempty"`
+	Num  float64  `json:"num,omitempty"`
+	Args []*PExpr `json:"args,omitempty"`
+}
+
+// PQuery is Query with predicates that may bind variables.
+type PQuery struct {
+	Parts []PPart `json:"parts"`
+	Index *int    `json:"index,omitempty"`
+}
+
+// PPart is PathPart with binding predicates.
+type PPart struct {
+	// Name is the component's corpus name, for messages only.
+	Name     string   `json:"name,omitempty"`
+	Locators []string `json:"locators"`
+	Preds    []PPred  `json:"preds,omitempty"`
+}
+
+// PPred extracts a value and compares it. Op is =, !=, ^=, *=, <, <=, > or >=
+// (the orderings compare numbers). Value is a template (`{{0.id}}` reads a
+// variable). When Var is set the value is that variable alone: with Op "=", an
+// unbound Var is bound from the match instead of compared. A value the
+// element doesn't carry fails every comparison.
+type PPred struct {
+	Property  string    `json:"property,omitempty"`
+	Extractor Extractor `json:"extractor"`
+	Op        string    `json:"op"`
+	Value     string    `json:"value,omitempty"`
+	Var       string    `json:"var,omitempty"`
+	CI        bool      `json:"ci,omitempty"`
+}
+
+// PRequest is a corpus request: what a network exchange must be to match.
+type PRequest struct {
+	Name   string `json:"name"`
+	Method string `json:"method,omitempty"`
+	Route  string `json:"route"`
+}
+
+// PBind is one variable set on entering or unified on leaving a call.
+type PBind struct {
+	To    string `json:"to"`
+	From  string `json:"from,omitempty"`
+	Value string `json:"value,omitempty"`
 }
 
 // ViewRef is the minimal corpus projection the runtime needs for positioning.
