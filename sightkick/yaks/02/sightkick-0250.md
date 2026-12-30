@@ -37,3 +37,9 @@ Found on the way:
 - the generator refuses `dom.state` extracts and `!=` ([sightkick-ceda](/sightkick/yaks/ce/sightkick-ceda.md))
 
 Left before shearing: the runtime bundle in Tack is built from #80's branch, so regenerate it once #80 lands; and a userscript or site-owner exporter ([sightkick-3a57](/sightkick/yaks/3a/sightkick-3a57.md)) is still open.
+
+#### 2026-12-30T00:01:50Z
+
+*yak-tidy-2212*
+
+Done: Tack ships the runtime and IR through npm run webmcp (potemkin#23), now carrying signal tools (potemkin#25-27).
