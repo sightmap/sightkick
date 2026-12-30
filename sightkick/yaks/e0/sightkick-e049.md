@@ -1,7 +1,7 @@
 ---
 id: sightkick-e049
 title: 'Native WebMCP on current Chrome: the --webmcp switch, skill and notes'
-status: shaving
+status: shorn
 type: task
 priority: 2
 created: '2026-12-23T15:16:05Z'
@@ -31,3 +31,9 @@ PR sightmap/sightkick#78: `--webmcp` passes `--enable-features=WebMCP`; skill an
 *yak-tidy-2212*
 
 Done: --webmcp switch merged (sightmap/sightkick#78).
+
+#### 2026-12-30T00:01:51Z
+
+*yak-tidy-2212 · kind: move · from: shaving · to: shorn · thread: ksQQra4Mqt-1RaqlOPxk4d5HZJLOAMg8P5IBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: shaving -> shorn
