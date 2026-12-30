@@ -1,7 +1,7 @@
 ---
 id: sightkick-0250
 title: Ship the runtime and IR in an app's own build (Tack first)
-status: shaving
+status: shorn
 type: task
 priority: 2
 created: '2026-12-23T15:16:06Z'
@@ -43,3 +43,9 @@ Left before shearing: the runtime bundle in Tack is built from #80's branch, so 
 *yak-tidy-2212*
 
 Done: Tack ships the runtime and IR through npm run webmcp (potemkin#23), now carrying signal tools (potemkin#25-27).
+
+#### 2026-12-30T00:01:51Z
+
+*yak-tidy-2212 · kind: move · from: shaving · to: shorn · thread: ksQQra4Mqt-1RaqlOPxk4d5HZJLOAMg8P5IBxBCA0aLJyrhJPreUvVwLftHG*
+
+moved: shaving -> shorn
