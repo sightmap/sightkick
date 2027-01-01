@@ -1,7 +1,7 @@
 ---
 id: sightkick-fc49
 title: Keep the navigation log across a document replacement
-status: hairy
+status: shaving
 type: task
 priority: 3
 created: '2026-12-22T20:45:48Z'
@@ -17,3 +17,9 @@ From the Indent review of the sightkick PR stack (#51–#74, merged as d5c7308);
 *yak-tidy-2212*
 
 Would be obviated if sightmap records navigations in its daemon (asked on [sightmap-afb5](https://github.com/sightmap/sightmap/blob/yaks/sightmap/yaks/af/sightmap-afb5.md) in the sightmap farm; see [the boundary dok](/sightkick/doks/sightmap-boundary.md) section 3): sightkick would read that log and drop its injected watcher.
+
+#### 2027-01-01T21:14:04Z
+
+*poppy-design · kind: move · from: hairy · to: shaving*
+
+moved: hairy -> shaving
