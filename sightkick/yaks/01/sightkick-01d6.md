@@ -17,3 +17,9 @@ The sightkick side of `sightmap-afb5` (sightmap farm). sightmap's `browser expec
 *poppy-design · kind: move · from: hairy · to: shaving*
 
 moved: hairy -> shaving
+
+#### 2027-01-01T21:06:57Z
+
+*poppy-design*
+
+PR [#87](https://github.com/sightmap/sightkick/pull/87). Follows the narrowed expect (props into the query) and drops wait-for (`call --via cli` uses expect for a component, and asks the corpus for a view). Verified against sightmap built from #642: go vet/test, vet with the e2e tag, and Tack's full judge 564/564 + 219/219 style. Needs sightmap 0.45.0; merge after it ships.
