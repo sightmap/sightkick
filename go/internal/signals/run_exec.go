@@ -135,7 +135,11 @@ func (r *Runner) actionable(q *Query, qs string, timeout time.Duration) error {
 		return err
 	}
 	if !res.OK {
-		return &failure{want: qs + " to be actionable (present, visible, enabled)", saw: res.Msg}
+		saw := res.Msg
+		if strings.Contains(saw, `none has a "visible" property`) {
+			saw += "\n  (this sightmap does not know `visible` as a query predicate: the driver needs sightmap v0.45.0 or newer)"
+		}
+		return &failure{want: qs + " to be actionable (present, visible, enabled)", saw: saw}
 	}
 	return nil
 }

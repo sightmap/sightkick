@@ -127,7 +127,7 @@ the auto-loaded overlay, so include `~/.sightmap/extension` explicitly.)
 Then, in either mode, wait for the page and confirm readiness:
 
 ```sh
-sightmap browser wait-for --selector <SOME_SELECTOR> --timeout-ms 10000
+sightmap browser expect <SomeComponent> --timeout-ms 10000   # a component of the corpus; or poll with eval for a bare selector
 sightmap browser eval "typeof document.modelContext"          # object
 ```
 
@@ -210,8 +210,8 @@ native surface. This is the "does a real WebMCP agent complete the flow" test.
 `eval`-injection lives on **one document**:
 
 - **SPA** (client-side routing — e.g. the search demo): inject once; the
-  runtime re-registers view-scoped tools on route changes. `wait-for --url` /
-  `--selector` after an action that routes.
+  runtime re-registers view-scoped tools on route changes. `expect --url '/route/*'` /
+  `expect <Component>` after an action that routes.
 - **MPA** (a real page load — the URL changes with a full document load): the
   injected script is gone after the load. **Re-run §3** on the new page.
 
@@ -237,4 +237,4 @@ rm -rf /tmp/sk-dbg
   needed. Rebuild it after runtime changes.
 - **A stale daemon collides** — `sightmap browser stop` before `start`, and give
   `--detach` a beat for the content tab to open before page commands (poll
-  `status` / `wait-for`).
+  `status` / `expect`).

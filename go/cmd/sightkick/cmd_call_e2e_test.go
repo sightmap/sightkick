@@ -156,7 +156,7 @@ func testCallJourney(t *testing.T, via string) {
 			}
 			tc.check(t, got)
 			if tc.waitFor != "" {
-				env.sightmap(t, "browser", "wait-for", "--selector", tc.waitFor, "--timeout-ms", "10000")
+				env.waitForSelector(t, tc.waitFor, 10*time.Second)
 			}
 		}) {
 			// Later steps depend on this one's effect, so a failure here would
@@ -192,7 +192,7 @@ func TestCallE2ENavigation(t *testing.T) {
 			When:   "after_navigation",
 			View:   "Results",
 		})
-		env.sightmap(t, "browser", "wait-for", "--selector", ".result", "--timeout-ms", "10000")
+		env.waitForSelector(t, ".result", 10*time.Second)
 	})
 
 	t.Run("via webmcp the navigating tool acts but cannot report", func(t *testing.T) {
@@ -203,7 +203,7 @@ func TestCallE2ENavigation(t *testing.T) {
 				"tool's registration, fold this tool back into TestCallE2E and delete this case")
 		}
 		// The click still landed: the page really did move to the results view.
-		env.sightmap(t, "browser", "wait-for", "--selector", ".result", "--timeout-ms", "10000")
+		env.waitForSelector(t, ".result", 10*time.Second)
 		if path := env.evalString(t, "location.pathname"); path != "/results" {
 			t.Errorf("path = %q, want /results — the click should have navigated even though the call reported failure", path)
 		}
@@ -291,7 +291,7 @@ func newE2E(t *testing.T, startURL, settleSelector string) *e2eEnv {
 	// beat later. Until it does, every page command fails with "no content tab
 	// open", so wait for `status` to list the tab before issuing any.
 	env.waitForTab(t, startURL)
-	env.sightmap(t, "browser", "wait-for", "--selector", settleSelector, "--timeout-ms", "15000")
+	env.waitForSelector(t, settleSelector, 15*time.Second)
 	return env
 }
 
@@ -343,6 +343,23 @@ func (e *e2eEnv) sightmap(t *testing.T, args ...string) {
 	t.Helper()
 	if out, err := e.sightmapCmd(args...).CombinedOutput(); err != nil {
 		t.Fatalf("sightmap %v: %v\n%s", args, err, out)
+	}
+}
+
+// waitForSelector polls the page until a CSS selector matches an element: the fixture pages
+// these tests drive have no corpus components to wait for.
+func (e *e2eEnv) waitForSelector(t *testing.T, selector string, timeout time.Duration) {
+	t.Helper()
+	expr := fmt.Sprintf("!!document.querySelector(%q)", selector)
+	deadline := time.Now().Add(timeout)
+	for {
+		if out, err := e.sightmapCmd("browser", "eval", expr).Output(); err == nil && strings.Contains(string(out), "true") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no element matched %q within %v", selector, timeout)
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 

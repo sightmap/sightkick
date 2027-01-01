@@ -11,8 +11,8 @@ import (
 // Computed predicates read what the page computed for a component rather than what the
 // corpus extracted from it: `TodoApp[style:border-radius=8px]` is the computed CSS
 // property, `TodoApp[box:width>=480]` its box (x, y, left, top, right, bottom, width, height,
-// in viewport CSS pixels). They are the same observation `sightmap browser get --props` and
-// `expect --prop` make, spelled as a predicate on the last component of a state, so an app's
+// in viewport CSS pixels). They are the same observation `sightmap browser get --props` makes
+// (and, for the box, a query's `[width>=480]`), spelled as a predicate on the last component of a state, so an app's
 // look is judged like anything else the page shows: by a check's `expect:` on the settled
 // page. They take the operators `=` `!=` `>=` `<=` `>` `<` (a range is two predicates) and
 // compare by meaning: colours, lengths and font weights are normalized first, so `#e2e8f0`
@@ -46,7 +46,7 @@ func computedProblem(prop string) string {
 	return ""
 }
 
-// wireProp is the name `sightmap browser get --props` and `expect --prop` know a computed
+// wireProp is the name `sightmap browser get --props` knows a computed
 // property by: `style:NAME` as it is, a box field bare (`box:width` is `width`).
 func wireProp(prop string) string { return strings.TrimPrefix(prop, boxPrefix) }
 
