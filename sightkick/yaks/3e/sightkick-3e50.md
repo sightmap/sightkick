@@ -1,7 +1,7 @@
 ---
 id: sightkick-3e50
 title: sightkick call --via webmcp can't drive a native document.modelContext
-status: hairy
+status: shorn
 type: bug
 priority: 2
 created: '2026-09-09T01:53:33Z'
@@ -19,3 +19,15 @@ sightkick call --via webmcp sends the polyfill's bare {name,args} call shape, wh
 *poppy-design*
 
 Not reproducible on current builds. `--via webmcp` delegates to `sightmap browser mcp call --json` ([sightkick-7d64](/sightkick/yaks/7d/sightkick-7d64.md), merged 2026-09-03), which calls native tools with an object and falls back to the page for polyfills. Checked 2027-01-01 against Tack in Chrome 159 with native `document.modelContext`: `sightkick call tack list_issues --via webmcp` returned the list. What `call` still can't do is find a *signal* tool by name; that is [sightkick-1978](/sightkick/yaks/19/sightkick-1978.md).
+
+#### 2027-01-01T22:02:29Z
+
+*poppy-design · kind: move · from: hairy · to: shorn*
+
+moved: hairy -> shorn
+
+#### 2027-01-01T22:02:29Z
+
+*poppy-design · kind: change · section: none*
+
+No user-facing change.
