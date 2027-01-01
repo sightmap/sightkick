@@ -2,9 +2,6 @@ package signals
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -123,30 +120,4 @@ func TestHistoryStateWithoutAHistorian(t *testing.T) {
 		t.Fatal("a driver that can't read the history can't pass the state")
 	}
 	has(t, tr.Failure.Message+tr.Failure.Saw+tr.Failure.Want, "can't read the history state")
-}
-
-// The CLI backend registers the script once per session (after probing the page for it), at the start of every document, and reads the answer off the page.
-func TestCLIBackendWatchesAndReadsHistory(t *testing.T) {
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "sightmap")
-	log := filepath.Join(dir, "calls")
-	script := "#!/bin/sh\necho \"$1 $2 $3\" >> " + log + "\n" + `case "$2" in eval) echo '"replaced"';; esac` + "\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	b := &CLIBackend{Bin: bin, CorpusDir: dir, Dir: dir}
-	for i := 0; i < 2; i++ {
-		if err := b.WatchHistory(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := b.LastNavigation()
-	if err != nil || got != "replaced" {
-		t.Errorf("LastNavigation = %q, %v", got, err)
-	}
-	calls, _ := os.ReadFile(log)
-	lines := strings.Split(strings.TrimSpace(string(calls)), "\n")
-	if len(lines) != 3 || lines[0] != "browser inject --list" || !strings.HasPrefix(lines[1], "browser inject --persist") || !strings.HasPrefix(lines[2], "browser eval ") {
-		t.Errorf("want a look at the session's scripts, one persisted script, then one read: %q", lines)
-	}
 }

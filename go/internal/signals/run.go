@@ -152,8 +152,8 @@ func (r *Runner) startNavLog() error {
 	if !ok || r.OnAct == nil {
 		return nil
 	}
-	if err := nl.WatchHistory(); errors.Is(err, ErrNoPersist) {
-		// A sightmap without `browser inject --persist` can't watch the page:
+	if err := nl.WatchHistory(); errors.Is(err, ErrNoNavigationLog) {
+		// A sightmap without the navigation log can't watch the page:
 		// the record holds the driver's own loads and acts, as before.
 		r.note("the page's own navigations aren't recorded: " + err.Error())
 		return nil

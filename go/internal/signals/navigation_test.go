@@ -427,7 +427,7 @@ func (brokenLog) BeginNavigations() (string, error) { return "", os.ErrClosed }
 
 type noPersist struct{ *navBackend }
 
-func (noPersist) WatchHistory() error { return ErrNoPersist }
+func (noPersist) WatchHistory() error { return ErrNoNavigationLog }
 
 func TestDriverNavigationLog(t *testing.T) {
 	for _, tc := range []struct {
@@ -511,47 +511,6 @@ func TestDriverReadsNavigationsBeforeAnActionThatReplacesTheDocument(t *testing.
 		}
 	}
 	t.Fatalf("the push before the click was lost with the document: %d events", len(evs))
-}
-
-// The CLI backend starts the log and reads the URL with one eval.
-func TestCLIBackendBeginsNavigationsWithTheURL(t *testing.T) {
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "sightmap")
-	log := filepath.Join(dir, "calls")
-	script := "#!/bin/sh\necho \"$@\" >> " + log + "\n" + `case "$2" in eval) echo '"http://app/team/WEB/active?a=b"';; esac` + "\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	b := &CLIBackend{Bin: bin, CorpusDir: dir, Dir: dir}
-	u, err := b.BeginNavigations()
-	if err != nil || u != "http://app/team/WEB/active?a=b" {
-		t.Fatalf("%q %v", u, err)
-	}
-	calls, _ := os.ReadFile(log)
-	if n := strings.Count(string(calls), "\n"); n != 1 || !strings.Contains(string(calls), "splice(0)") || !strings.Contains(string(calls), "location.href") {
-		t.Errorf("the log is cleared and the URL read in one eval: %q", calls)
-	}
-}
-
-// The CLI backend reads the log with one eval and parses what it prints.
-func TestCLIBackendDrainsNavigations(t *testing.T) {
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "sightmap")
-	script := "#!/bin/sh\n" + `case "$2" in eval) echo '[{"type": "replaced", "url": "http://app/team/WEB/active", "at": 1700000000123}, {"type": "pushed", "url": "http://app/team/WEB/backlog", "at": 1700000000456}]';; esac` + "\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	b := &CLIBackend{Bin: bin, CorpusDir: dir, Dir: dir}
-	got, err := b.DrainNavigations()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 || got[0].Type != NavReplaced || got[1].URL != "http://app/team/WEB/backlog" || got[0].At.UnixMilli() != 1700000000123 {
-		t.Errorf("%+v", got)
-	}
-	if !strings.Contains(historyScript, navLogVar) || !strings.Contains(historyScript, "currententrychange") {
-		t.Error("the persisted script must keep the log")
-	}
 }
 
 // ---------------------------------------------------------------------------
