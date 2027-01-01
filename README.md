@@ -84,7 +84,7 @@ The compiled IR has exactly one shape; three things can execute it:
 | Runtime | How | Status |
 |---|---|---|
 | WebMCP (`document.modelContext`) | The runtime bundle installed on the page, registering IR tools as native WebMCP tools | Built |
-| CLI (`sightkick call --via cli`) | Shells to real `sightmap browser click`/`fill`/`wait-for` commands — no runtime install, reaches portal-rendered elements a runtime's synthetic clicks can't | Built |
+| CLI (`sightkick call --via cli`) | Shells to real `sightmap browser click`/`fill`/`expect` commands — no runtime install, reaches portal-rendered elements a runtime's synthetic clicks can't | Built |
 | Playwright | Would emit `page.locator()`/`.click()`/`.fill()` from the same resolved locators/extractors | Not built — mapping specified in [`docs/scenario-testing.md`](docs/scenario-testing.md#7-the-output-is-runtime-agnostic) |
 
 `sightkick call`'s own `--via` flag switches between the first two today. Neither is more

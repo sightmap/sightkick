@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -168,7 +169,8 @@ var ErrNoPersist = errors.New("not supported by this sightmap: it has no `browse
 // no `browser intercept` verb.
 var ErrNoIntercept = errors.New("not supported by this sightmap: it has no `browser intercept` verb")
 
-// ExpectOpts are the flags of `browser expect` that a state translates to.
+// ExpectOpts are what a state asks `browser expect` for: the conditions on the last
+// component of the query, and the timing.
 type ExpectOpts struct {
 	Props     []string // NAME=VALUE (also NAME!=VALUE; NAME= means absent)
 	Gone      bool
@@ -736,14 +738,50 @@ func (b *CLIBackend) DrainNavigations() ([]Navigation, error) {
 	return out, nil
 }
 
+// withProps adds props (NAME=VALUE, NAME!=VALUE; NAME= means absent or empty, NAME!= present
+// and not empty) to the last component of the query q as predicates, before an occurrence
+// index: sightmap's `browser expect` takes what must hold of a component in its query, and
+// knows `visible`, `text`, `focused`, `value` and the box by name beside the corpus's own
+// properties.
+func withProps(q string, props []string) (string, error) {
+	if q == "" {
+		return "", fmt.Errorf("expect: %s needs a component query", props[0])
+	}
+	index := ""
+	if m := queryIndexRe.FindString(q); m != "" {
+		q, index = q[:len(q)-len(m)], m
+	}
+	var b strings.Builder
+	b.WriteString(q)
+	for _, p := range props {
+		// The first "=" is the operator, so a value may itself hold "!=" or "=".
+		i := strings.IndexByte(p, '=')
+		if i <= 0 {
+			return "", fmt.Errorf("expect: %q is not NAME=VALUE or NAME!=VALUE", p)
+		}
+		name, val, op := p[:i], p[i+1:], "="
+		if name[len(name)-1] == '!' {
+			name, op = name[:len(name)-1], "!="
+		}
+		fmt.Fprintf(&b, "[%s%s%s]", name, op, quoteVal(val))
+	}
+	return b.String() + index, nil
+}
+
+// queryIndexRe is the occurrence index that ends a component query (`Row#2`).
+var queryIndexRe = regexp.MustCompile(`#[0-9]+$`)
+
 // Expect implements Backend.
 func (b *CLIBackend) Expect(q string, o ExpectOpts) (ExpectResult, error) {
 	args := []string{"browser", "expect"}
+	if len(o.Props) > 0 {
+		var err error
+		if q, err = withProps(q, o.Props); err != nil {
+			return ExpectResult{}, err
+		}
+	}
 	if q != "" {
 		args = append(args, q)
-	}
-	for _, p := range o.Props {
-		args = append(args, "--prop", p)
 	}
 	if o.Gone {
 		args = append(args, "--gone")

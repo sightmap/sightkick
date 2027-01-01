@@ -139,22 +139,21 @@ func TestStepArgs(t *testing.T) {
 		{
 			name: "wait_for on a query uses the caller's default timeout",
 			op:   "wait_for", body: gen.StepBody{Query: "CartTable"},
-			want: []string{"browser", "wait-for", "--component", "CartTable", "--timeout-ms", "5000"},
+			want: []string{"browser", "expect", "CartTable", "--timeout-ms", "5000"},
 		},
 		{
 			name: "wait_for on a query honours its own timeout",
 			op:   "wait_for", body: gen.StepBody{Query: "CartTable", TimeoutMs: 250},
-			want: []string{"browser", "wait-for", "--component", "CartTable", "--timeout-ms", "250"},
+			want: []string{"browser", "expect", "CartTable", "--timeout-ms", "250"},
 		},
 		{
 			name: "wait_for on a query substitutes params",
 			op:   "wait_for", body: gen.StepBody{Query: "MenuCard[itemName*={{item}}]"},
-			want: []string{"browser", "wait-for", "--component", "MenuCard[itemName*=Bowl]", "--timeout-ms", "5000"},
+			want: []string{"browser", "expect", "MenuCard[itemName*=Bowl]", "--timeout-ms", "5000"},
 		},
 		{
-			name: "wait_for on a view waits on the URL instead",
-			op:   "wait_for", body: gen.StepBody{View: "ItemDetail", TimeoutMs: 2000},
-			want: []string{"browser", "wait-for", "--view", "ItemDetail", "--timeout-ms", "2000"},
+			name: "wait_for on a view is the session's own wait, not a command",
+			op:   "wait_for", body: gen.StepBody{View: "ItemDetail", TimeoutMs: 2000}, wantErr: true,
 		},
 		{
 			name: "wait_for naming both a view and a query is an error",

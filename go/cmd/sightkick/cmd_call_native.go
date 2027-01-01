@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"sightkick/internal/gen"
 
@@ -92,7 +93,7 @@ func (e *session) runNative(tool *gen.ToolDef, ret *returnSpec, args map[string]
 	// more than one place, and the steps themselves fail loudly enough if the
 	// page really is wrong.
 	if tool.EnsureView != "" {
-		if err := e.sightmap(waitForViewArgs(tool.EnsureView, ensureViewTimeoutMs)...); err != nil {
+		if err := e.waitForView(tool.EnsureView, ensureViewTimeoutMs); err != nil {
 			fmt.Fprintf(os.Stderr, "ensure_view: %q expects view %q but the page does not match; proceeding best-effort\n",
 				tool.Name, tool.EnsureView)
 		}
@@ -143,10 +144,37 @@ func stepOp(step map[string]gen.StepBody) (op string, body gen.StepBody, ok bool
 	return "", gen.StepBody{}, false
 }
 
-// waitForViewArgs builds the command that blocks until the page's URL matches
-// a named view in the corpus.
-func waitForViewArgs(view string, timeoutMs int) []string {
-	return []string{"browser", "wait-for", "--view", view, "--timeout-ms", strconv.Itoa(timeoutMs)}
+// waitForView blocks until the page's URL resolves to the named view of the corpus, or
+// timeoutMs passes. The page is read with `browser get page` and the corpus decides which
+// view the URL is (the most specific route wins), so the wait agrees with what a tool's
+// own queries resolve against.
+func (e *session) waitForView(view string, timeoutMs int) error {
+	corpus, err := sm.Load(e.corpusDir)
+	if err != nil {
+		return fmt.Errorf("wait_for view %q: load the corpus: %w", view, err)
+	}
+	if corpus.ViewByName(view) == nil {
+		return fmt.Errorf("wait_for view %q: the corpus has no such view", view)
+	}
+	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
+	at := ""
+	for {
+		if out, err := e.sightmapOutput("browser", "get", "page"); err == nil {
+			var page struct {
+				URL string `json:"url"`
+			}
+			if json.Unmarshal([]byte(out), &page) == nil {
+				at = page.URL
+				if v := corpus.ViewForURL(page.URL); v != nil && v.Name == view {
+					return nil
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("wait_for: timed out after %dms waiting for view %q (the page is at %s)", timeoutMs, view, at)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // stepArgs translates one step into the `sightmap` arguments that perform it,
@@ -184,9 +212,9 @@ func stepArgs(op string, body gen.StepBody, args map[string]any, defaultTimeoutM
 		case body.View != "" && body.Query != "":
 			return nil, errors.New("wait_for names both a view and a query; it takes exactly one")
 		case body.View != "":
-			return waitForViewArgs(body.View, timeout), nil
+			return nil, errors.New("wait_for on a view is the session's own wait, not a command")
 		case body.Query != "":
-			return []string{"browser", "wait-for", "--component", interpolate(body.Query, args),
+			return []string{"browser", "expect", interpolate(body.Query, args),
 				"--timeout-ms", strconv.Itoa(timeout)}, nil
 		default:
 			return nil, errors.New("wait_for names neither a view nor a query")
@@ -198,6 +226,13 @@ func stepArgs(op string, body gen.StepBody, args map[string]any, defaultTimeoutM
 }
 
 func (e *session) runStep(op string, body gen.StepBody, args map[string]any) error {
+	if op == "wait_for" && body.View != "" && body.Query == "" {
+		timeout := body.TimeoutMs
+		if timeout == 0 {
+			timeout = e.defaultTimeoutMs
+		}
+		return e.waitForView(body.View, timeout)
+	}
 	cmdArgs, err := stepArgs(op, body, args, e.defaultTimeoutMs)
 	if err != nil {
 		return err
