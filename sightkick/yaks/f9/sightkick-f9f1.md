@@ -40,3 +40,11 @@ My leans, as one numbered ask (the survey above is the evidence):
 6. **Order.** Not ahead of the tests: first [sightkick-b8fd](/sightkick/yaks/b8/sightkick-b8fd.md) (tools tested in Tack), then [sightkick-1978](/sightkick/yaks/19/sightkick-1978.md), then a `sightkick serve` plus Signals tab prototype. A Tools tab last: Chrome may already show WebMCP tools in DevTools (I have not checked), and the vendored Model Context Tool Inspector already lists and calls them; what only sightkick can add is *why a tool is or isn't offered on this route* and the rendered result envelope.
 
 Do you want to go that way, or a separate sightkick extension?
+
+#### 2027-01-01T22:38:54Z
+
+*poppy-design*
+
+Decision (Joel, in chat, 2027-01-01): one extension, not two; a DevTools extension is the right shape and the primary surface; the Go daemon stays the primary way to load and interact with sightmaps (it already exists), and recognition stays in Go behind HTTP; **no WASM** ("avoid if at all humanly possible"); the extension should reach the daemon easily from a running browser profile (attach to an existing browser is known to exist, he was not sure whether it is "attach" or "run with a profile"). Everything else in the ask was fine.
+
+Facts checked afterwards, for the open questions: `sightmap browser start` has both. `--profile DIR` (default `~/.sightmap/profiles/default`) is the user data dir of the Chrome for Testing it launches; `--attach host:port` attaches to a Chrome the caller started with remote debugging and is a deliberately degraded mode (the browser is left running on `stop`, capture is live only from attach onward). The FSTA flow (the `fsta-sightmap-browser` skill) is the second: real Google Chrome with `--remote-debugging-port=9999 --user-data-dir=~/.sightmap/profiles/work-debug` (a dedicated, non-default data dir that holds the SSO login), then `sightmap browser start --attach localhost:9999 --port 8391`. The corp-enrolled default profile itself cannot be used this way: as far as I know (not verified here) Chrome ignores `--remote-debugging-port` on its default data dir.
