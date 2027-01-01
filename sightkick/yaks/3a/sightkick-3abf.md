@@ -51,3 +51,9 @@ Stock-take, 2027-01-01.
 - [sightkick-f9f1](/sightkick/yaks/f9/sightkick-f9f1.md): where the live-browser dev surface lives (asked).
 
 **Not needed for this epic:** the runtime bugs 0b48, a381, d408, b194 and abdb (step-tool click paths, none seen in Tack); 3a57 and b60e (runtime on sites that don't cooperate, a separate job from the dev panel); 680a, 3237, bd79, 3026 and 9fb8 (ideas and spikes).
+
+#### 2027-01-01T22:02:40Z
+
+*poppy-design*
+
+Correction to the stock-take above: ChatGPT desktop was checked on the hand-written layer (2026-12-24). The signal tools have so far been called only through `sightmap browser mcp call` in Chrome 159; no harness has seen them yet. That belongs with [sightkick-077b](/sightkick/yaks/07/sightkick-077b.md).
