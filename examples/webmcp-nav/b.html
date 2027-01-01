@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>WebMCP navigation probe: page B</title>
+    <!-- Chrome's built-in agent returns a page's JSON-LD as the result of a tool whose run navigated here. -->
+    <script type="application/ld+json">
+      { "@context": "https://schema.org", "@type": "WebPage", "name": "WebMCP navigation probe: page B", "description": "Arrived on page B." }
+    </script>
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem; max-width: 60rem; }
+      pre { background: #f4f4f4; padding: 0.75rem; white-space: pre-wrap; }
+      code { background: #f4f4f4; padding: 0 0.25rem; }
+    </style>
+  </head>
+  <body data-page="B">
+    <h1>Page B</h1>
+    <p><a href="/">Back to page A</a>. Only <code>where_am_i</code> is registered here.</p>
+    <p>WebMCP here: <code id="caps"></code></p>
+    <h2>Log <button id="clear">clear</button></h2>
+    <pre id="log"></pre>
+    <script type="module">
+      import { registerCommon, resumeIfContinued, start } from '/probe.js';
+      start();
+      registerCommon();
+      resumeIfContinued();
+    </script>
+  </body>
+</html>

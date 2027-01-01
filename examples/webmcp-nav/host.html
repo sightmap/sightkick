@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>WebMCP navigation probe: host</title>
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 1rem; }
+      iframe { width: 100%; height: 26rem; border: 1px solid #ccc; }
+      pre { background: #f4f4f4; padding: 0.75rem; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <h1>Host: a caller that outlives the page it calls</h1>
+    <p>
+      Page A runs in the frame below. This page calls its tools through the host's own
+      <code>document.modelContext</code> (or <code>window.toolManager</code>), the way an agent embedded in a page
+      would, so a navigation inside the frame doesn't take the caller with it. Each button calls one tool and
+      shows what the call resolved or rejected with.
+    </p>
+    <p id="buttons"></p>
+    <pre id="out"></pre>
+    <iframe id="app" src="/"></iframe>
+    <script type="module">
+      const out = document.getElementById('out');
+      const tools = ['where_am_i', 'spa_push', 'hash_change', 'load_and_wait', 'load_and_return', 'return_then_load', 'submit_form', 'load_cross_origin', 'continue_to_b'];
+
+      async function findTool(name) {
+        const mc = document.modelContext;
+        const all = (await mc.getTools()) || [];
+        return all.find((t) => t.name === name);
+      }
+
+      // Calls a tool and settles with what the call gave back, or a timeout after 15 s.
+      window.callTool = async (name, args = {}) => {
+        const started = performance.now();
+        const tool = await findTool(name);
+        if (!tool) return { name, outcome: 'not found', tools: ((await document.modelContext.getTools()) || []).map((t) => t.name) };
+        const call = typeof tool.execute === 'function' ? tool.execute(args) : document.modelContext.executeTool(tool, args);
+        const timeout = new Promise((r) => setTimeout(() => r({ timedOut: true }), 15000));
+        try {
+          const value = await Promise.race([call.then((v) => ({ value: v })), timeout]);
+          return { name, outcome: value.timedOut ? 'no answer in 15 s' : 'resolved', value: value.value, ms: Math.round(performance.now() - started) };
+        } catch (e) {
+          return { name, outcome: 'rejected', error: `${e?.name}: ${e?.message}`, ms: Math.round(performance.now() - started) };
+        }
+      };
+
+      for (const name of tools) {
+        const b = document.createElement('button');
+        b.textContent = name;
+        b.onclick = async () => {
+          out.textContent = `calling ${name}…`;
+          out.textContent = JSON.stringify(await window.callTool(name), null, 2);
+        };
+        document.getElementById('buttons').append(b, ' ');
+      }
+      document.getElementById('buttons').append(Object.assign(document.createElement('button'), { textContent: 'reset frame', onclick: () => { document.getElementById('app').src = '/'; } }));
+    </script>
+  </body>
+</html>

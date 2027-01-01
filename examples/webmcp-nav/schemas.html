@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>WebMCP probe: schemas</title>
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 2rem; max-width: 60rem; }
+      code { background: #f4f4f4; padding: 0 0.25rem; }
+    </style>
+  </head>
+  <body data-page="schemas">
+    <h1>Which input schemas does the harness accept?</h1>
+    <p>
+      Each tool below has one schema feature and returns its own name. Ask the agent which tools it sees. If it sees
+      none, one of them may be spoiling the whole list: load <code>/schemas?only=NAME</code> (comma-separated for
+      several) to register just those.
+    </p>
+    <ul id="list"></ul>
+    <p>WebMCP here: <code id="caps"></code></p>
+    <pre id="log" hidden></pre>
+    <button id="clear" hidden></button>
+    <script type="module">
+      import { tool, start } from '/probe.js';
+      start();
+      const variants = {
+        plain: [{}, undefined, 'No parameters.'],
+        string_param: [{ query: { type: 'string', description: 'Some words.' } }, ['query'], 'One required string.'],
+        optional_param: [{ note: { type: 'string', description: 'An optional note.' } }, undefined, 'One optional string.'],
+        enum_param: [{ kind: { type: 'string', enum: ['a', 'b'], description: 'One of a, b.' } }, ['kind'], 'A required enum.'],
+        array_param: [{ refs: { type: 'array', items: { type: 'string' }, description: 'A list of ids.' } }, ['refs'], 'A required array of strings.'],
+        open_object_param: [{ args: { type: 'object', description: 'Any values.' } }, undefined, 'An object parameter with no properties of its own (as sightkick exec_actions has).'],
+        annotated: [{}, undefined, 'No parameters, with annotations {readOnlyHint: true}.', { readOnlyHint: true }],
+      };
+      const only = new URLSearchParams(location.search).get('only')?.split(',');
+      for (const [name, [props, required, what, annotations]] of Object.entries(variants)) {
+        if (only && !only.includes(name)) continue;
+        tool(name, `${what} Returns its own name.`, async () => ({ tool: name }), props, { required, annotations });
+        const li = document.createElement('li');
+        li.innerHTML = `<code>${name}</code>: ${what}`;
+        document.getElementById('list').append(li);
+      }
+    </script>
+  </body>
+</html>
