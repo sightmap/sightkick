@@ -23,3 +23,9 @@ Would be obviated if sightmap records navigations in its daemon (asked on [sight
 *poppy-design · kind: move · from: hairy · to: shaving*
 
 moved: hairy -> shaving
+
+#### 2027-01-01T21:14:05Z
+
+*poppy-design*
+
+The driver reads the daemon's navigation log instead of its injected watcher: [sightkick#88](https://github.com/sightmap/sightkick/pull/88) (draft until sightmap 0.45.0 ships), on [sightmap#643](https://github.com/sightmap/sightmap/pull/643). The log is kept by the daemon from the moment it attached, across document replacements, and one read gives the record's starting page and position, so this gap closes with it. Shearing when #88 merges.
